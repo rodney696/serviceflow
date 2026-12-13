@@ -31,11 +31,16 @@ jobs:
           node-version: 22
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
       - name: Build frontend
         run: npm run build
       - name: Install API dependencies
         working-directory: server
         run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
+      - name: Audit API production dependencies
+        working-directory: server
+        run: npm audit --omit=dev --audit-level=high
       - name: Check API JavaScript syntax
         run: |
           for file in server/src/*.js; do node --check "$file"; done
