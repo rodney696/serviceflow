@@ -33,12 +33,20 @@ services:
     expose: ["3000"]
     volumes:
       - serviceflow_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     networks: [internal]
 
   web:
     build: .
     restart: unless-stopped
-    depends_on: [api]
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-8080}:80"
     networks: [internal]
