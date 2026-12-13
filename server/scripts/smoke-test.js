@@ -172,7 +172,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -207,6 +207,21 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  const restrictedProcurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
+    itemName:"Restricted object spare part",quantity:1,unit:"шт.",objectId:restrictedObject.id,reason:"Access scope test"
+  }});
+  await call("/procurement/"+restrictedProcurement.id,{method:"PATCH",token:login.token,body:{
+    status:"ready_for_pickup",pickupLocation:"Main office"
+  }});
+  await call("/procurement/"+restrictedProcurement.id+"/confirm-received",{method:"POST",token:assignedLogin.token,expected:409});
+  const employeeProcurement=await call("/procurement",{method:"POST",token:assignedLogin.token,expected:201,body:{
+    itemName:"Assigned object replacement part",quantity:1,unit:"шт.",objectId:object.id,reason:"Own request confirmation test"
+  }});
+  await call("/procurement/"+employeeProcurement.id,{method:"PATCH",token:login.token,body:{
+    status:"ready_for_pickup",pickupLocation:"ServiceFlow office"
+  }});
+  const employeeReceived=await call("/procurement/"+employeeProcurement.id+"/confirm-received",{method:"POST",token:assignedLogin.token});
+  assert.equal(employeeReceived.status,"received","employee can confirm their own ready equipment request");
   const assignedMaintenance=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
     objectId:object.id,title:"Assigned employee inspection",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId
   }});
