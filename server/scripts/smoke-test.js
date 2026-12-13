@@ -66,17 +66,32 @@ try{
 
   const settings=await call("/settings",{token:login.token});
   assert.equal(settings.modules.reports,false);
-  await call("/settings/modules",{method:"PATCH",token:login.token,expected:400,body:{modules:{maintenance:true}}});
+  await call("/maintenance/plans",{token:login.token,expected:404});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{maintenance:true}}});
   await call("/reports/summary",{token:login.token,expected:404});
-  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true,procurement:false}}});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true,procurement:false,maintenance:true}}});
   await call("/reports/summary",{token:login.token});
   await call("/procurement",{token:login.token,expected:404});
-  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:false,procurement:true}}});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:false,procurement:true,maintenance:true}}});
 
   const object=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
   }});
   assert.ok(object.id);
+
+  const maintenancePlan=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
+    objectId:object.id,title:"Quarterly alarm inspection",description:"Inspect alarm system and test sensors",intervalDays:90,
+    nextDueAt:"2027-01-15"
+  }});
+  assert.equal(maintenancePlan.interval_days,90);
+  const maintenanceList=await call("/maintenance/plans",{token:login.token});
+  assert.ok(maintenanceList.items.some(item=>item.id===maintenancePlan.id),"maintenance plan appears in schedule");
+  const maintenanceCompletion=await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:201,body:{
+    findings:"All sensors operational",workDone:"Inspected panel and tested all sensors",nextDueAt:"2027-04-15"
+  }});
+  assert.equal(String(maintenanceCompletion.nextDueAt).slice(0,10),"2027-04-15");
+  const maintenanceVisits=await call("/maintenance/plans/"+maintenancePlan.id+"/visits",{token:login.token});
+  assert.equal(maintenanceVisits.items.length,1,"completed maintenance visit is recorded");
 
   const uploadForm=new FormData();
   uploadForm.append("file",new Blob(["ServiceFlow document upload smoke test"],{type:"text/plain"}),"service-notes.txt");
