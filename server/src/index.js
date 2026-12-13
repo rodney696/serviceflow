@@ -78,7 +78,7 @@ app.post("/api/auth/login", async (req, res) => {
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
-     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true LIMIT 1`,
+     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
     [parsed.data.email, parsed.data.organizationSlug]
   );
   const user = result.rows[0];
@@ -215,7 +215,7 @@ app.post("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.co
 
 app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,res) => {
   const result=await query(
-    `SELECT u.id,u.email,u.full_name,u.is_active,m.role,m.permissions,m.created_at
+    `SELECT u.id,u.email,u.full_name,m.is_active,m.role,m.permissions,m.created_at
      FROM memberships m JOIN users u ON u.id=m.user_id
      WHERE m.organization_id=$1 ORDER BY u.full_name LIMIT 500`,
     [req.user.organization_id]
@@ -245,8 +245,8 @@ app.patch("/api/users/:id/active", requireAuth, requirePermission("users.manage"
   if(!parsed.success)return res.status(400).json({error:"Укажите состояние учётной записи"});
   if(req.params.id===req.user.id&&!parsed.data.isActive)return res.status(400).json({error:"Нельзя заблокировать собственную учётную запись"});
   const result=await query(
-    `UPDATE users u SET is_active=$1 FROM memberships m
-     WHERE u.id=$2 AND m.user_id=u.id AND m.organization_id=$3 RETURNING u.id,u.is_active`,
+    `UPDATE memberships SET is_active=$1
+     WHERE user_id=$2 AND organization_id=$3 RETURNING user_id,is_active`,
     [parsed.data.isActive,req.params.id,req.user.organization_id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Пользователь не найден"});
