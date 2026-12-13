@@ -277,7 +277,7 @@ app.get("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requir
 app.post("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requirePermission("maintenance.manage"),async(req,res)=>{
   const parsed=z.object({
     objectId:z.string().uuid(),title:z.string().trim().min(2).max(180),description:z.string().max(5000).optional().default(""),
-    intervalDays:z.number().int().min(1).max(3650),nextDueAt:z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/),
+    intervalDays:z.number().int().min(1).max(3650),nextDueAt:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     assignedTo:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте параметры регламентного обслуживания"});
@@ -305,7 +305,7 @@ app.post("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requi
 app.patch("/api/maintenance/plans/:id",requireAuth,requireModule("maintenance"),requirePermission("maintenance.manage"),async(req,res)=>{
   const parsed=z.object({
     title:z.string().trim().min(2).max(180).optional(),description:z.string().max(5000).optional(),
-    intervalDays:z.number().int().min(1).max(3650).optional(),nextDueAt:z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/).optional(),
+    intervalDays:z.number().int().min(1).max(3650).optional(),nextDueAt:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     assignedTo:z.string().uuid().nullable().optional(),isActive:z.boolean().optional()
   }).strict().safeParse(req.body);
   if(!parsed.success||!Object.keys(parsed.data||{}).length)return res.status(400).json({error:"Нет корректных изменений"});
@@ -318,6 +318,8 @@ app.patch("/api/maintenance/plans/:id",requireAuth,requireModule("maintenance"),
   if(v.assignedTo){
     const member=await query("SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true",[req.user.organization_id,v.assignedTo]);
     if(!member.rowCount)return res.status(400).json({error:"Ответственный не состоит в организации"});
+    const scope=await query("SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",[req.user.organization_id,v.assignedTo,current.rows[0].object_id]);
+    if(!scope.rows[0].allowed)return res.status(400).json({error:"У ответственного нет доступа к выбранному объекту"});
   }
   const updated=await query(
     `UPDATE maintenance_plans SET
@@ -334,7 +336,7 @@ app.patch("/api/maintenance/plans/:id",requireAuth,requireModule("maintenance"),
 });
 
 app.post("/api/maintenance/plans/:id/complete",requireAuth,requireModule("maintenance"),requirePermission("maintenance.complete"),async(req,res)=>{
-  const parsed=z.object({performedAt:z.string().datetime().optional(),findings:z.string().max(10000).optional().default(""),workDone:z.string().trim().min(1).max(10000),nextDueAt:z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/).optional()}).safeParse(req.body);
+  const parsed=z.object({performedAt:z.string().datetime().optional(),findings:z.string().max(10000).optional().default(""),workDone:z.string().trim().min(1).max(10000),nextDueAt:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите выполненные работы"});
   const client=await pool.connect();
   try{
