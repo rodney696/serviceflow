@@ -461,7 +461,8 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
       count(*) FILTER(WHERE status='cancelled')::int AS cancelled,
       count(*) FILTER(WHERE deadline_at<now() AND status NOT IN ('completed','cancelled'))::int AS overdue,
       count(*) FILTER(WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day')::int AS planned_today
-     FROM tickets WHERE organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR assignee_id=$2 OR (status='new' AND assignee_id IS NULL))`,
+     FROM tickets t WHERE organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
   res.json(result.rows[0]);
@@ -999,6 +1000,8 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
+       AND (requested_by=$3 OR ($4 IN ('admin','manager','dispatcher')
+         AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id))))
      RETURNING id,status,requested_by,item_name`,
     [req.params.id,req.user.organization_id]
   );
@@ -1024,7 +1027,7 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
     `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
       responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
      WHERE id=$5 AND organization_id=$6 RETURNING id,requested_by,item_name,status`,
-    [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id]
+    [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Запрос не найден"});
   const p=result.rows[0];
