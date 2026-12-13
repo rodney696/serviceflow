@@ -51,6 +51,7 @@ export default function App(){
   const [notifications,setNotifications]=useState<Notice[]>([]);
   const [employees,setEmployees]=useState<any[]>([]);
   const [purchases,setPurchases]=useState<Purchase[]>([]);
+  const [documents,setDocuments]=useState<any[]>([]);
   const [inviteUrl,setInviteUrl]=useState("");
   const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
   const [permissionDraft,setPermissionDraft]=useState<Record<string,boolean>>({});
@@ -75,7 +76,7 @@ export default function App(){
     setLoading(true);
     try{
       const results=await Promise.allSettled([
-        request("/tickets",t),request("/objects",t),request("/notifications",t),request("/users",t),request("/procurement",t),request("/settings",t)
+        request("/tickets",t),request("/objects",t),request("/notifications",t),request("/users",t),request("/procurement",t),request("/settings",t),request("/documents",t)
       ]);
       if(results[0].status==="fulfilled")setTickets(results[0].value.items||[]);
       if(results[1].status==="fulfilled")setObjects(results[1].value.items||[]);
@@ -83,6 +84,7 @@ export default function App(){
       if(results[3].status==="fulfilled")setEmployees(results[3].value.items||[]);
       if(results[4].status==="fulfilled")setPurchases(results[4].value.items||[]);
       if(results[5].status==="fulfilled")setModules({...defaultModules,...results[5].value.modules});
+      if(results[6].status==="fulfilled")setDocuments(results[6].value.items||[]);
     }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
     finally{setLoading(false);}
   }
@@ -126,10 +128,12 @@ export default function App(){
       const docs=await request("/objects/"+selectedObject.id+"/documents",token);setObjectDocuments(docs.items||[]);const timeline=await request("/objects/"+selectedObject.id+"/activity",token);setObjectTimeline(timeline.items||[]);setNotice("Документ добавлен");
     }catch(err){setNotice(err instanceof Error?err.message:"Ошибка загрузки документа");}
   }
-  async function downloadObjectDocument(documentId:string,name:string){
-    if(!selectedObject)return;
-    try{const response=await fetch(API+"/objects/"+selectedObject.id+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+  async function downloadDocument(objectId:string,documentId:string,name:string){
+    try{const response=await fetch(API+"/objects/"+objectId+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
     catch(err){setNotice(err instanceof Error?err.message:"Ошибка скачивания");}
+  }
+  async function downloadObjectDocument(documentId:string,name:string){
+    if(!selectedObject)return;await downloadDocument(selectedObject.id,documentId,name);
   }
   async function deleteObjectDocument(documentId:string){
     if(!selectedObject||!window.confirm("Удалить документ?"))return;
@@ -300,6 +304,7 @@ export default function App(){
         {active==="Закупки"&&<section className="panel"><div className="panel-head"><div className="panel-title"><ShoppingBag/><h2>Запросы оборудования ({purchases.length})</h2></div><button className="primary-action compact" onClick={()=>{setForm({quantity:"1",unit:"шт."});setModal("procurement");}}><Plus size={16}/> Новый запрос</button></div><div className="table-wrap"><table><thead><tr><th>Позиция</th><th>Объект</th><th>Количество</th><th>Инициатор</th><th>Статус</th><th>Получение</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td><b>{p.item_name}</b><small className="table-sub">{p.reason}</small></td><td>{p.object_name||"—"}</td><td>{p.quantity} {p.unit}</td><td>{p.requester_name||"Вы"}</td><td><span className={"status "+(p.status==="ready_for_pickup"?"green":p.status==="rejected"?"gray":p.status==="new"?"blue":"violet")}>{purchaseStatus[p.status]||p.status}</span>{user.role!=="employee"&&<select className="inline-status" value={p.status} onChange={e=>updatePurchase(p.id,e.target.value)}><option value="under_review">На рассмотрении</option><option value="needs_clarification">Нужно уточнение</option><option value="approved">Согласован</option><option value="rejected">Отклонён</option><option value="ordered">Заказан</option><option value="ready_for_pickup">Готов к получению</option></select>}</td><td>{p.pickup_location||"—"}{p.responsible_name&&<small className="table-sub">Ответственный: {p.responsible_name}</small>}{p.status==="ready_for_pickup"&&<button className="claim-button" onClick={()=>updatePurchase(p.id,"received")}>Получено</button>}</td></tr>)}</tbody></table>{purchases.length===0&&<Empty text="Запросов пока нет. Здесь появятся заявки сотрудников на оборудование."/>}</div></section>}
         {active==="Календарь"&&<section className="panel calendar-panel"><div className="panel-head"><div className="panel-title"><CalendarDays/><h2>План работ и сроки</h2></div><span className="calendar-caption">Плановые выезды и крайние сроки по доступным вам заявкам</span></div><CalendarAgenda tickets={tickets} onOpen={openTicket}/></section>}
         {active==="Уведомления"&&<section className="panel"><div className="panel-head"><div className="panel-title"><Bell/><h2>Уведомления</h2></div><button className="text-button" onClick={()=>loadData(token)}><RefreshCw size={14}/> Обновить</button></div>{notifications.map(n=><div className={"event-row notification-row "+(n.read_at?"is-read":"is-unread")} key={n.id}><div className="event-icon blue"><Bell size={17}/></div><div className="event-copy"><b>{n.title}</b><span>{n.body}</span></div><time>{new Date(n.created_at).toLocaleString("ru-RU")}</time>{!n.read_at&&<button className="notification-read" onClick={()=>markNotificationRead(n.id)}>Прочитано</button>}</div>)}{notifications.length===0&&<Empty text="Новых уведомлений пока нет."/>}</section>}
+        {active==="Документы"&&<section className="panel documents-panel"><div className="panel-head"><div className="panel-title"><FileText/><h2>Документы организации ({documents.length})</h2></div></div><div className="document-library">{documents.map(doc=><article className="document-library-row" key={doc.id}><div className="document-library-icon"><FileText size={17}/></div><div className="document-library-copy"><b>{doc.original_name}</b><span>{doc.object_name} · {Math.ceil(Number(doc.file_size)/1024)} КБ</span><small>{doc.uploaded_by||"Сотрудник"} · {new Date(doc.created_at).toLocaleString("ru-RU")}</small></div><button className="claim-button" onClick={()=>downloadDocument(doc.object_id,doc.id,doc.original_name)}>Скачать</button></article>)}{documents.length===0&&<Empty text="Документы объектов появятся здесь после загрузки в карточки."/>}</div></section>}
         {active==="Настройки"&&<section className="panel settings-panel"><div className="panel-head"><div className="panel-title"><Settings/><h2>Настройки организации</h2></div></div>{(user.role==="admin"||user.permissions?.["settings.manage"])&&<div className="settings-module-list"><p>Включайте только те разделы, которые нужны вашей организации. Скрытые модули не отображаются в рабочем меню.</p>{Object.entries(moduleLabels).map(([key,label])=><label className="settings-module-option" key={key}><span><b>{label}</b><small>{key==="maintenance"?"Плановое обслуживание и регламентные работы":key==="procurement"?"Запросы на оборудование и уведомления о поступлении":key==="documents"?"Файлы и документы карточек объектов":key==="feedback"?"Обсуждения и обратная связь по заявкам и объектам":key==="reports"?"Сводная аналитика и отчётность":"Плановые выезды и сроки выполнения"}</small></span><input type="checkbox" checked={modules[key]!==false} onChange={e=>setModules(current=>({...current,[key]:e.target.checked}))}/></label>)}<button className="primary-action" onClick={saveModuleSettings}>Сохранить настройки</button></div>}{user.role!=="admin"&&!user.permissions?.["settings.manage"]&&<Empty text="У вас нет прав на изменение настроек организации."/>}</section>}
         {!["Главная","Заявки","Объекты","Уведомления","Календарь"].includes(active)&&<section className="panel placeholder-panel"><div className="hero-symbol"><Activity/></div><h2>{active}</h2><p>Раздел подготовлен в структуре ServiceFlow. Подключение функциональности выполняется поэтапно.</p><button className="secondary-action" onClick={()=>setActive("Главная")}>Вернуться на главную</button></section>}
         <footer>ServiceFlow <span>•</span> Универсальная платформа технического обслуживания <span className="demo-label">Подключено к серверу</span></footer>
