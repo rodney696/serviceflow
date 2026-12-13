@@ -391,7 +391,7 @@ app.patch("/api/procurement/:id", requireAuth, requirePermission("procurement.re
   const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению",received:"Получение оборудования подтверждено"};
   await query(
     "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
-    [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||"",p.id]
+    [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||(v.status==="ready_for_pickup"?[v.pickupLocation,v.responsibleName].filter(Boolean).join(" · "):""),p.id]
   );
   res.json({id:p.id,status:p.status});
 });
