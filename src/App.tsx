@@ -1,96 +1,138 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity, Bell, Building2, CalendarDays, CheckCircle2, ChevronDown,
   ClipboardList, FileText, Home, LifeBuoy, Plus, Search, Settings,
-  ShoppingBag, Users, ChartNoAxesColumn, Clock3, MapPin, ArrowUpRight,
-  Menu, X
+  ShoppingBag, Users, ChartNoAxesColumn, Clock3, MapPin, Menu, X, LogOut,
+  RefreshCw, ArrowUpRight
 } from "lucide-react";
 
-type NavItem = { label: string; icon: typeof Home; count?: string };
-const nav: NavItem[] = [
-  { label: "Главная", icon: Home },
-  { label: "Заявки", icon: ClipboardList, count: "12" },
-  { label: "Объекты", icon: Building2 },
-  { label: "Календарь", icon: CalendarDays },
-  { label: "Обслуживание", icon: Activity },
-  { label: "Закупки", icon: ShoppingBag },
-  { label: "Обратная связь", icon: LifeBuoy },
-  { label: "Документы", icon: FileText },
-  { label: "Сотрудники", icon: Users },
-  { label: "Отчёты", icon: ChartNoAxesColumn },
-  { label: "Настройки", icon: Settings }
+type User = { id:string; email:string; fullName:string; role:string; organizationId:string };
+type Ticket = { id:string; number:string|number; title:string; description:string; status:string; priority:string; planned_at?:string; deadline_at?:string; object_name?:string; assignee_name?:string; created_at:string };
+type Site = { id:string; name:string; address?:string; notes?:string };
+type Notice = { id:string; title:string; body:string; created_at:string; read_at?:string };
+const API="/api";
+const nav = [
+  { label:"Главная", icon:Home },{label:"Заявки",icon:ClipboardList},
+  {label:"Объекты",icon:Building2},{label:"Календарь",icon:CalendarDays},
+  {label:"Обслуживание",icon:Activity},{label:"Закупки",icon:ShoppingBag},
+  {label:"Обратная связь",icon:LifeBuoy},{label:"Документы",icon:FileText},
+  {label:"Сотрудники",icon:Users},{label:"Отчёты",icon:ChartNoAxesColumn},
+  {label:"Настройки",icon:Settings}
 ];
-const tickets = [
-  { id: "№1051", object: "Поликлиника №24", status: "Новая", tone: "blue", deadline: "Сегодня, 14:00", person: "Не назначен" },
-  { id: "№1050", object: "Детский сад №45", status: "В работе", tone: "amber", deadline: "Сегодня, 17:00", person: "Алексей К." },
-  { id: "№1049", object: "Бизнес-центр «Альфа»", status: "Ожидает", tone: "violet", deadline: "Завтра, 12:00", person: "Не назначен" },
-  { id: "№1048", object: "Школа №128", status: "Выполнена", tone: "green", deadline: "Вчера, 16:30", person: "Пётр П." }
-];
-const events = [
-  { icon: ClipboardList, title: "Новая заявка", text: "Назначена заявка №1051", time: "09:15", tone: "blue" },
-  { icon: ShoppingBag, title: "Поступила закупка", text: "Оборудование готово к получению", time: "08:50", tone: "green" },
-  { icon: Building2, title: "Изменение объекта", text: "Обновлены данные объекта «Школа №128»", time: "Вчера", tone: "violet" },
-  { icon: CalendarDays, title: "Плановое обслуживание", text: "Детский сад №45 — через 3 дня", time: "Вчера", tone: "amber" }
-];
-const week = [
-  { day: "ПН 15", items: [{ time: "09:00", title: "№1048 · Школа №128", tone: "blue" }] },
-  { day: "ВТ 16", items: [{ time: "11:30", title: "№1049 · Бизнес-центр", tone: "violet" }] },
-  { day: "СР 17", items: [{ time: "09:00", title: "Плановое обслуживание", tone: "green" }] },
-  { day: "ЧТ 18", items: [{ time: "13:00", title: "№1050 · Детский сад", tone: "amber" }] },
-  { day: "ПТ 19", items: [{ time: "10:00", title: "№1051 · Поликлиника", tone: "blue" }] },
-  { day: "СБ 20", items: [] },
-  { day: "ВС 21", items: [] }
-];
+const statusNames:Record<string,string>={new:"Новая",accepted:"Принята",in_progress:"В работе",waiting_equipment:"Ожидает оборудование",completed:"Выполнена",cancelled:"Отменена"};
+const statusTone:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
+async function request(path:string,token:string,options:RequestInit={}) {
+  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error||"Не удалось выполнить запрос");
+  return data;
+}
+export default function App(){
+  const [token,setToken]=useState(()=>sessionStorage.getItem("sf-token")||"");
+  const [user,setUser]=useState<User|null>(null);
+  const [setup,setSetup]=useState<boolean|null>(null);
+  const [active,setActive]=useState("Главная");
+  const [mobileOpen,setMobileOpen]=useState(false);
+  const [query,setQuery]=useState("");
+  const [notice,setNotice]=useState("");
+  const [tickets,setTickets]=useState<Ticket[]>([]);
+  const [objects,setObjects]=useState<Site[]>([]);
+  const [notifications,setNotifications]=useState<Notice[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [modal,setModal]=useState<"ticket"|"object"|null>(null);
+  const [form,setForm]=useState<Record<string,string>>({});
+  const [auth,setAuth]=useState({organizationSlug:"",organizationName:"",fullName:"",email:"",password:"",setupToken:""});
+  const [firstRun,setFirstRun]=useState(false);
 
-export default function App() {
-  const [active, setActive] = useState("Главная");
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [notice, setNotice] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
-  const [ticketName, setTicketName] = useState("");
-  const filtered = tickets.filter(t => (t.id + t.object + t.status).toLowerCase().includes(query.toLowerCase()));
-
-  function createTicket() {
-    if (!ticketName.trim()) return;
-    setNotice("Черновик заявки «" + ticketName.trim() + "» добавлен в демонстрационный список. Подключение сохранения появится вместе с серверной частью.");
-    setTicketName("");
-    setShowCreate(false);
+  async function loadData(t:string){
+    setLoading(true);
+    try{
+      const [tData,oData,nData]=await Promise.all([
+        request("/tickets",t),request("/objects",t),request("/notifications",t)
+      ]);
+      setTickets(tData.items||[]);setObjects(oData.items||[]);setNotifications(nData.items||[]);
+    }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
+    finally{setLoading(false);}
   }
+  useEffect(()=>{
+    request("/setup/status","").then((d)=>{setSetup(d.initialized);setFirstRun(!d.initialized);}).catch(()=>setSetup(true));
+  },[]);
+  useEffect(()=>{
+    if(!token)return;
+    request("/auth/me",token).then((u)=>{setUser(u);loadData(token);}).catch(()=>{sessionStorage.removeItem("sf-token");setToken("");setUser(null);});
+  },[token]);
+  async function authenticate(e:React.FormEvent){
+    e.preventDefault();setNotice("");
+    try{
+      const path=firstRun?"/setup/initialize":"/auth/login";
+      const body=firstRun?auth:{organizationSlug:auth.organizationSlug,email:auth.email,password:auth.password};
+      const data=await request(path,"",{method:"POST",body:JSON.stringify(body)});
+      sessionStorage.setItem("sf-token",data.token);setToken(data.token);setUser(data.user);setNotice("Добро пожаловать в ServiceFlow!");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось войти");}
+  }
+  function logout(){sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
+  async function saveRecord(e:React.FormEvent){
+    e.preventDefault();
+    try{
+      if(modal==="ticket"){
+        await request("/tickets",token,{method:"POST",body:JSON.stringify({title:form.title,description:form.description,objectId:form.objectId||null,priority:form.priority||"normal",plannedAt:form.plannedAt?new Date(form.plannedAt).toISOString():null,deadlineAt:form.deadlineAt?new Date(form.deadlineAt).toISOString():null})});
+      }else if(modal==="object"){
+        await request("/objects",token,{method:"POST",body:JSON.stringify({name:form.name,address:form.address,notes:form.notes})});
+      }
+      setModal(null);setForm({});setNotice(modal==="ticket"?"Заявка создана":"Объект добавлен");await loadData(token);
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить");}
+  }
+  const filtered=useMemo(()=>tickets.filter(t=>(String(t.number)+t.title+(t.object_name||"")+statusNames[t.status]).toLowerCase().includes(query.toLowerCase())),[tickets,query]);
+  const counts=useMemo(()=>({all:tickets.length,active:tickets.filter(t=>["accepted","in_progress","waiting_equipment"].includes(t.status)).length,done:tickets.filter(t=>t.status==="completed").length,late:tickets.filter(t=>t.deadline_at&&new Date(t.deadline_at)<new Date()&&!["completed","cancelled"].includes(t.status)).length}),[tickets]);
+
+  if(setup===null)return <div className="auth-shell"><div className="auth-card">Загрузка ServiceFlow…</div></div>;
+  if(!user)return <div className="auth-shell"><form className="auth-card" onSubmit={authenticate}>
+    <div className="brand auth-brand"><div className="brand-mark"><Activity size={22}/></div><div><b>ServiceFlow</b><span>Управление техническим сервисом</span></div></div>
+    <div className="auth-heading"><h1>{firstRun?"Первоначальная настройка":"С возвращением"}</h1><p>{firstRun?"Создайте рабочее пространство и учётную запись администратора.":"Войдите в своё рабочее пространство."}</p></div>
+    {firstRun&&<><label>Название организации<input required value={auth.organizationName} onChange={e=>setAuth({...auth,organizationName:e.target.value})} placeholder="Например, Техническая служба"/></label><label>Код организации<input required pattern="[a-z0-9-]{2,48}" value={auth.organizationSlug} onChange={e=>setAuth({...auth,organizationSlug:e.target.value})} placeholder="service-team"/></label><label>Имя администратора<input required value={auth.fullName} onChange={e=>setAuth({...auth,fullName:e.target.value})} placeholder="Имя Фамилия"/></label><label>Ключ первоначальной настройки<input required value={auth.setupToken} onChange={e=>setAuth({...auth,setupToken:e.target.value})} placeholder="SETUP_TOKEN из .env"/></label></>}
+    {!firstRun&&<label>Код организации<input required value={auth.organizationSlug} onChange={e=>setAuth({...auth,organizationSlug:e.target.value})} placeholder="Код организации"/></label>}
+    <label>Электронная почта<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})} placeholder="name@example.com"/></label>
+    <label>Пароль<input type="password" minLength={firstRun?12:1} required value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})} placeholder={firstRun?"Не менее 12 символов":"Ваш пароль"}/></label>
+    {notice&&<div className="notice-banner">{notice}</div>}
+    <button className="primary-action auth-submit" type="submit">{firstRun?"Создать рабочее пространство":"Войти"}</button>
+    <small className="auth-foot">Данные хранятся на сервере вашей организации.</small>
+  </form></div>;
 
   return <div className="app-shell">
-    <aside className={mobileOpen ? "sidebar open" : "sidebar"}>
-      <div className="brand"><div className="brand-mark"><Activity size={22}/></div><div><b>ServiceFlow</b><span>Рабочее пространство</span></div><button className="mobile-close" onClick={() => setMobileOpen(false)}><X/></button></div>
-      <div className="workspace"><span className="workspace-dot"/> Демонстрационная организация <ChevronDown size={15}/></div>
-      <nav>{nav.map(item => <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => {setActive(item.label);setMobileOpen(false);}}><item.icon size={18}/><span>{item.label}</span>{item.count && <em>{item.count}</em>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="status-dot"/><div><b>Рабочее пространство</b><span>Локальное развёртывание</span></div></div>
+    <aside className={mobileOpen?"sidebar open":"sidebar"}>
+      <div className="brand"><div className="brand-mark"><Activity size={22}/></div><div><b>ServiceFlow</b><span>Рабочее пространство</span></div><button className="mobile-close" onClick={()=>setMobileOpen(false)}><X/></button></div>
+      <div className="workspace"><span className="workspace-dot"/> {auth.organizationName||"Моя организация"} <ChevronDown size={15}/></div>
+      <nav>{nav.map(item=><button key={item.label} className={active===item.label?"nav-item active":"nav-item"} onClick={()=>{setActive(item.label);setMobileOpen(false);}}><item.icon size={18}/><span>{item.label}</span>{item.label==="Заявки"&&tickets.length>0&&<em>{tickets.length}</em>}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="status-dot"/><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div>
     </aside>
-    {mobileOpen && <button className="scrim" onClick={() => setMobileOpen(false)} aria-label="Закрыть меню"/>}
+    {mobileOpen&&<button className="scrim" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"/>}
     <main className="main-area">
-      <header className="topbar"><button className="menu-toggle" onClick={() => setMobileOpen(true)}><Menu/></button><div className="searchbox"><Search size={18}/><input placeholder="Поиск по заявкам, объектам, сотрудникам…" value={query} onChange={e => setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button className="icon-button notification-button" onClick={() => setNotice("У вас 3 непрочитанных уведомления.")}><Bell/><i>3</i></button><div className="profile"><div className="avatar">ИП</div><div><b>Иван Петров</b><span>Диспетчер</span></div><ChevronDown size={16}/></div></header>
+      <header className="topbar"><button className="menu-toggle" onClick={()=>setMobileOpen(true)}><Menu/></button><div className="searchbox"><Search size={18}/><input placeholder="Поиск по заявкам…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="icon-button notification-button" onClick={()=>setActive("Уведомления")}><Bell/>{notifications.filter(n=>!n.read_at).length>0&&<i>{notifications.filter(n=>!n.read_at).length}</i>}</button><div className="profile"><div className="avatar">{user.fullName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase()}</div><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div><button className="icon-button" title="Выйти" onClick={logout}><LogOut size={18}/></button></header>
       <div className="page-content">
-        <section className="welcome-row"><div><div className="eyebrow">ВОСКРЕСЕНЬЕ, 13 ДЕКАБРЯ</div><h1>{active === "Главная" ? "Добро пожаловать, Иван!" : active}</h1><p>Все важные рабочие процессы — в одном месте.</p></div><div className="hero-card"><div className="hero-symbol"><CheckCircle2 size={26}/></div><div><b>Работа под контролем</b><span>Заявки, объекты и команда в едином пространстве</span></div><div className="hero-orbit"/></div></section>
-        {notice && <div className="notice-banner"><span>{notice}</span><button onClick={() => setNotice("")}><X size={16}/></button></div>}
-        <section className="stats-grid">
-          <Stat icon={ClipboardList} label="Всего заявок" value="12" change="+2 за неделю" tone="blue"/>
-          <Stat icon={Clock3} label="В работе" value="3" change="Требуют внимания" tone="violet"/>
-          <Stat icon={CheckCircle2} label="Выполнено" value="8" change="За текущий период" tone="green"/>
-          <Stat icon={CalendarDays} label="Просрочено" value="2" change="Нужен контроль" tone="amber"/>
-        </section>
-        <section className="content-grid">
-          <div className="panel calendar-panel"><div className="panel-head"><div className="panel-title"><CalendarDays/><h2>Календарь работ</h2></div><button className="text-button" onClick={() => setActive("Календарь")}>Открыть календарь <ArrowUpRight size={15}/></button></div><div className="calendar-toolbar"><b>15–21 декабря 2026</b><div><button className="view-pill selected">Неделя</button><button className="view-pill" onClick={() => setNotice("Переключение календаря на месяц будет доступно в следующей итерации.")}>Месяц</button></div></div><div className="week-grid">{week.map((d,i)=><div className="day-column" key={d.day}><div className="day-name">{d.day}</div><div className="day-body">{d.items.map((it,j)=><div className={"calendar-event "+it.tone} key={j}><small>{it.time}</small><b>{it.title}</b></div>)}</div></div>)}</div></div>
-          <div className="panel notifications-panel"><div className="panel-head"><div className="panel-title"><Bell/><h2>Уведомления</h2></div><button className="text-button" onClick={() => setNotice("Открыт список всех уведомлений (демо).")}>Все <ArrowUpRight size={15}/></button></div><div className="event-list">{events.map((ev,i)=><div className="event-row" key={i}><div className={"event-icon "+ev.tone}><ev.icon size={17}/></div><div className="event-copy"><b>{ev.title}</b><span>{ev.text}</span></div><time>{ev.time}</time></div>)}</div></div>
-        </section>
-        <section className="bottom-grid">
-          <div className="panel tickets-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Последние заявки</h2></div><button className="text-button" onClick={() => setActive("Заявки")}>Все заявки <ArrowUpRight size={15}/></button></div><div className="table-wrap"><table><thead><tr><th>Номер</th><th>Объект</th><th>Статус</th><th>Срок</th><th>Исполнитель</th></tr></thead><tbody>{filtered.map(t=><tr key={t.id}><td className="ticket-id">{t.id}</td><td>{t.object}</td><td><span className={"status "+t.tone}>{t.status}</span></td><td>{t.deadline}</td><td>{t.person}</td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">По вашему запросу ничего не найдено.</div>}</div></div>
-          <div className="panel objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты</h2></div><button className="text-button" onClick={() => setActive("Объекты")}>Все объекты <ArrowUpRight size={15}/></button></div><ObjectRow initials="Ш" name="Школа №128" address="ул. Ленина, 12" status="Обслуживается" tone="green"/><ObjectRow initials="Д" name="Детский сад №45" address="ул. Садовая, 8" status="Активный" tone="blue"/><ObjectRow initials="Б" name="Бизнес-центр «Альфа»" address="ул. Промышленная, 5" status="Требует внимания" tone="amber"/></div>
-          <div className="panel actions-panel"><div className="panel-head"><div className="panel-title"><Plus/><h2>Быстрые действия</h2></div></div><button className="primary-action" onClick={() => setShowCreate(true)}><Plus size={17}/> Создать заявку</button><button className="secondary-action" onClick={() => setActive("Закупки")}><ShoppingBag size={17}/> Запросить оборудование</button><button className="secondary-action" onClick={() => setActive("Объекты")}><Building2 size={17}/> Добавить объект</button><button className="secondary-action" onClick={() => setActive("Сотрудники")}><Users size={17}/> Пригласить сотрудника</button></div>
-        </section>
-        <footer>ServiceFlow <span>•</span> Универсальная платформа технического обслуживания <span className="demo-label">Демонстрационные данные</span></footer>
+        <section className="welcome-row"><div><div className="eyebrow">{new Intl.DateTimeFormat("ru-RU",{weekday:"long",day:"numeric",month:"long"}).format(new Date()).toUpperCase()}</div><h1>{active==="Главная"?"Добро пожаловать, "+user.fullName.split(" ")[0]+"!":active}</h1><p>Все важные рабочие процессы — в одном месте.</p></div><div className="hero-card"><div className="hero-symbol"><CheckCircle2 size={26}/></div><div><b>Работа под контролем</b><span>Данные загружаются с вашего сервера</span></div></div></section>
+        {notice&&<div className="notice-banner"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={16}/></button></div>}
+        {active==="Главная"&&<>
+          <section className="stats-grid"><Stat icon={ClipboardList} label="Всего заявок" value={String(counts.all)} change="В рабочем пространстве" tone="blue"/><Stat icon={Clock3} label="В работе" value={String(counts.active)} change="Активные заявки" tone="violet"/><Stat icon={CheckCircle2} label="Выполнено" value={String(counts.done)} change="Завершённые заявки" tone="green"/><Stat icon={CalendarDays} label="Просрочено" value={String(counts.late)} change="Требуют внимания" tone="amber"/></section>
+          <section className="bottom-grid live-grid">
+            <div className="panel tickets-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Последние заявки</h2></div><button className="text-button" onClick={()=>setActive("Заявки")}>Все заявки <ArrowUpRight size={15}/></button></div><TicketTable rows={filtered.slice(0,7)}/></div>
+            <div className="panel objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты</h2></div><button className="text-button" onClick={()=>setActive("Объекты")}>Все <ArrowUpRight size={15}/></button></div>{objects.slice(0,5).map(o=><ObjectRow key={o.id} name={o.name} address={o.address||"Адрес не указан"}/>)}{objects.length===0&&<Empty text="Объектов пока нет"/>}</div>
+            <div className="panel actions-panel"><div className="panel-head"><div className="panel-title"><Plus/><h2>Быстрые действия</h2></div></div><button className="primary-action" onClick={()=>{setForm({});setModal("ticket");}}><Plus size={17}/> Создать заявку</button><button className="secondary-action" onClick={()=>{setForm({});setModal("object");}}><Building2 size={17}/> Добавить объект</button><button className="secondary-action" onClick={()=>setActive("Календарь")}><CalendarDays size={17}/> Открыть календарь</button></div>
+          </section>
+        </>}
+        {active==="Заявки"&&<section className="panel tickets-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Заявки ({filtered.length})</h2></div><button className="primary-action compact" onClick={()=>{setForm({});setModal("ticket");}}><Plus size={16}/> Новая заявка</button></div><TicketTable rows={filtered}/></section>}
+        {active==="Объекты"&&<section className="panel objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты ({objects.length})</h2></div><button className="primary-action compact" onClick={()=>{setForm({});setModal("object");}}><Plus size={16}/> Добавить объект</button></div><div className="object-list">{objects.map(o=><ObjectRow key={o.id} name={o.name} address={o.address||"Адрес не указан"} notes={o.notes}/>)}</div>{objects.length===0&&<Empty text="Добавьте первый объект, чтобы связывать с ним заявки."/>}</section>}
+        {active==="Уведомления"&&<section className="panel"><div className="panel-head"><div className="panel-title"><Bell/><h2>Уведомления</h2></div><button className="text-button" onClick={()=>loadData(token)}><RefreshCw size={14}/> Обновить</button></div>{notifications.map(n=><div className="event-row notification-row" key={n.id}><div className="event-icon blue"><Bell size={17}/></div><div className="event-copy"><b>{n.title}</b><span>{n.body}</span></div><time>{new Date(n.created_at).toLocaleString("ru-RU")}</time></div>)}{notifications.length===0&&<Empty text="Новых уведомлений пока нет."/>}</section>}
+        {!["Главная","Заявки","Объекты","Уведомления"].includes(active)&&<section className="panel placeholder-panel"><div className="hero-symbol"><Activity/></div><h2>{active}</h2><p>Раздел подготовлен в структуре ServiceFlow. Подключение функциональности выполняется поэтапно.</p><button className="secondary-action" onClick={()=>setActive("Главная")}>Вернуться на главную</button></section>}
+        <footer>ServiceFlow <span>•</span> Универсальная платформа технического обслуживания <span className="demo-label">Подключено к серверу</span></footer>
       </div>
     </main>
-    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><div className="modal" onClick={e => e.stopPropagation()}><div className="modal-head"><h2>Новая заявка</h2><button onClick={() => setShowCreate(false)}><X/></button></div><label>Краткое описание<input autoFocus value={ticketName} onChange={e => setTicketName(e.target.value)} placeholder="Например, неисправность системы доступа"/></label><p className="modal-hint">Пока это демонстрационный интерфейс. Сохранение заявок в базу данных будет добавлено на следующем этапе.</p><button className="primary-action" onClick={createTicket}>Создать черновик</button></div></div>}
+    {modal&&<div className="modal-backdrop" onClick={()=>setModal(null)}><form className="modal" onSubmit={saveRecord} onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>{modal==="ticket"?"Новая заявка":"Новый объект"}</h2><button type="button" onClick={()=>setModal(null)}><X/></button></div>
+      {modal==="ticket"?<><label>Краткое описание<input required minLength={2} value={form.title||""} onChange={e=>setForm({...form,title:e.target.value})} placeholder="Например, неисправность системы доступа"/></label><label>Объект<select value={form.objectId||""} onChange={e=>setForm({...form,objectId:e.target.value})}><option value="">Не выбран</option>{objects.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label><label>Описание<textarea value={form.description||""} onChange={e=>setForm({...form,description:e.target.value})} placeholder="Что произошло и что требуется проверить?"/></label><label>Приоритет<select value={form.priority||"normal"} onChange={e=>setForm({...form,priority:e.target.value})}><option value="low">Низкий</option><option value="normal">Обычный</option><option value="high">Высокий</option><option value="critical">Критический</option></select></label><div className="form-two"><label>Плановый выезд<input type="datetime-local" value={form.plannedAt||""} onChange={e=>setForm({...form,plannedAt:e.target.value})}/></label><label>Срок выполнения<input type="datetime-local" value={form.deadlineAt||""} onChange={e=>setForm({...form,deadlineAt:e.target.value})}/></label></div></>:<><label>Название объекта<input required minLength={2} value={form.name||""} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Название или адрес объекта"/></label><label>Адрес<input value={form.address||""} onChange={e=>setForm({...form,address:e.target.value})} placeholder="Адрес"/></label><label>Внутренний комментарий<textarea value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})} placeholder="Дополнительная информация"/></label></>}
+      <button className="primary-action" type="submit">Сохранить</button></form></div>}
+    {loading&&<div className="loading-indicator">Обновление данных…</div>}
   </div>;
 }
-function Stat({icon:Icon,label,value,change,tone}:{icon:typeof Home;label:string;value:string;change:string;tone:string}){return <div className={"stat-card "+tone}><div className="stat-icon"><Icon size={20}/></div><div className="stat-info"><span>{label}</span><b>{value}</b><small>{change}</small></div></div>}
-function ObjectRow({initials,name,address,status,tone}:{initials:string;name:string;address:string;status:string;tone:string}){return <div className="object-row"><div className="object-thumb">{initials}</div><div className="object-copy"><b>{name}</b><span><MapPin size={12}/>{address}</span></div><div className={"object-status "+tone}><i/>{status}</div></div>}
+function Stat({icon:Icon,label,value,change,tone}:{icon:any;label:string;value:string;change:string;tone:string}){return <div className={"stat-card "+tone}><div className="stat-icon"><Icon size={20}/></div><div className="stat-info"><span>{label}</span><b>{value}</b><small>{change}</small></div></div>}
+function ObjectRow({name,address,notes}:{name:string;address:string;notes?:string}){return <div className="object-row"><div className="object-thumb">{name.slice(0,1).toUpperCase()}</div><div className="object-copy"><b>{name}</b><span><MapPin size={12}/>{address}{notes?" · "+notes:""}</span></div></div>}
+function TicketTable({rows}:{rows:Ticket[]}){return <div className="table-wrap"><table><thead><tr><th>Номер</th><th>Заявка</th><th>Объект</th><th>Статус</th><th>Исполнитель</th><th>Срок</th></tr></thead><tbody>{rows.map(t=><tr key={t.id}><td className="ticket-id">#{t.number}</td><td>{t.title}</td><td>{t.object_name||"—"}</td><td><span className={"status "+(statusTone[t.status]||"gray")}>{statusNames[t.status]||t.status}</span></td><td>{t.assignee_name||"Не назначен"}</td><td>{t.deadline_at?new Date(t.deadline_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—"}</td></tr>)}</tbody></table>{rows.length===0&&<Empty text="Заявок пока нет. Создайте первую заявку."/>}</div>}
+function Empty({text}:{text:string}){return <div className="empty-state">{text}</div>}
