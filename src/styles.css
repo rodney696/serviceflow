@@ -216,7 +216,8 @@
 .calendar-mini-event.maintenance{border-left-color:#6eae9c;background:#eff8f5}
 .calendar-mini-event small{display:block;min-width:0;margin-top:3px;color:#63728a;font-size:9px;overflow-wrap:anywhere;word-break:normal}
 .calendar-day-details{display:grid;gap:9px}
-.calendar-day-details h3,.calendar-agenda>h3{margin:0;color:#53627e;font-size:12px;text-transform:capitalize}
+.calendar-day-details h3,.calendar-agenda>h3{margin:0;padding:8px 12px;color:#53627e;font-size:12px;line-height:1.4;text-transform:capitalize;box-sizing:border-box}
+.calendar-agenda>h3{width:100%;}
 @media(max-width:640px){
  .calendar-toolbar{align-items:flex-start}
  .calendar-navigation{flex-wrap:wrap}
