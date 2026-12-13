@@ -79,5 +79,77 @@ BACKUP_PATH="$(find "$TMP/output" -maxdepth 1 -type d -name 'serviceflow-*' -pri
   exit 1
 }
 
+# Exercise a complete restore with mocked Docker/Compose and a real tar archive.
+mkdir -p "$TMP/restore-backup" "$TMP/restore-bin" "$TMP/restore-uploads"
+printf 'valid database dump\n' > "$TMP/restore-backup/database.dump"
+printf 'restored document\n' > "$TMP/restore-source.txt"
+tar -czf "$TMP/restore-backup/uploads.tar.gz" -C "$TMP" restore-source.txt
+(
+  cd "$TMP/restore-backup"
+  sha256sum database.dump uploads.tar.gz > SHA256SUMS
+)
+cat > "$TMP/restore-bin/docker" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$1" == "compose" ]] || exit 2
+shift
+case "$1" in
+  version) exit 0 ;;
+  exec)
+    if [[ "$*" == *"pg_restore --list"* ]]; then
+      dump="$(cat)"
+      [[ -n "$dump" ]]
+    elif [[ "$*" == *"pg_restore --clean"* ]]; then
+      dump="$(cat)"
+      [[ -n "$dump" ]]
+      echo database-restored >> "$MOCK_ROOT/restore-events"
+    else
+      exit 3
+    fi
+    ;;
+  stop) echo stop >> "$MOCK_ROOT/restore-events" ;;
+  start) echo start >> "$MOCK_ROOT/restore-events" ;;
+  run)
+    if [[ "$*" == *"tar -tzf"* ]]; then
+      tar -tzf "$BACKUP_DIR/uploads.tar.gz" >/dev/null
+    elif [[ "$*" == *"find /uploads"* ]]; then
+      echo uploads-restored >> "$MOCK_ROOT/restore-events"
+      find "$MOCK_ROOT/restore-uploads" -mindepth 1 -delete
+      tar -xzf "$BACKUP_DIR/uploads.tar.gz" -C "$MOCK_ROOT/restore-uploads"
+    else
+      exit 4
+    fi
+    ;;
+  *) exit 5 ;;
+esac
+MOCK
+chmod +x "$TMP/restore-bin/docker"
+printf 'old document\n' > "$TMP/restore-uploads/old.txt"
+MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null
+[[ -f "$TMP/restore-uploads/restore-source.txt" && ! -e "$TMP/restore-uploads/old.txt" ]]
+[[ "$(cat "$TMP/restore-events")" == echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
+stop\ndatabase-restored\nuploads-restored\nstart' ]] || {
+  echo "Successful restore did not restore data and restart services in the expected order." >&2
+  exit 1
+}
+
+# A failed database restore must not restart the application over partial data.
+mkdir -p "$TMP/failing-bin"
+sed 's/echo database-restored >>/echo database-restore-failed >>/; /echo database-restore-failed >>/a\\      exit 42' "$TMP/restore-bin/docker" > "$TMP/failing-bin/docker"
+chmod +x "$TMP/failing-bin/docker"
+rm -f "$TMP/restore-events"
+if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/failing-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null 2>&1; then
+  echo "Restore failure was not propagated." >&2
+  exit 1
+else
+  status=$?
+  [[ "$status" -eq 42 ]] || { echo "Unexpected restore failure exit: $status" >&2; exit 1; }
+fi
+[[ "$(cat "$TMP/restore-events")" == echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
+stop\ndatabase-restore-failed' ]] || {
+  echo "Failed restore restarted API/web despite a partial restore." >&2
+  exit 1
+}
+
 bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh"
 echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
