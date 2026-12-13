@@ -195,6 +195,52 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   res.json(result.rows[0]);
 });
 
+app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), async (req,res) => {
+  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  const result=await query(
+    `SELECT r.id,r.findings,r.work_done,r.remaining_work,r.next_steps,r.resolution_type,r.created_at,u.full_name AS author_name
+     FROM ticket_reports r JOIN users u ON u.id=r.author_id
+     WHERE r.organization_id=$1 AND r.ticket_id=$2 ORDER BY r.created_at DESC`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+  const parsed=z.object({
+    findings:z.string().max(5000).optional(),
+    workDone:z.string().trim().min(2).max(10000),
+    remainingWork:z.string().max(5000).optional(),
+    nextSteps:z.string().max(5000).optional(),
+    resolutionType:z.enum(["fixed_onsite","resolved_remotely","self_resolved","cancelled","not_resolved"])
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Заполните результат выполненных работ"});
+  const owns=await query(
+    "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2",
+    [req.params.id,req.user.organization_id]
+  );
+  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  if(req.user.role==="employee" && owns.rows[0].assignee_id!==req.user.id)
+    return res.status(403).json({error:"Отчёт может отправить только назначенный исполнитель"});
+  const v=parsed.data;
+  const result=await query(
+    `INSERT INTO ticket_reports(organization_id,ticket_id,author_id,findings,work_done,remaining_work,next_steps,resolution_type)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING id,findings,work_done,remaining_work,next_steps,resolution_type,created_at`,
+    [req.user.organization_id,req.params.id,req.user.id,v.findings||"",v.workDone,v.remainingWork||"",v.nextSteps||"",v.resolutionType]
+  );
+  await query(
+    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.report_added','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({resolutionType:v.resolutionType})]
+  );
+  await query(
+    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен отчёт по заявке',$2,'ticket',$3)",
+    [req.user.organization_id,"По заявке добавлен отчёт о выполненных работах",req.params.id]
+  );
+  res.status(201).json(result.rows[0]);
+});
+
 app.get("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
