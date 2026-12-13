@@ -1165,5 +1165,29 @@ app.use((err,_req,res,_next)=>{
 });
 const port=Number(process.env.PORT||3000);
 await migrate();
-app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
-process.on("SIGTERM",async()=>{await pool.end();process.exit(0);});
+const server=app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
+let shuttingDown=false;
+async function shutdown(signal){
+  if(shuttingDown)return;
+  shuttingDown=true;
+  console.log(`ServiceFlow API received ${signal}; draining active requests...`);
+  const forceExit=setTimeout(()=>{
+    console.error("Graceful shutdown timed out; forcing process exit.");
+    process.exit(1);
+  },8000);
+  forceExit.unref();
+  server.close(async(error)=>{
+    clearTimeout(forceExit);
+    if(error){
+      console.error("HTTP server shutdown failed:",error.message);
+      process.exitCode=1;
+    }
+    try{await pool.end();}
+    catch(dbError){
+      console.error("Database pool shutdown failed:",dbError.message);
+      process.exitCode=1;
+    }
+  });
+}
+process.on("SIGTERM",()=>void shutdown("SIGTERM"));
+process.on("SIGINT",()=>void shutdown("SIGINT"));
