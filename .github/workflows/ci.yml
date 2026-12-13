@@ -84,7 +84,7 @@ jobs:
       - name: Build frontend container
         run: docker build --tag serviceflow-web:ci .
       - name: Validate Nginx configuration
-        run: docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t -g 'pid /tmp/nginx.pid;'
+        run: docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
       - name: Verify frontend runs non-root with a read-only filesystem
         run: |
           set -Eeuo pipefail
