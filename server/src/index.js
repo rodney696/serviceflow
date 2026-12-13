@@ -1,7 +1,10 @@
 import "dotenv/config";
 import "express-async-errors";
 import express from "express";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import multer from "multer";
+import path from "node:path";
+import fs from "node:fs/promises";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import cors from "cors";
@@ -15,6 +18,37 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "256kb" }));
+
+
+const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
+const allowedDocuments=new Map([
+  [".pdf","application/pdf"],[".doc","application/msword"],
+  [".docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  [".xls","application/vnd.ms-excel"],
+  [".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  [".txt","text/plain"],[".csv","text/csv"],
+  [".png","image/png"],[".jpg","image/jpeg"],[".jpeg","image/jpeg"]
+]);
+const objectDocumentUpload=multer({
+  storage:multer.diskStorage({
+    destination:(req,_file,cb)=>{
+      const dir=path.join(uploadRoot,req.user.organization_id,req.params.id);
+      fs.mkdir(dir,{recursive:true}).then(()=>cb(null,dir)).catch(cb);
+    },
+    filename:(_req,file,cb)=>cb(null,randomUUID()+path.extname(file.originalname).toLowerCase())
+  }),
+  limits:{fileSize:10*1024*1024,files:1},
+  fileFilter:(_req,file,cb)=>{
+    const ext=path.extname(file.originalname).toLowerCase();
+    if(allowedDocuments.get(ext)!==file.mimetype)return cb(new Error("Недопустимый формат файла"));
+    cb(null,true);
+  }
+});
+async function requireObjectInOrganization(req,res,next){
+  const found=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  if(!found.rowCount)return res.status(404).json({error:"Объект не найден"});
+  req.objectRecord=found.rows[0];next();
+}
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток. Попробуйте позже." } });
 const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Лимит попыток первоначальной настройки исчерпан." } });
@@ -199,6 +233,58 @@ app.post("/api/objects/:id/comments", requireAuth, requirePermission("objects.co
   await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Комментарий к объекту',$2,'object',$3)",
     [req.user.organization_id,owns.rows[0].name+": "+parsed.data.body.slice(0,180),req.params.id]);
   res.status(201).json(result.rows[0]);
+});
+
+
+app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
+  const result=await query(
+    `SELECT d.id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by
+     FROM object_documents d LEFT JOIN users u ON u.id=d.uploaded_by
+     WHERE d.organization_id=$1 AND d.object_id=$2 ORDER BY d.created_at DESC LIMIT 100`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/objects/:id/documents",requireAuth,requirePermission("documents.upload"),requireObjectInOrganization,(req,res,next)=>{
+  objectDocumentUpload.single("file")(req,res,async err=>{
+    if(err)return next(err);
+    if(!req.file)return res.status(400).json({error:"Выберите файл"});
+    try{
+      const storageKey=path.relative(uploadRoot,req.file.path);
+      const result=await query(
+        `INSERT INTO object_documents(organization_id,object_id,uploaded_by,original_name,storage_key,content_type,file_size)
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,original_name,content_type,file_size,created_at`,
+        [req.user.organization_id,req.params.id,req.user.id,req.file.originalname.slice(0,255),storageKey,req.file.mimetype,req.file.size]
+      );
+      await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_uploaded','object',$3,$4)",
+        [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({documentId:result.rows[0].id,name:result.rows[0].original_name})]);
+      await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен документ объекта',$2,'object',$3)",
+        [req.user.organization_id,req.file.originalname.slice(0,180),req.params.id]);
+      res.status(201).json(result.rows[0]);
+    }catch(error){await fs.unlink(req.file.path).catch(()=>{});next(error);}
+  });
+});
+
+app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
+  const result=await query("SELECT original_name,storage_key,content_type FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3",
+    [req.params.documentId,req.user.organization_id,req.params.id]);
+  if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
+  const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
+  if(!absolute.startsWith(uploadRoot+path.sep))return res.status(400).json({error:"Некорректный путь документа"});
+  res.type(result.rows[0].content_type);
+  res.download(absolute,result.rows[0].original_name);
+});
+
+app.delete("/api/objects/:id/documents/:documentId",requireAuth,requirePermission("documents.delete"),requireObjectInOrganization,async(req,res)=>{
+  const result=await query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 RETURNING storage_key,original_name",
+    [req.params.documentId,req.user.organization_id,req.params.id]);
+  if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
+  const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
+  if(absolute.startsWith(uploadRoot+path.sep))await fs.unlink(absolute).catch(()=>{});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:result.rows[0].original_name})]);
+  res.json({deleted:true});
 });
 
 app.post("/api/objects", requireAuth, requirePermission("objects.create"), async (req,res) => {
@@ -398,9 +484,9 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
   const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
+    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
@@ -548,7 +634,7 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
   res.json(result.rows[0]);
 });
 
-app.use((err,_req,res,_next)=>{ console.error("api error",err.message); res.status(500).json({error:"Внутренняя ошибка сервера"}); });
+app.use((err,_req,res,_next)=>{ console.error("api error",err.message); if(err instanceof multer.MulterError)return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({error:err.code==="LIMIT_FILE_SIZE"?"Файл превышает лимит 10 МБ":"Ошибка загрузки файла"}); if(err.message==="Недопустимый формат файла")return res.status(400).json({error:err.message}); res.status(500).json({error:"Внутренняя ошибка сервера"}); });
 const port=Number(process.env.PORT||3000);
 await migrate();
 app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
