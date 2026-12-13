@@ -195,6 +195,34 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   res.json(result.rows[0]);
 });
 
+app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+  const parsed=z.object({status:z.enum(["in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
+  const found=await query(
+    "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2",
+    [req.params.id,req.user.organization_id]
+  );
+  if(!found.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  const ticket=found.rows[0];
+  if(ticket.assignee_id!==req.user.id) return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
+  if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status))
+    return res.status(409).json({error:"Эта заявка уже закрыта или недоступна для изменения"});
+  if(parsed.data.status==="completed"){
+    const report=await query("SELECT 1 FROM ticket_reports WHERE organization_id=$1 AND ticket_id=$2 LIMIT 1",[req.user.organization_id,ticket.id]);
+    if(!report.rowCount) return res.status(409).json({error:"Перед завершением добавьте отчёт о выполненных работах"});
+  }
+  const updated=await query(
+    "UPDATE tickets SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 RETURNING id,status",
+    [parsed.data.status,ticket.id,req.user.organization_id,req.user.id]
+  );
+  if(!updated.rowCount) return res.status(409).json({error:"Статус заявки уже изменился"});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.employee_status_changed','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,ticket.id,JSON.stringify({from:ticket.status,to:parsed.data.status})]);
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Изменён статус заявки',$2,'ticket',$3)",
+    [req.user.organization_id,"Исполнитель обновил статус заявки",ticket.id]);
+  res.json(updated.rows[0]);
+});
+
 app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
