@@ -45,7 +45,7 @@ install_packages() {
 missing=()
 command -v git >/dev/null 2>&1 || missing+=(git)
 command -v openssl >/dev/null 2>&1 || missing+=(openssl)
-if (("${#missing[@]}" > 0)); then
+if ((${#missing[@]} > 0)); then
   log "Устанавливаю необходимые системные пакеты: ${missing[*]}"
   install_packages "${missing[@]}"
 fi
