@@ -45,6 +45,14 @@ jobs:
           DATABASE_URL: postgres://serviceflow:serviceflow-ci-password@localhost:5432/serviceflow_ci
         run: |
           node --input-type=module -e 'import("./src/db.js").then(async ({migrate,pool}) => { await migrate(); await migrate(); await pool.end(); })'
+      - name: Run API smoke tests
+        working-directory: server
+        env:
+          DATABASE_URL: postgres://serviceflow:serviceflow-ci-password@localhost:5432/serviceflow_ci
+          JWT_SECRET: serviceflow-ci-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: serviceflow-ci-one-time-setup-token-long-enough
+          SMOKE_PORT: 3199
+        run: node scripts/smoke-test.js
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-only-database-password
