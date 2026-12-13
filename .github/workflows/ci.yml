@@ -165,18 +165,72 @@ jobs:
             "http://$web:8080/api/upload")
           echo "12 MiB upload: HTTP $status (expected 413)"
           test "$status" = "413" || { echo "Oversized upload should return HTTP 413, got $status"; exit 1; }
-          mock_upload_requests=$(docker logs "$api" 2>&1 | grep -c "MOCK_REQUEST path=/api/upload" || true)
+          mock_upload_requests=0
+          for attempt in $(seq 1 20); do
+            mock_upload_requests=$(docker logs "$api" 2>&1 | grep -c "MOCK_REQUEST path=/api/upload" || true)
+            if [[ "$mock_upload_requests" = "1" ]]; then break; fi
+            sleep 1
+          done
           echo "Mock API upload requests: $mock_upload_requests (expected 1; oversized request must not be proxied)"
           test "$mock_upload_requests" = "1" || { echo "Expected only the accepted 10 MiB upload to reach mock API"; exit 1; }
+          nginx_413_requests=0
+          for attempt in $(seq 1 20); do
+            nginx_413_requests=$(docker logs "$web" 2>&1 | grep -Ec 'POST /api/upload HTTP/[0-9.]+" 413 ' || true)
+            if [[ "$nginx_413_requests" -ge 1 ]]; then break; fi
+            sleep 1
+          done
+          echo "Nginx access-log HTTP 413 entries: $nginx_413_requests (expected at least 1)"
+          test "$nginx_413_requests" -ge 1 || { echo "Nginx access log did not record the oversized upload as HTTP 413"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
       - name: Verify API runs non-root with a read-only filesystem
         run: |
           set -Eeuo pipefail
-          test "$(docker run --rm --entrypoint id serviceflow-api:ci -u)" != "0"
-          docker run --rm --read-only \
+          network=serviceflow-api-restricted-test
+          db=serviceflow-api-restricted-db
+          api=serviceflow-api-restricted
+          cleanup() {
+            docker rm -f "$api" "$db" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create "$network"
+          docker run -d --name "$db" --network "$network" --network-alias db \
+            -e POSTGRES_DB=serviceflow_ci -e POSTGRES_USER=serviceflow \
+            -e POSTGRES_PASSWORD=serviceflow-ci-password postgres:16-alpine
+          db_ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec "$db" pg_isready -U serviceflow -d serviceflow_ci >/dev/null 2>&1; then db_ready=1; break; fi
+            sleep 1
+          done
+          test "$db_ready" = "1" || { docker logs "$db"; exit 1; }
+          docker create --name "$api" --network "$network" --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
             --tmpfs /app/uploads:rw,noexec,nosuid,size=32m,mode=1777 \
             --security-opt no-new-privileges --cap-drop ALL \
-            --entrypoint sh serviceflow-api:ci \
-            -c 'test -w /tmp && test -w /app/uploads && ! test -w /app/src'
+            -e NODE_ENV=production -e PORT=3000 \
+            -e DATABASE_URL=postgres://serviceflow:serviceflow-ci-password@db:5432/serviceflow_ci \
+            -e JWT_SECRET=serviceflow-ci-jwt-secret-at-least-32-characters \
+            -e SETUP_TOKEN=serviceflow-ci-one-time-setup-token-long-enough \
+            -e UPLOAD_DIR=/app/uploads serviceflow-api:ci >/dev/null
+          api_user=$(docker inspect -f '{{.Config.User}}' "$api")
+          echo "Container Config.User: $api_user"
+          test -n "$api_user" && test "$api_user" != "0" && test "$api_user" != "root"
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$api")" = "true"
+          security_options=$(docker inspect -f '{{json .HostConfig.SecurityOpt}}' "$api")
+          echo "Container SecurityOpt: $security_options"
+          echo "$security_options" | grep -q 'no-new-privileges'
+          test "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$api")" != "[]"
+          docker start "$api" >/dev/null
+          api_ready=0
+          for attempt in $(seq 1 30); do
+            if docker run --rm --network "$network" curlimages/curl:8.12.1 \
+              --silent --fail http://api:3000/readyz >/dev/null; then api_ready=1; break; fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' "$api")" != "true" ]]; then
+              docker logs "$api"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$api_ready" != "1" ]]; then docker logs "$api"; exit 1; fi
+          echo "API started and /readyz returned HTTP 200 with ReadonlyRootfs=true and no-new-privileges."
