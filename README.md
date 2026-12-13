@@ -19,7 +19,19 @@
 - `docker-compose.yml` — self-hosted запуск.
 - `.env.example` — пример конфигурации.
 
-## Запуск на сервере
+## Установка одной командой
+
+На чистом Linux-сервере с доступом в интернет выполните от пользователя с sudo:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh | sudo bash
+```
+
+Установщик поддерживает Linux с пакетным менеджером apt, dnf, yum, zypper, apk или pacman; Ubuntu 24.04 LTS входит в целевые варианты. Он при необходимости устанавливает Git/OpenSSL и Docker Engine с Compose plugin через официальный Docker convenience installer, загружает репозиторий в `/opt/serviceflow`, генерирует отсутствующие секреты, создаёт защищённый `.env` и запускает Compose. Существующий `.env` сохраняется; существующий checkout автоматически не перезаписывается. Windows требует WSL2 с Linux. macOS и не-Linux серверы этим установщиком не поддерживаются.
+
+После установки откройте `http://IP_ВАШЕГО_СЕРВЕРА:8080`. Это начальный HTTP-адрес для демонстрации в доверенной сети; для доступа через публичный интернет сначала настройте HTTPS reverse proxy и firewall.
+
+## Запуск из уже загруженного репозитория
 
 Требуется Docker Engine и Docker Compose plugin.
 
