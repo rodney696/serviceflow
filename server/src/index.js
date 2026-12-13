@@ -636,7 +636,7 @@ app.get("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
     query("SELECT restricted,override_enabled FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]),
     query("SELECT object_id FROM user_object_access WHERE organization_id=$1 AND user_id=$2 ORDER BY object_id",[req.user.organization_id,req.params.id])
   ]);
-  res.json({restricted:settings.rows[0]?.restricted===true,overrideEnabled:settings.rows[0]?.override_enabled!==false,objectIds:assigned.rows.map(row=>row.object_id)});
+  res.json({restricted:settings.rows[0]?.restricted===true,overrideEnabled:settings.rows[0]?.override_enabled===true,objectIds:assigned.rows.map(row=>row.object_id)});
 });
 
 app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
