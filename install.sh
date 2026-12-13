@@ -19,17 +19,30 @@ fi
 
 if [[ ! -f .env ]]; then
   cp .env.example .env
-  db_password="$(openssl rand -hex 32)"
-  jwt_secret="$(openssl rand -hex 48)"
-  setup_token="$(openssl rand -hex 32)"
-  sed -i "s|replace-with-a-long-random-database-password|$db_password|" .env
-  sed -i "s|replace-with-at-least-32-random-characters|$jwt_secret|" .env
-  sed -i "s|replace-with-a-separate-long-one-time-setup-token|$setup_token|" .env
-  chmod 600 .env
-  echo "Создан .env с уникальными секретами."
-else
-  echo "Найден существующий .env — настройки и секреты сохранены."
+  echo "Создан файл .env из примера конфигурации."
 fi
+
+ensure_secret() {
+  local key="$1"
+  local minimum_length="$2"
+  local random_bytes="$3"
+  local current generated
+  current="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
+  if [[ -z "$current" || ${#current} -lt "$minimum_length" || "$current" == replace-with-* ]]; then
+    generated="$(openssl rand -hex "$random_bytes")"
+    if grep -q "^${key}=" .env; then
+      sed -i "s|^${key}=.*|${key}=${generated}|" .env
+    else
+      printf '%s=%s\\n' "$key" "$generated" >> .env
+    fi
+    echo "Сгенерирован новый секрет: ${key}."
+  fi
+}
+
+ensure_secret POSTGRES_PASSWORD 32 32
+ensure_secret JWT_SECRET 32 48
+ensure_secret SETUP_TOKEN 24 32
+chmod 600 .env
 
 docker compose up -d --build
 
