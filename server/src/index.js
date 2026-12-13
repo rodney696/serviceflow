@@ -129,6 +129,8 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   );
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
     [req.user.organization_id,req.user.id,result.rows[0].id]);
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
+    [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
 });
 
@@ -157,8 +159,8 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,address,contact_name,contact_phone,notes,created_at`,
     [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null]
   );
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
-    [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",
+    [req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
 });
 
