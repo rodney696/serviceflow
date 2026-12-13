@@ -118,6 +118,12 @@ try{
     method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:invalidForm
   });
   assert.equal(invalidUpload.status,400,"unsupported document type is rejected");
+  const spoofedForm=new FormData();
+  spoofedForm.append("file",new Blob(["this is not a PDF"],{type:"application/pdf"}),"spoofed.pdf");
+  const spoofedUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:spoofedForm
+  });
+  assert.equal(spoofedUpload.status,400,"file content that does not match its extension and MIME type is rejected");
   await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
   const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
