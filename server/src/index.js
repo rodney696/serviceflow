@@ -337,26 +337,31 @@ app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.
   res.status(201).json(result.rows[0]);
 });
 
+
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT id,name,address,contact_name,contact_phone,notes,created_at
-     FROM objects o WHERE organization_id=$1 AND is_archived=false
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,o.created_at
+     FROM objects o LEFT JOIN customers c ON c.id=o.customer_id AND c.organization_id=o.organization_id
+     WHERE o.organization_id=$1 AND o.is_archived=false
        AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
-     ORDER BY name LIMIT 500`,
+     ORDER BY o.name LIMIT 500`,
     [req.user.organization_id,req.user.role,req.user.id]
   );
   res.json({items:result.rows});
 });
 
-
 app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT id,name,address,contact_name,contact_phone,notes,created_at,updated_at
-     FROM objects o WHERE id=$1 AND organization_id=$2 AND is_archived=false
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,o.created_at,o.updated_at,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'position',cc.position,'phone',cc.phone,'email',cc.email) ORDER BY cc.full_name)
+         FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
+         WHERE r.organization_id=o.organization_id AND r.object_id=o.id), '[]'::jsonb) AS responsibles
+     FROM objects o LEFT JOIN customers c ON c.id=o.customer_id AND c.organization_id=o.organization_id
+     WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
        AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
-  if(!result.rowCount) return res.status(404).json({error:"Объект не найден"});
+  if(!result.rowCount)return res.status(404).json({error:"Объект не найден"});
   const tickets=await query(
     `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
      FROM tickets WHERE organization_id=$1 AND object_id=$2
@@ -683,28 +688,40 @@ app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("d
   res.json({deleted:true});
 });
 
+
 app.post("/api/objects", requireAuth, requirePermission("objects.create"), async (req,res) => {
   const parsed=z.object({
     name:z.string().trim().min(2).max(180),
     address:z.string().trim().max(500).optional(),
+    customerId:z.string().uuid().optional().nullable(),
+    responsibleIds:z.array(z.string().uuid()).max(50).default([]),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
     notes:z.string().max(10000).optional()
   }).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Проверьте данные объекта"});
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
-  const result=await query(
-    `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes)
-     VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,address,contact_name,contact_phone,notes,created_at`,
-    [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null]
-  );
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name})]);
-  await query(`INSERT INTO user_object_access(organization_id,user_id,object_id)
-    SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2 AND restricted=true)
-    ON CONFLICT DO NOTHING`,[req.user.organization_id,req.user.id,result.rows[0].id]);
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",
-    [req.user.organization_id,result.rows[0].name,result.rows[0].id]);
+  if(v.customerId){
+    const customer=await query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND is_archived=false",[v.customerId,req.user.organization_id]);
+    if(!customer.rowCount)return res.status(400).json({error:"Заказчик не найден"});
+    if(v.responsibleIds.length){
+      const contacts=await query("SELECT id FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",[req.user.organization_id,v.customerId,v.responsibleIds]);
+      if(contacts.rowCount!==new Set(v.responsibleIds).size)return res.status(400).json({error:"Ответственные должны относиться к выбранному заказчику"});
+    }
+  }else if(v.responsibleIds.length)return res.status(400).json({error:"Сначала выберите заказчика"});
+  const client=await pool.connect();let result;
+  try{
+    await client.query("BEGIN");
+    result=await client.query(
+      `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes,customer_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,created_at`,
+      [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null]
+    );
+    for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,result.rows[0].id,contactId]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",[req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
 });
 
