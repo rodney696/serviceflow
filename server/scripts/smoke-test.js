@@ -11,7 +11,7 @@ const setupToken=process.env.SETUP_TOKEN;
 if(!setupToken||setupToken.length<24)throw new Error("SETUP_TOKEN is required for smoke tests");
 const child=spawn(process.execPath,["src/index.js"],{
   cwd:process.cwd(),
-  env:{...process.env,PORT:String(port),UPLOAD_DIR:uploadRoot,JWT_SECRET:process.env.JWT_SECRET||"serviceflow-smoke-jwt-secret-at-least-32-characters"},
+  env:{...process.env,PORT:String(port),UPLOAD_DIR:uploadRoot,CORS_ORIGIN:"https://allowed.example.com",JWT_SECRET:process.env.JWT_SECRET||"serviceflow-smoke-jwt-secret-at-least-32-characters"},
   stdio:["ignore","pipe","pipe"]
 });
 let childOutput="";
@@ -42,6 +42,11 @@ try{
     await new Promise(resolve=>setTimeout(resolve,500));
   }
   assert.equal(ready,true,`API did not become ready: ${childOutput}`);
+  const allowedOrigin=await fetch(base+"/health",{headers:{Origin:"https://allowed.example.com"}});
+  assert.equal(allowedOrigin.headers.get("access-control-allow-origin"),"https://allowed.example.com","configured CORS origin is allowed");
+  assert.equal(allowedOrigin.headers.get("access-control-allow-credentials"),null,"credentialed CORS is not enabled by default");
+  const foreignOrigin=await fetch(base+"/health",{headers:{Origin:"https://foreign.example.net"}});
+  assert.equal(foreignOrigin.headers.get("access-control-allow-origin"),null,"foreign CORS origin is not granted access");
   const malformedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:"{"});
   assert.equal(malformedJson.status,400,"malformed JSON receives a client error instead of an internal server error");
   assert.equal((await malformedJson.json()).error,"Некорректный формат JSON");
