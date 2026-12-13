@@ -1,15 +1,32 @@
-const REQUIRED_SECRETS = [
-  ["DATABASE_URL", value => /^postgres(?:ql)?:\/\//i.test(value), "должен быть URL PostgreSQL"],
-  ["JWT_SECRET", value => value.length >= 32, "должен содержать не менее 32 символов"],
-  ["SETUP_TOKEN", value => value.length >= 24, "должен содержать не менее 24 символов"]
-];
+import { z } from "zod";
+
+const requiredSecretsSchema = z.object({
+  DATABASE_URL: z.string().trim().min(1, "обязательная переменная не задана").refine(value => {
+    try {
+      const parsed = new URL(value);
+      return ["postgres:", "postgresql:"].includes(parsed.protocol) && Boolean(parsed.hostname) && parsed.pathname.length > 1;
+    } catch {
+      return false;
+    }
+  }, "должен быть корректным URL PostgreSQL"),
+  JWT_SECRET: z.string().trim().min(32, "должен содержать не менее 32 символов"),
+  SETUP_TOKEN: z.string().trim().min(24, "должен содержать не менее 24 символов")
+});
 
 export function validateEnvironment(env = process.env) {
   const errors = [];
-  for (const [name, validate, hint] of REQUIRED_SECRETS) {
-    const value = env[name]?.trim();
-    if (!value) errors.push(`${name}: обязательная переменная не задана`);
-    else if (!validate(value)) errors.push(`${name}: ${hint}`);
+  const warnings = [];
+  const strict = env.NODE_ENV === "production" || env.STRICT_ENV === "true";
+  const required = requiredSecretsSchema.safeParse({
+    DATABASE_URL: env.DATABASE_URL,
+    JWT_SECRET: env.JWT_SECRET,
+    SETUP_TOKEN: env.SETUP_TOKEN
+  });
+  if (!required.success) {
+    for (const issue of required.error.issues) {
+      const name = String(issue.path[0] || "environment");
+      (strict ? errors : warnings).push(`${name}: ${issue.message}`);
+    }
   }
 
   const port = env.PORT === undefined || env.PORT === "" ? 3000 : Number(env.PORT);
@@ -52,9 +69,12 @@ export function validateEnvironment(env = process.env) {
     console.warn("[config] CORS_ORIGIN не задан: междоменные запросы запрещены; same-origin API остаётся доступен.");
   }
 
+  if (warnings.length) {
+    console.warn("[config] Некорректная или неполная конфигурация разработки:\\n- " + warnings.join("\\n- "));
+  }
   if (errors.length) {
-    throw new Error("Некорректная конфигурация ServiceFlow:\n- " + errors.join("\n- "));
+    throw new Error("Некорректная конфигурация ServiceFlow:\\n- " + errors.join("\\n- "));
   }
 
-  return { port, origins };
+  return { port, poolSize, origins };
 }
