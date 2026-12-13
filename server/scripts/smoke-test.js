@@ -163,7 +163,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true,"documents.view":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -198,6 +198,12 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  const assignedMaintenance=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
+    objectId:object.id,title:"Assigned employee inspection",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId
+  }});
+  const employeeMaintenance=await call("/maintenance/plans",{token:assignedLogin.token});
+  assert.ok(employeeMaintenance.items.some(item=>item.id===assignedMaintenance.id),"assigned employee sees their maintenance plan");
+  await call("/maintenance/plans/"+assignedMaintenance.id+"/complete",{method:"POST",token:assignedLogin.token,expected:201,body:{workDone:"Employee completed inspection"}});
   const scopedObjects=await call("/objects",{token:assignedLogin.token});
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
   await call(`/objects/${restrictedObject.id}`,{token:assignedLogin.token,expected:404});
