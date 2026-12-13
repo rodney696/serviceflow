@@ -14,22 +14,44 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORK="$BACKUP_ROOT/.serviceflow-backup-$STAMP-$$"
 DEST="$BACKUP_ROOT/serviceflow-$STAMP"
 mkdir -m 700 "$WORK"
-cleanup() { rm -rf "$WORK"; }
+
+services_quiesced=0
+cleanup() {
+  local status=$?
+  if [[ "$services_quiesced" -eq 1 ]]; then
+    echo "Запускаю API и веб-интерфейс..."
+    docker compose start api web || {
+      echo "Не удалось автоматически запустить API и веб-интерфейс. Выполните: docker compose start api web" >&2
+      status=1
+    }
+  fi
+  rm -rf "$WORK"
+  exit "$status"
+}
 trap cleanup EXIT
 
-echo "Создаю согласованный логический дамп PostgreSQL..."
+# Stop all application writes so the database dump and uploaded files represent
+# the same point in time. PostgreSQL remains running while pg_dump executes.
+echo "Приостанавливаю API и веб-интерфейс для согласованной резервной копии..."
+services_quiesced=1
+docker compose stop api web
+
+echo "Создаю логический дамп PostgreSQL..."
 docker compose exec -T db sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$WORK/database.dump"
 [[ -s "$WORK/database.dump" ]] || { echo "Дамп базы пуст." >&2; exit 1; }
+docker compose exec -T db sh -ec 'pg_restore --list' < "$WORK/database.dump" >/dev/null
 
 echo "Архивирую загруженные документы..."
 BACKUP_DIR="$WORK" docker compose run --rm --no-deps backup "tar -czf /backup/uploads.tar.gz -C /uploads ."
 [[ -s "$WORK/uploads.tar.gz" ]] || { echo "Архив документов не создан." >&2; exit 1; }
+BACKUP_DIR="$WORK" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz >/dev/null"
 
 cat > "$WORK/backup-info.txt" <<INFO
 ServiceFlow backup
 Created UTC: $STAMP
-Database: PostgreSQL custom-format dump
-Uploads: Docker volume serviceflow_uploads
+Database: PostgreSQL custom-format dump (validated with pg_restore --list)
+Uploads: Docker volume serviceflow_uploads (validated with tar -tzf)
+Application writes paused during backup: yes
 INFO
 (
   cd "$WORK"
@@ -37,7 +59,6 @@ INFO
 )
 chmod 600 "$WORK"/*
 mv "$WORK" "$DEST"
-trap - EXIT
 echo
-echo "Резервная копия создана: $DEST"
+echo "Резервная копия создана и проверена: $DEST"
 echo "Храните копию отдельно от сервера и защищайте её шифрованием."
