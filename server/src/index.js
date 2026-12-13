@@ -99,6 +99,7 @@ async function requireObjectInOrganization(req,res,next){
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток. Попробуйте позже." } });
 const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Лимит попыток первоначальной настройки исчерпан." } });
+const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток смены пароля. Попробуйте позже." } });
 
 app.get("/api/health", async (_req, res) => {
   try { await query("SELECT 1"); res.json({ status: "ok", service: "serviceflow-api" }); }
@@ -179,6 +180,19 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
 app.get("/api/auth/me", requireAuth, (req,res) => {
   const u=req.user;
   res.json({ id:u.id,email:u.email,fullName:u.full_name,role:u.role,organizationId:u.organization_id,permissions:u.permissions });
+});
+
+app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) => {
+  const parsed=z.object({currentPassword:z.string().min(1).max(200),newPassword:z.string().min(12).max(200)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Новый пароль должен содержать не менее 12 символов"});
+  const current=await query("SELECT password_hash FROM users WHERE id=$1",[req.user.id]);
+  if(!current.rowCount||!(await bcrypt.compare(parsed.data.currentPassword,current.rows[0].password_hash)))
+    return res.status(400).json({error:"Текущий пароль указан неверно"});
+  if(await bcrypt.compare(parsed.data.newPassword,current.rows[0].password_hash))
+    return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
+  const passwordHash=await bcrypt.hash(parsed.data.newPassword,12);
+  await query("UPDATE users SET password_hash=$1,password_changed_at=now() WHERE id=$2",[passwordHash,req.user.id]);
+  res.json({changed:true,reauthenticationRequired:true});
 });
 
 app.get("/api/settings",requireAuth,async(req,res)=>{
