@@ -172,7 +172,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"tickets.claim":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -207,6 +207,13 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  const claimableTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI self-claim ticket",description:"Verify employee self-assignment",objectId:object.id,priority:"normal"
+  }});
+  const claimedTicket=await call("/tickets/"+claimableTicket.id+"/claim",{method:"POST",token:assignedLogin.token});
+  assert.equal(claimedTicket.status,"accepted","employee can claim an unassigned ticket without a JSON body");
+  assert.equal(claimedTicket.assignee_id,assignedLogin.user.id,"claimed ticket is assigned to the employee");
+  await call("/tickets/"+claimableTicket.id+"/claim",{method:"POST",token:assignedLogin.token,expected:409});
   const restrictedProcurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
     itemName:"Restricted object spare part",quantity:1,unit:"шт.",objectId:restrictedObject.id,reason:"Access scope test"
   }});
