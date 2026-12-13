@@ -777,6 +777,9 @@ app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePe
      LEFT JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
      LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
      WHERE p.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR p.requested_by=$2)
+       AND (p.object_id IS NULL OR $3='admin'
+         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=p.object_id))
      ORDER BY p.created_at DESC LIMIT 300`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -859,16 +862,34 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
     `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at
      FROM notifications n LEFT JOIN notification_reads nr ON nr.notification_id=n.id AND nr.user_id=$2
      WHERE n.organization_id=$1 AND (n.user_id=$2 OR n.user_id IS NULL)
+       AND (n.entity_type NOT IN ('object','ticket') OR n.entity_id IS NULL
+         OR (n.entity_type='object' AND ($3='admin'
+           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
+           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=n.entity_id)))
+         OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1
+           AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+           AND ($3='admin' OR t.object_id IS NULL
+             OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
+             OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))))
      ORDER BY n.created_at DESC LIMIT 50`,
-    [req.user.organization_id,req.user.id]
+    [req.user.organization_id,req.user.id,req.user.role]
   );
   res.json({items:result.rows});
 });
 
 app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
   const found=await query(
-    "SELECT id,user_id FROM notifications WHERE id=$1 AND organization_id=$2 AND (user_id=$3 OR user_id IS NULL)",
-    [req.params.id,req.user.organization_id,req.user.id]
+    `SELECT n.id,n.user_id FROM notifications n WHERE n.id=$1 AND n.organization_id=$2 AND (n.user_id=$3 OR n.user_id IS NULL)
+     AND (n.entity_type NOT IN ('object','ticket') OR n.entity_id IS NULL
+       OR (n.entity_type='object' AND ($4='admin'
+         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$3 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=n.entity_id)))
+       OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
+         AND ($4 IN ('admin','manager','dispatcher') OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND ($4='admin' OR t.object_id IS NULL
+           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$3 AND s.restricted=true)
+           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=t.object_id))))`,
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
   if(found.rows[0].user_id===null){
