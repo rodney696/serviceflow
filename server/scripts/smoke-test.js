@@ -352,7 +352,7 @@ try{
   assert.deepEqual(roleScope.objectIds,[object.id],"role-level object assignments are persisted");
   await call("/settings/role-object-access",{method:"PUT",token:login.token,expected:400,body:{role:"employee",restricted:true,objectIds:[restrictedObject.id,"00000000-0000-4000-8000-000000000001"]}});
   const outsiderLogin=await call("/auth/login",{method:"POST",body:{
-    organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
+    organizationSlug:slug,login:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
   }});
   await call("/users/invitations",{method:"POST",token:outsiderLogin.token,expected:403,body:{email:"manager-invite@example.invalid",fullName:"Unauthorized Manager",role:"manager"}});
   await call("/users/invitations",{method:"POST",token:outsiderLogin.token,expected:403,body:{email:"custom-permissions@example.invalid",fullName:"Unauthorized Custom",role:"employee",permissions:{"tickets.assign":true}}});
@@ -452,7 +452,7 @@ try{
   const rateLimitedLogin=await fetch(base+"/auth/login",{
     method:"POST",
     headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
-    body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-rate-limit-test-password"})
+    body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-rate-limit-test-password"})
   });
   assert.equal(rateLimitedLogin.status,429,"login is rate-limited after ten attempts from one client IP");
   const healthAfterRateLimit=await fetch(base+"/health");
