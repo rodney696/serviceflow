@@ -92,7 +92,9 @@ export default function App(){
     e.preventDefault();
     try{
       if(modal==="employee"){await sendInvite(e);return;}
-      if(modal==="ticket"){
+      if(modal==="procurement"){
+        await request("/procurement",token,{method:"POST",body:JSON.stringify({itemName:form.itemName,quantity:Number(form.quantity||1),unit:form.unit||"шт.",objectId:form.objectId||null,ticketId:form.ticketId||null,reason:form.reason,comment:form.comment||""})});
+      }else if(modal==="ticket"){
         await request("/tickets",token,{method:"POST",body:JSON.stringify({title:form.title,description:form.description,objectId:form.objectId||null,priority:form.priority||"normal",plannedAt:form.plannedAt?new Date(form.plannedAt).toISOString():null,deadlineAt:form.deadlineAt?new Date(form.deadlineAt).toISOString():null})});
       }else if(modal==="object"){
         await request("/objects",token,{method:"POST",body:JSON.stringify({name:form.name,address:form.address,notes:form.notes})});
