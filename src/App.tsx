@@ -157,7 +157,7 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Ошибка загрузки документа");}
   }
   async function downloadDocument(objectId:string,documentId:string,name:string){
-    try{const response=await fetch(API+"/objects/"+objectId+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+    try{const response=await fetch(API+"/objects/"+objectId+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60_000);}
     catch(err){setNotice(err instanceof Error?err.message:"Ошибка скачивания");}
   }
   async function downloadObjectDocument(documentId:string,name:string){
