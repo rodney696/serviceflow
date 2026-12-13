@@ -151,6 +151,56 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
   res.json({items:result.rows});
 });
 
+
+app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
+  const result=await query(
+    `SELECT id,name,address,contact_name,contact_phone,notes,created_at,updated_at
+     FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false`,
+    [req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount) return res.status(404).json({error:"Объект не найден"});
+  const tickets=await query(
+    `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
+     FROM tickets WHERE organization_id=$1 AND object_id=$2 ORDER BY created_at DESC LIMIT 100`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({...result.rows[0],tickets:tickets.rows});
+});
+
+app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.view"), async (req,res) => {
+  const owns=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
+  const result=await query(
+    `SELECT id,action,details,created_at,author_name,body,event_type FROM (
+       SELECT a.id,a.action,a.details,a.created_at,u.full_name AS author_name,NULL::text AS body,'event'::text AS event_type
+       FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id
+       WHERE a.organization_id=$1 AND a.entity_type='object' AND a.entity_id=$2
+       UNION ALL
+       SELECT c.id,'object.comment' AS action,'{}'::jsonb AS details,c.created_at,u.full_name AS author_name,c.body,'comment'::text AS event_type
+       FROM object_comments c LEFT JOIN users u ON u.id=c.author_id
+       WHERE c.organization_id=$1 AND c.object_id=$2
+     ) timeline ORDER BY created_at DESC LIMIT 100`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/objects/:id/comments", requireAuth, requirePermission("objects.comment"), async (req,res) => {
+  const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
+  const owns=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
+  const result=await query(
+    "INSERT INTO object_comments(organization_id,object_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
+    [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
+  );
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.comment_added','object',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({commentId:result.rows[0].id})]);
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Комментарий к объекту',$2,'object',$3)",
+    [req.user.organization_id,owns.rows[0].name+": "+parsed.data.body.slice(0,180),req.params.id]);
+  res.status(201).json(result.rows[0]);
+});
+
 app.post("/api/objects", requireAuth, requirePermission("objects.create"), async (req,res) => {
   const parsed=z.object({
     name:z.string().trim().min(2).max(180),
@@ -166,6 +216,8 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,address,contact_name,contact_phone,notes,created_at`,
     [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null]
   );
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",
+    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name})]);
   await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",
     [req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
