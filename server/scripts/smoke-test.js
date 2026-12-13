@@ -148,7 +148,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true,"documents.view":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
