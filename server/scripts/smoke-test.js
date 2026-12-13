@@ -53,25 +53,18 @@ try{
   const oversizedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({padding:"x".repeat(270*1024)})});
   assert.equal(oversizedJson.status,413,"oversized JSON requests are rejected with HTTP 413");
 
-  const slug="serviceflow-ci";
-  const email="ci-admin@example.invalid";
+  const email="admin@serviceflow.local";
   const password="ServiceFlow-CI-Password-2026!";
-  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{
-    setupToken,organizationName:"ServiceFlow CI",organizationSlug:slug,
-    fullName:"CI Administrator",email,password
-  }});
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{password}});
   assert.ok(initialized.token);
   assert.equal(initialized.user.email,email);
 
-  await call("/setup/initialize",{method:"POST",expected:409,body:{
-    setupToken,organizationName:"Second Setup",organizationSlug:"second-ci",
-    fullName:"Second Admin",email:"second@example.invalid",password
-  }});
+  await call("/setup/initialize",{method:"POST",expected:409,body:{password}});
 
-  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password}});
+  const login=await call("/auth/login",{method:"POST",body:{login:"Администратор",password}});
   assert.ok(login.token);
   for(let attempt=0;attempt<10;attempt++){
-    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-password"})});
+    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({login:"Администратор",password:"incorrect-password"})});
     assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");
   }
   const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password})});
@@ -270,10 +263,10 @@ try{
 
   await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:login.token,body:{restricted:true,objectIds:[object.id]}});
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
-    organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
+    login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
-  const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
+  const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
   const managerProcurement=await call("/procurement",{token:scopedManagerLogin.token});
   assert.equal(managerProcurement.items.some(item=>item.id===ticketLinkedRequest.id),false,"manager object scope also applies through a linked ticket when procurement object_id is null");
@@ -451,7 +444,7 @@ try{
     const response=await fetch(base+"/auth/login",{
       method:"POST",
       headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
-      body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-rate-limit-test-password"})
+      body:JSON.stringify({login:"Администратор",password:"incorrect-rate-limit-test-password"})
     });
     assert.equal(response.status,401,"login attempt "+attempt+" should be processed before the rate limit");
   }
