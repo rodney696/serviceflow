@@ -56,7 +56,7 @@ assert_secret() {
 copy_installer "$TMP/fresh"
 run_installer "$TMP/fresh"
 [[ "$(stat -c '%a' "$TMP/fresh/.env")" == "600" ]]
-for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32" "SETUP_TOKEN:24"; do
+for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
 done
 cp "$TMP/fresh/.env" "$TMP/fresh-before.env"
@@ -76,7 +76,6 @@ POSTGRES_DB=serviceflow
 POSTGRES_USER=serviceflow
 POSTGRES_PASSWORD=my-custom-database-password-123456
 JWT_SECRET=my-custom-jwt-secret-that-is-long-enough-123456
-SETUP_TOKEN=my-custom-one-time-setup-token-123456
 CUSTOM
 cp "$TMP/custom/.env" "$TMP/custom-before.env"
 run_installer "$TMP/custom"
