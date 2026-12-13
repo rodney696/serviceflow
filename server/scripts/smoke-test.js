@@ -173,6 +173,27 @@ try{
   const storedFilesAfterDelete=await fs.readdir(`${uploadRoot}/${initialized.organization.id}/${object.id}`);
   assert.equal(storedFilesAfterDelete.length,0,"deleting a document also removes its physical upload");
 
+  const transactionProbeTitle="CI transaction rollback probe";
+  const transactionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await transactionDb.query(`CREATE OR REPLACE FUNCTION serviceflow_ci_fail_ticket_activity() RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        IF NEW.action='ticket.created' THEN RAISE EXCEPTION 'intentional CI transaction rollback probe'; END IF;
+        RETURN NEW;
+      END;
+    $`);
+    await transactionDb.query("CREATE TRIGGER serviceflow_ci_fail_ticket_activity BEFORE INSERT ON activity_log FOR EACH ROW EXECUTE FUNCTION serviceflow_ci_fail_ticket_activity()");
+    await call("/tickets",{method:"POST",token:login.token,expected:500,body:{
+      title:transactionProbeTitle,description:"This insert must roll back",objectId:object.id,priority:"normal"
+    }});
+    const rolledBack=await transactionDb.query("SELECT count(*)::int AS count FROM tickets WHERE organization_id=$1 AND title=$2",[initialized.organization.id,transactionProbeTitle]);
+    assert.equal(rolledBack.rows[0].count,0,"ticket row is rolled back when activity history insertion fails");
+  }finally{
+    await transactionDb.query("DROP TRIGGER IF EXISTS serviceflow_ci_fail_ticket_activity ON activity_log");
+    await transactionDb.query("DROP FUNCTION IF EXISTS serviceflow_ci_fail_ticket_activity()");
+    await transactionDb.end();
+  }
+
   const ticket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
