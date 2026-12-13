@@ -62,6 +62,7 @@ try{
 
   const settings=await call("/settings",{token:login.token});
   assert.equal(settings.modules.reports,false);
+  await call("/settings/modules",{method:"PATCH",token:login.token,expected:400,body:{modules:{maintenance:true}}});
   await call("/reports/summary",{token:login.token,expected:404});
   await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true,procurement:false}}});
   await call("/reports/summary",{token:login.token});
