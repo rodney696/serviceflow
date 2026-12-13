@@ -38,4 +38,16 @@ try {
   console.warn = originalWarn;
 }
 assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: "postgres://", NODE_ENV: "production" }), /DATABASE_URL/);
+
+const originalError = console.error;
+const errors = [];
+console.error = message => errors.push(String(message));
+try {
+  const sameOriginOnly = validateEnvironment({ ...base, CORS_ORIGIN: "" });
+  assert.deepEqual(sameOriginOnly.origins, []);
+  assert.ok(errors.some(message => message.includes("CORS_ORIGIN")));
+} finally {
+  console.error = originalError;
+}
+
 console.log("Environment configuration tests passed.");
