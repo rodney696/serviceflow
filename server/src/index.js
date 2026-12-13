@@ -44,6 +44,15 @@ const objectDocumentUpload=multer({
     cb(null,true);
   }
 });
+async function requireTicketVisibility(req,res,next){
+  const result=await query(
+    `SELECT id FROM tickets WHERE id=$1 AND organization_id=$2
+     AND ($3 IN ('admin','manager','dispatcher') OR assignee_id=$4 OR (status='new' AND assignee_id IS NULL))`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  next();
+}
 function requireModule(moduleName){
   const enabledByDefault=!["maintenance","reports"].includes(moduleName);
   return async(req,res,next)=>{
@@ -305,8 +314,9 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
         ('Заявка #'||t.number||' · '||t.title) AS subject,o.name AS object_name
        FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id AND t.organization_id=c.organization_id
        LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
-       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1`,
-      [req.user.organization_id]
+       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1
+         AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))`,
+      [req.user.organization_id,req.user.id,req.user.role]
     );
     items.push(...tickets.rows);
   }
@@ -398,7 +408,7 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   res.status(201).json(result.rows[0]);
 });
 
-app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), async (req,res) => {
+app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
   const result=await query(
     `UPDATE tickets SET assignee_id=$1,status='accepted',updated_at=now()
      WHERE id=$2 AND organization_id=$3 AND status='new' AND assignee_id IS NULL
@@ -409,7 +419,7 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   res.json(result.rows[0]);
 });
 
-app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), async (req,res) => {
+app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({assigneeId:z.string().uuid().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректного исполнителя"});
   const ticket=await query("SELECT id,status,assignee_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
@@ -435,7 +445,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   res.json(result.rows[0]);
 });
 
-app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
+app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус"});
   const result=await query(
@@ -448,7 +458,7 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   res.json(result.rows[0]);
 });
 
-app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
+app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     plannedAt:z.string().datetime().nullable(),
     deadlineAt:z.string().datetime().nullable()
@@ -475,7 +485,7 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.e
   res.json(result.rows[0]);
 });
 
-app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({status:z.enum(["in_progress","completed"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
   const found=await query(
@@ -503,7 +513,7 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
   res.json(updated.rows[0]);
 });
 
-app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), async (req,res) => {
+app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
@@ -515,7 +525,7 @@ app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view
   res.json({items:result.rows});
 });
 
-app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     findings:z.string().max(5000).optional(),
     workDone:z.string().trim().min(2).max(10000),
@@ -549,7 +559,7 @@ app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.com
   res.status(201).json(result.rows[0]);
 });
 
-app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), async (req,res) => {
+app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
@@ -561,7 +571,7 @@ app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), req
   res.json({items:result.rows});
 });
 
-app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), async (req,res) => {
+app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
