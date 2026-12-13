@@ -8,8 +8,13 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom"
 cat > "$TMP/fakebin/docker" <<'MOCK'
 #!/usr/bin/env bash
-if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
-if [[ "$1" == "compose" && "$2" == "up" ]]; then exit 0; fi
+if [[ "$1" == "compose" ]]; then
+  case " $* " in
+    *" version "*) exit 0 ;;
+    *" config --quiet "*) exit 0 ;;
+    *" up "*) exit 0 ;;
+  esac
+fi
 echo "Unexpected docker command: $*" >&2
 exit 1
 MOCK
@@ -30,6 +35,8 @@ copy_installer() {
   local target="$1"
   cp "$ROOT/install.sh" "$target/install.sh"
   cp "$ROOT/.env.example" "$target/.env.example"
+  cp "$ROOT/docker-compose.yml" "$target/docker-compose.yml"
+  cp "$ROOT/docker-compose.demo.yml" "$target/docker-compose.demo.yml"
 }
 
 run_installer() {
