@@ -53,6 +53,7 @@ export default function App(){
   const [permissionDraft,setPermissionDraft]=useState<Record<string,boolean>>({});
   const [pickupTarget,setPickupTarget]=useState<Purchase|null>(null);
   const [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);
+  const [scheduleDraft,setScheduleDraft]=useState({plannedAt:"",deadlineAt:""});
   const [ticketReports,setTicketReports]=useState<any[]>([]);
   const [reportForm,setReportForm]=useState({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
   const [pickupLocation,setPickupLocation]=useState("");
@@ -138,7 +139,7 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось добавить комментарий");}
   }
   async function openTicket(ticket:Ticket){
-    setSelectedTicket(ticket);setTicketReports([]);
+    setSelectedTicket(ticket);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);
     try{const data=await request("/tickets/"+ticket.id+"/reports",token);setTicketReports(data.items||[]);}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить отчёты");}
   }
@@ -151,6 +152,18 @@ export default function App(){
       setReportForm({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
       setNotice("Отчёт по заявке сохранён");await openTicket({...selectedTicket,status:nextStatus});await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отправить отчёт");}
+  }
+  async function saveTicketSchedule(e:FormEvent){
+    e.preventDefault();if(!selectedTicket)return;
+    try{
+      const data=await request("/tickets/"+selectedTicket.id+"/schedule",token,{method:"PATCH",body:JSON.stringify({
+        plannedAt:scheduleDraft.plannedAt?new Date(scheduleDraft.plannedAt).toISOString():null,
+        deadlineAt:scheduleDraft.deadlineAt?new Date(scheduleDraft.deadlineAt).toISOString():null
+      })});
+      const updated={...selectedTicket,planned_at:data.planned_at,deadline_at:data.deadline_at};
+      setSelectedTicket(updated);setTickets(items=>items.map(item=>item.id===updated.id?updated:item));
+      setNotice("План и сроки заявки обновлены");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить план");}
   }
   async function changeTicketWorkStatus(status:string){
     if(!selectedTicket)return;
@@ -248,7 +261,13 @@ export default function App(){
     {selectedEmployee&&<div className="modal-backdrop" onClick={()=>setSelectedEmployee(null)}><div className="modal permissions-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>Права: {selectedEmployee.full_name}</h2><button onClick={()=>setSelectedEmployee(null)}><X/></button></div><p>Отметьте разрешённые действия. Администратор всегда сохраняет полный доступ.</p>{permissionOptions.map(option=><label className="permission-option" key={option.key}><input type="checkbox" checked={permissionDraft[option.key]===true} onChange={e=>setPermissionDraft({...permissionDraft,[option.key]:e.target.checked})}/><span><b>{option.label}</b><small>{option.description}</small></span></label>)}<button className="primary-action" onClick={savePermissions}>Сохранить права</button></div></div>}
     {selectedTicket&&<div className="modal-backdrop" onClick={()=>setSelectedTicket(null)}><div className="modal ticket-detail-modal" onClick={e=>e.stopPropagation()}>
       <div className="modal-head"><div><h2>Заявка #{selectedTicket.number}</h2><p>{selectedTicket.object_name||"Объект не указан"}</p></div><button onClick={()=>setSelectedTicket(null)}><X/></button></div>
-      <div className="ticket-detail-summary"><b>{selectedTicket.title}</b><p>{selectedTicket.description||"Описание не добавлено."}</p><span className={"status "+(statusTone[selectedTicket.status]||"gray")}>{statusNames[selectedTicket.status]||selectedTicket.status}</span><small>Исполнитель: {selectedTicket.assignee_name||"Не назначен"}</small></div>
+      {(user.role==="admin"||user.permissions?.["tickets.edit"])&&<form className="ticket-schedule-form" onSubmit={saveTicketSchedule}>
+         <h3>Планирование</h3>
+         <div className="form-two"><label>Плановый выезд<input type="datetime-local" value={scheduleDraft.plannedAt} onChange={e=>setScheduleDraft({...scheduleDraft,plannedAt:e.target.value})}/></label>
+         <label>Срок выполнения<input type="datetime-local" value={scheduleDraft.deadlineAt} onChange={e=>setScheduleDraft({...scheduleDraft,deadlineAt:e.target.value})}/></label></div>
+         <button className="secondary-action" type="submit">Сохранить план и сроки</button>
+       </form>}
+       <div className="ticket-detail-summary"><b>{selectedTicket.title}</b><p>{selectedTicket.description||"Описание не добавлено."}</p><span className={"status "+(statusTone[selectedTicket.status]||"gray")}>{statusNames[selectedTicket.status]||selectedTicket.status}</span><small>Исполнитель: {selectedTicket.assignee_name||"Не назначен"}</small></div>
       {selectedTicket.assignee_id===user.id&&<div className="ticket-work-actions">
         {selectedTicket.status==="accepted"&&<button className="primary-action" onClick={()=>changeTicketWorkStatus("in_progress")}>Начать работу</button>}
         
