@@ -437,6 +437,8 @@ type AgendaEvent =
   | {kind:"maintenance";plan:MaintenancePlan;date:string};
 
 function CalendarAgenda({tickets,maintenancePlans,onOpen,onOpenMaintenance}:{tickets:Ticket[];maintenancePlans:MaintenancePlan[];onOpen:(ticket:Ticket)=>void;onOpenMaintenance:()=>void}){
+  const [mode,setMode]=useState<"month"|"week"|"day">("month");
+  const [cursor,setCursor]=useState(()=>{const d=new Date();d.setHours(0,0,0,0);return d;});
   const events:AgendaEvent[]=[
     ...tickets.flatMap(ticket=>[
       ...(ticket.planned_at?[{kind:"ticket" as const,ticket,date:ticket.planned_at,type:"visit" as const}]:[]),
@@ -444,13 +446,31 @@ function CalendarAgenda({tickets,maintenancePlans,onOpen,onOpenMaintenance}:{tic
     ]),
     ...maintenancePlans.filter(plan=>plan.is_active).map(plan=>({kind:"maintenance" as const,plan,date:plan.next_due_at}))
   ].sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime());
+  const dayKey=(date:Date)=>date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+  const eventDay=(event:AgendaEvent)=>{const d=new Date(event.kind==="maintenance"?event.date+"T00:00:00":event.date);return dayKey(d);};
+  const dayEvents=(date:Date)=>events.filter(event=>eventDay(event)===dayKey(date));
   const today=new Date();today.setHours(0,0,0,0);
-  const eventDate=(event:AgendaEvent)=>new Date(event.kind==="maintenance"?event.date+"T00:00:00":event.date);
-  const overdue=events.filter(event=>eventDate(event)<today&&(event.kind==="maintenance"||!["completed","cancelled"].includes(event.ticket.status)));
-  const upcoming=events.filter(event=>eventDate(event)>=today);
-  return <div className="calendar-agenda">
-    {overdue.length>0&&<div className="calendar-group"><h3>Требуют внимания · {overdue.length}</h3>{overdue.map((event,index)=><CalendarEvent key={"late-"+event.kind+"-"+(event.kind==="ticket"?event.ticket.id:event.plan.id)+"-"+index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance} late/> )}</div>}
-    <div className="calendar-group"><h3>Предстоящие события · {upcoming.length}</h3>{upcoming.map((event,index)=><CalendarEvent key={"up-"+event.kind+"-"+(event.kind==="ticket"?event.ticket.id:event.plan.id)+"-"+index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance}/>)}</div>
+  const monthStart=new Date(cursor.getFullYear(),cursor.getMonth(),1);
+  const gridStart=new Date(monthStart);gridStart.setDate(1-((monthStart.getDay()+6)%7));
+  const monthDays=Array.from({length:42},(_,i)=>{const d=new Date(gridStart);d.setDate(gridStart.getDate()+i);return d;});
+  const weekStart=new Date(cursor);weekStart.setDate(cursor.getDate()-((cursor.getDay()+6)%7));
+  const weekDays=Array.from({length:7},(_,i)=>{const d=new Date(weekStart);d.setDate(weekStart.getDate()+i);return d;});
+  const title=mode==="month"?cursor.toLocaleDateString("ru-RU",{month:"long",year:"numeric"}):mode==="week"?weekStart.toLocaleDateString("ru-RU",{day:"numeric",month:"long"})+" – "+weekDays[6].toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"}):cursor.toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const move=(direction:number)=>setCursor(current=>{const d=new Date(current);if(mode==="month")d.setMonth(d.getMonth()+direction);else if(mode==="week")d.setDate(d.getDate()+direction*7);else d.setDate(d.getDate()+direction);return d;});
+  const openEvent=(event:AgendaEvent)=>event.kind==="ticket"?onOpen(event.ticket):onOpenMaintenance();
+  const renderDay=(date:Date,muted=false)=><button type="button" key={dayKey(date)} className={"calendar-day "+(dayKey(date)===dayKey(today)?"is-today ":"")+(dayKey(date)===dayKey(cursor)?"is-selected ":"")+(muted?"is-muted":"")} onClick={()=>{setCursor(date);setMode("day");}}>
+    <span className="calendar-day-number">{date.getDate()}</span>
+    <span className="calendar-day-dots">{dayEvents(date).slice(0,3).map((event,index)=><i key={index} className={event.kind==="maintenance"?"maintenance":event.type==="deadline"?"deadline":"visit"}/>)}</span>
+    <span className="calendar-day-count">{dayEvents(date).length?dayEvents(date).length+" событ.":""}</span>
+  </button>;
+  const selectedEvents=mode==="day"?dayEvents(cursor):[];
+  return <div className="calendar-workspace">
+    <div className="calendar-toolbar"><div className="calendar-navigation"><button type="button" className="calendar-nav-button" onClick={()=>move(-1)} aria-label="Предыдущий период">‹</button><button type="button" className="calendar-today-button" onClick={()=>{const d=new Date();d.setHours(0,0,0,0);setCursor(d);}}>Сегодня</button><button type="button" className="calendar-nav-button" onClick={()=>move(1)} aria-label="Следующий период">›</button><b>{title}</b></div><div className="calendar-view-switch">{(["month","week","day"] as const).map(value=><button type="button" key={value} className={mode===value?"active":""} onClick={()=>setMode(value)}>{value==="month"?"Месяц":value==="week"?"Неделя":"День"}</button>)}</div></div>
+    <div className="calendar-legend"><span><i className="visit"/>Плановый выезд</span><span><i className="deadline"/>Срок заявки</span><span><i className="maintenance"/>Обслуживание</span></div>
+    {mode==="month"&&<div className="calendar-month-grid"><div className="calendar-weekdays">{["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(day=><span key={day}>{day}</span>)}</div><div className="calendar-month-days">{monthDays.map(date=>renderDay(date,date.getMonth()!==cursor.getMonth()))}</div></div>}
+    {mode==="week"&&<div className="calendar-week-grid">{weekDays.map(date=><div className="calendar-week-column" key={dayKey(date)}><button type="button" className={"calendar-week-heading "+(dayKey(date)===dayKey(today)?"is-today":"")} onClick={()=>{setCursor(date);setMode("day");}}><b>{date.toLocaleDateString("ru-RU",{weekday:"short"})}</b><span>{date.getDate()}</span></button>{dayEvents(date).map((event,index)=><button type="button" key={index} className={"calendar-mini-event "+(event.kind==="maintenance"?"maintenance":event.type==="deadline"?"deadline":"visit")} onClick={()=>openEvent(event)}>{event.kind==="maintenance"?"Обслуживание":event.type==="visit"?"Выезд":"Срок"}<small>{event.kind==="maintenance"?event.plan.title:"#"+event.ticket.number+" "+event.ticket.title}</small></button>)}</div>)}</div>}
+    {mode==="day"&&<div className="calendar-day-details"><h3>{cursor.toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long"})} · {selectedEvents.length} событий</h3>{selectedEvents.map((event,index)=><CalendarEvent key={index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance} late={new Date(event.kind==="maintenance"?event.date+"T00:00:00":event.date)<today&&!(event.kind==="ticket"&&["completed","cancelled"].includes(event.ticket.status))}/>)}{selectedEvents.length===0&&<Empty text="На этот день событий нет. Выберите другую дату или период."/>}</div>}
+    <div className="calendar-agenda"><h3>Ближайшие события</h3>{events.filter(event=>eventDay(event)>=dayKey(today)).slice(0,5).map((event,index)=><CalendarEvent key={index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance}/>)}</div>
     {events.length===0&&<Empty text="В календаре пока нет выездов, сроков или регламентных работ."/>}
   </div>;
 }
