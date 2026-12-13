@@ -63,6 +63,7 @@ try{
   const me=await call("/auth/me",{token:login.token});
   assert.equal(me.role,"admin");
   assert.equal(me.email,email);
+  await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
   const settings=await call("/settings",{token:login.token});
   assert.equal(settings.modules.reports,false);
