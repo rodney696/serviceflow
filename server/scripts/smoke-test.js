@@ -203,7 +203,12 @@ try{
   }});
   const employeeMaintenance=await call("/maintenance/plans",{token:assignedLogin.token});
   assert.ok(employeeMaintenance.items.some(item=>item.id===assignedMaintenance.id),"assigned employee sees their maintenance plan");
+  const maintenanceNotices=await call("/notifications",{token:assignedLogin.token});
+  const assignmentNotice=maintenanceNotices.items.find(item=>item.entity_type==="maintenance_plan"&&item.entity_id===assignedMaintenance.id);
+  assert.ok(assignmentNotice,"assigned employee receives a scoped maintenance notification");
+  await call("/notifications/"+assignmentNotice.id+"/read",{method:"PATCH",token:assignedLogin.token});
   await call("/maintenance/plans/"+assignedMaintenance.id+"/complete",{method:"POST",token:assignedLogin.token,expected:201,body:{workDone:"Employee completed inspection"}});
+  await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{objectId:restrictedObject.id,title:"Out of scope assignment",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId}});
   const scopedObjects=await call("/objects",{token:assignedLogin.token});
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
   await call(`/objects/${restrictedObject.id}`,{token:assignedLogin.token,expected:404});
