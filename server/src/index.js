@@ -93,8 +93,9 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
       o.name AS object_name,u.full_name AS assignee_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
-     WHERE t.organization_id=$1 ORDER BY t.created_at DESC LIMIT 200`,
-    [req.user.organization_id]
+     WHERE t.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+     ORDER BY t.created_at DESC LIMIT 200`,
+    [req.user.organization_id,req.user.id,req.user.role]
   );
   res.json({items:result.rows});
 });
@@ -151,6 +152,17 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
     [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null]
   );
   res.status(201).json(result.rows[0]);
+});
+
+app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), async (req,res) => {
+  const result=await query(
+    `UPDATE tickets SET assignee_id=$1,status='accepted',updated_at=now()
+     WHERE id=$2 AND organization_id=$3 AND status='new' AND assignee_id IS NULL
+     RETURNING id,status,assignee_id`,
+    [req.user.id,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount) return res.status(409).json({error:"Заявка уже принята другим сотрудником или недоступна"});
+  res.json(result.rows[0]);
 });
 
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
@@ -212,11 +224,17 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const token=randomBytes(32).toString("base64url");
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
+  const defaults={
+    employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true},
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true},
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true}
+  };
+  const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
     `INSERT INTO invitations(organization_id,email,full_name,role,permissions,token_hash,expires_at,created_by)
      VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7)
      RETURNING id,email,full_name,role,expires_at`,
-    [req.user.organization_id,v.email,v.fullName,v.role,JSON.stringify(v.permissions),tokenHash,req.user.id]
+    [req.user.organization_id,v.email,v.fullName,v.role,JSON.stringify(permissions),tokenHash,req.user.id]
   );
   res.status(201).json({...result.rows[0],invitePath:"/invite?token="+token});
 });
