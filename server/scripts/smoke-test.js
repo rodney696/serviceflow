@@ -138,6 +138,14 @@ try{
     method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:spoofedForm
   });
   assert.equal(spoofedUpload.status,400,"file content that does not match its extension and MIME type is rejected");
+  const oversizedForm=new FormData();
+  oversizedForm.append("file",new Blob([new Uint8Array(10*1024*1024+1)],{type:"text/plain"}),"oversized.txt");
+  const oversizedUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:oversizedForm
+  });
+  assert.equal(oversizedUpload.status,413,"API rejects documents larger than 10 MiB");
+  const documentsAfterRejectedUpload=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.equal(documentsAfterRejectedUpload.items.some(item=>item.original_name==="oversized.txt"),false,"oversized upload is not recorded");
   await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
   const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
