@@ -187,8 +187,8 @@ try{
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,outsider.rows[0].id,employeePermissions]
-    await database.query("UPDATE memberships SET permissions=permissions||$1::jsonb WHERE organization_id=$2 AND user_id=$3",[JSON.stringify({"users.invite":true}),initialized.organization.id,outsider.rows[0].id]);
     );
+    await database.query("UPDATE memberships SET permissions=permissions||$1::jsonb WHERE organization_id=$2 AND user_id=$3",[JSON.stringify({"users.invite":true}),initialized.organization.id,outsider.rows[0].id]);
     const managerHash=await bcrypt.hash("Scoped-Manager-Password-2026!",12);
     const manager=await database.query("INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",["scoped-manager@example.invalid","Scoped Manager",managerHash]);
     scopedManagerId=manager.rows[0].id;
