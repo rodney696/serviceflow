@@ -233,7 +233,7 @@ app.get("/api/settings",requireAuth,async(req,res)=>{
 });
 
 app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
-  const parsed=z.object({modules:z.record(z.boolean())}).safeParse(req.body);
+  const parsed=z.object({modules:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
   const allowed=new Set(["maintenance","procurement","documents","feedback","reports","calendar"]);
   if(Object.entries(parsed.data.modules).some(([key,value])=>!allowed.has(key)&&!(key==="maintenance"&&value===false)))return res.status(400).json({error:"Этот модуль пока недоступен для включения"});
@@ -895,7 +895,7 @@ app.get("/api/settings/role-permissions",requireAuth,requirePermission("users.ma
 });
 
 app.put("/api/settings/role-permissions",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
-  const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),permissions:z.record(z.boolean())}).safeParse(req.body);
+  const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),permissions:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))
     return res.status(400).json({error:"Проверьте набор разрешений роли"});
   const normalized=Object.fromEntries([...allowedPermissionKeys].map(key=>[key,parsed.data.permissions[key]===true]));
@@ -955,7 +955,7 @@ app.put("/api/settings/role-object-access",requireAuth,requirePermission("users.
 app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
   const parsed=z.object({
     role:z.enum(["manager","dispatcher","employee"]).optional(),
-    permissions:z.record(z.boolean())
+    permissions:z.record(z.string(),z.boolean())
   }).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))return res.status(400).json({error:"Проверьте набор прав"});
   const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
@@ -994,7 +994,7 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
     email:z.string().email().max(254).transform(v=>v.toLowerCase()),
     fullName:z.string().trim().min(2).max(120),
     role:z.enum(["manager","dispatcher","employee"]).default("employee"),
-    permissions:z.record(z.boolean()).default({})
+    permissions:z.record(z.string(),z.boolean()).default({})
   }).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key))) return res.status(400).json({error:"Проверьте данные приглашения"});
   const canManageRolePermissions=req.user.role==="admin"||req.user.permissions?.["users.manage_permissions"]===true;
