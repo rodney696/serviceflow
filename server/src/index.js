@@ -670,21 +670,29 @@ app.patch("/api/procurement/:id", requireAuth, requirePermission("procurement.re
 
 app.get("/api/notifications", requireAuth, async (req,res) => {
   const result=await query(
-    `SELECT id,title,body,entity_type,entity_id,read_at,created_at
-     FROM notifications WHERE organization_id=$1 AND (user_id=$2 OR user_id IS NULL)
-     ORDER BY created_at DESC LIMIT 50`,
+    `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at
+     FROM notifications n LEFT JOIN notification_reads nr ON nr.notification_id=n.id AND nr.user_id=$2
+     WHERE n.organization_id=$1 AND (n.user_id=$2 OR n.user_id IS NULL)
+     ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id]
   );
   res.json({items:result.rows});
 });
 
 app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
-  const result=await query(
-    "UPDATE notifications SET read_at=now() WHERE id=$1 AND organization_id=$2 AND (user_id=$3 OR user_id IS NULL) RETURNING id,read_at",
+  const found=await query(
+    "SELECT id,user_id FROM notifications WHERE id=$1 AND organization_id=$2 AND (user_id=$3 OR user_id IS NULL)",
     [req.params.id,req.user.organization_id,req.user.id]
   );
-  if(!result.rowCount) return res.status(404).json({error:"Уведомление не найдено"});
-  res.json(result.rows[0]);
+  if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
+  if(found.rows[0].user_id===null){
+    await query("INSERT INTO notification_reads(notification_id,user_id) VALUES($1,$2) ON CONFLICT(notification_id,user_id) DO UPDATE SET read_at=now()",
+      [req.params.id,req.user.id]);
+  }else{
+    await query("UPDATE notifications SET read_at=now() WHERE id=$1 AND organization_id=$2 AND user_id=$3",
+      [req.params.id,req.user.organization_id,req.user.id]);
+  }
+  res.json({id:req.params.id,read_at:new Date().toISOString()});
 });
 
 app.use((err,_req,res,_next)=>{ console.error("api error",err.message); if(err instanceof multer.MulterError)return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({error:err.code==="LIMIT_FILE_SIZE"?"Файл превышает лимит 10 МБ":"Ошибка загрузки файла"}); if(err.message==="Недопустимый формат файла")return res.status(400).json({error:err.message}); res.status(500).json({error:"Внутренняя ошибка сервера"}); });
