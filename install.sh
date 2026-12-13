@@ -46,8 +46,11 @@ chmod 600 .env
 
 docker compose up -d --build
 
+web_port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
+web_port="${web_port:-8080}"
+
 echo
 echo "ServiceFlow запущен."
-echo "Откройте в браузере: http://IP_ВАШЕГО_СЕРВЕРА:${WEB_PORT:-8080}"
+echo "Откройте в браузере: http://IP_ВАШЕГО_СЕРВЕРА:${web_port}"
 echo "Токен первоначальной настройки находится в .env (SETUP_TOKEN)."
 echo "Не публикуйте сервис без HTTPS reverse proxy и настройки firewall."
