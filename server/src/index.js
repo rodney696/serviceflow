@@ -1,4 +1,5 @@
 import "dotenv/config";
+import "express-async-errors";
 import express from "express";
 import { createHash, randomBytes } from "node:crypto";
 import helmet from "helmet";
