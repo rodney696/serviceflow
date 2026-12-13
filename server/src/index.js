@@ -35,6 +35,7 @@ app.post("/api/setup/initialize", async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(73190422)");
     const count = await client.query("SELECT count(*)::int AS n FROM users");
     if (count.rows[0].n > 0) {
       await client.query("ROLLBACK");
@@ -65,13 +66,13 @@ app.post("/api/setup/initialize", async (req, res) => {
 });
 
 app.post("/api/auth/login", async (req, res) => {
-  const parsed = z.object({ email: z.string().email().transform(v => v.toLowerCase()), password: z.string().min(1) }).safeParse(req.body);
+  const parsed = z.object({ organizationSlug: z.string().min(2).max(48), email: z.string().email().transform(v => v.toLowerCase()), password: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите корректные логин и пароль" });
   const result = await query(
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
-     WHERE u.email=$1 AND u.is_active=true ORDER BY m.created_at LIMIT 1`,
-    [parsed.data.email]
+     JOIN organizations o ON o.id=m.organization_id\n     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true LIMIT 1`,
+    [parsed.data.email, parsed.data.organizationSlug]
   );
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
