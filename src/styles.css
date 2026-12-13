@@ -225,3 +225,29 @@
  .calendar-week-grid{grid-template-columns:repeat(7,minmax(88px,1fr))}
  .calendar-legend{gap:9px}
 }
+
+
+/* Mobile viewport and iPhone safe-area hardening */
+html,body,#root{width:100%;min-height:100%;max-width:100%;overflow-x:clip}
+.app-shell{min-height:100dvh;min-width:0;width:100%;max-width:100%;overflow-x:clip}
+.main-area{min-width:0;max-width:100%;overflow-x:clip}
+.page-content{min-width:0;max-width:100%}
+.panel,.panel-head,.panel-title,.object-row,.notification-row,.calendar-view,.settings-panel{min-width:0}
+.modal-backdrop{padding: max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));}
+.modal{max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);overscroll-behavior:contain}
+@media(max-width:850px){
+  .sidebar{padding-top:max(25px,calc(env(safe-area-inset-top) + 14px));padding-bottom:max(18px,calc(env(safe-area-inset-bottom) + 12px))}
+  .topbar{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));padding-top:env(safe-area-inset-top)}
+  .page-content{padding-bottom:max(22px,calc(env(safe-area-inset-bottom) + 18px))}
+  .modal-backdrop{place-items:center}
+}
+@media(max-width:560px){
+  .form-two{grid-template-columns:minmax(0,1fr)}
+  .modal{width:100%;padding:16px;border-radius:16px}
+  .modal-head{align-items:flex-start;gap:12px}
+  .modal-head h2,.modal p,.modal label,.permission-option span{overflow-wrap:anywhere;word-break:normal}
+  .permission-option{min-width:0}
+  .permission-option span{min-width:0}
+  .object-access-list{max-height:34dvh;overflow-y:auto;overscroll-behavior:contain}
+  .table-wrap{max-width:100%;overscroll-behavior-x:contain}
+}
