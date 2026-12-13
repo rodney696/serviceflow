@@ -351,7 +351,7 @@ app.post("/api/maintenance/plans/:id/complete",requireAuth,requireModule("mainte
     const performedAt=parsed.data.performedAt||new Date().toISOString();
     const visit=await client.query(
       `INSERT INTO maintenance_visits(organization_id,plan_id,object_id,performed_by,performed_at,findings,work_done,next_due_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date,$5::date+$9::int)) RETURNING *`,
+       VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date,$5::timestamptz::date+$9::int)) RETURNING *`,
       [req.user.organization_id,p.id,p.object_id,req.user.id,performedAt,parsed.data.findings,parsed.data.workDone,parsed.data.nextDueAt||null,p.interval_days]
     );
     await client.query("UPDATE maintenance_plans SET next_due_at=$2,updated_at=now() WHERE id=$1",[p.id,visit.rows[0].next_due_at]);
