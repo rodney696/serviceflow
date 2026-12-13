@@ -105,7 +105,7 @@ export default function App(){
     e.preventDefault();if(!selectedTicket)return;
     try{
       await request("/tickets/"+selectedTicket.id+"/reports",token,{method:"POST",body:JSON.stringify(reportForm)});
-      const nextStatus=reportForm.resolutionType==="cancelled"?"cancelled":["fixed_onsite","resolved_remotely","self_resolved"].includes(reportForm.resolutionType)?"completed":"in_progress";
+      const nextStatus=["fixed_onsite","resolved_remotely","self_resolved"].includes(reportForm.resolutionType)?"completed":"in_progress";
       if(selectedTicket.assignee_id===user?.id) await request("/tickets/"+selectedTicket.id+"/employee-status",token,{method:"PATCH",body:JSON.stringify({status:nextStatus})});
       setReportForm({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
       setNotice("Отчёт по заявке сохранён");await openTicket({...selectedTicket,status:nextStatus});await loadData(token);
@@ -209,8 +209,8 @@ export default function App(){
       <div className="ticket-detail-summary"><b>{selectedTicket.title}</b><p>{selectedTicket.description||"Описание не добавлено."}</p><span className={"status "+(statusTone[selectedTicket.status]||"gray")}>{statusNames[selectedTicket.status]||selectedTicket.status}</span><small>Исполнитель: {selectedTicket.assignee_name||"Не назначен"}</small></div>
       {selectedTicket.assignee_id===user.id&&<div className="ticket-work-actions">
         {selectedTicket.status==="accepted"&&<button className="primary-action" onClick={()=>changeTicketWorkStatus("in_progress")}>Начать работу</button>}
-        {selectedTicket.status==="waiting_equipment"&&<button className="primary-action" onClick={()=>changeTicketWorkStatus("in_progress")}>Продолжить работу</button>}
-        {selectedTicket.status==="in_progress"&&<button className="secondary-action" onClick={()=>changeTicketWorkStatus("waiting_equipment")}>Ожидаю оборудование</button>}
+        
+        
       </div>}
       <div className="ticket-reports"><h3>Отчёты о выполненных работах</h3>{ticketReports.map(r=><article key={r.id}><b>{r.author_name}</b><small>{new Date(r.created_at).toLocaleString("ru-RU")}</small>{r.findings&&<p><strong>Обнаружено:</strong> {r.findings}</p>}<p><strong>Выполнено:</strong> {r.work_done}</p>{r.remaining_work&&<p><strong>Осталось:</strong> {r.remaining_work}</p>}{r.next_steps&&<p><strong>Дальнейшие действия:</strong> {r.next_steps}</p>}</article>)}{ticketReports.length===0&&<Empty text="Отчётов пока нет."/>}</div>
       {selectedTicket.assignee_id===user.id&&["accepted","in_progress","waiting_equipment"].includes(selectedTicket.status)&&<form className="ticket-report-form" onSubmit={submitTicketReport}><h3>Добавить отчёт</h3>
@@ -218,7 +218,7 @@ export default function App(){
         <label>Какие работы выполнены<textarea required minLength={2} value={reportForm.workDone} onChange={e=>setReportForm({...reportForm,workDone:e.target.value})}/></label>
         <label>Что осталось сделать<textarea value={reportForm.remainingWork} onChange={e=>setReportForm({...reportForm,remainingWork:e.target.value})}/></label>
         <label>Что требуется дальше<textarea value={reportForm.nextSteps} onChange={e=>setReportForm({...reportForm,nextSteps:e.target.value})}/></label>
-        <label>Результат<select value={reportForm.resolutionType} onChange={e=>setReportForm({...reportForm,resolutionType:e.target.value})}><option value="fixed_onsite">Неисправность устранена на объекте</option><option value="resolved_remotely">Решено удалённо</option><option value="self_resolved">Устранено самостоятельно</option><option value="not_resolved">Требуется продолжение работ</option><option value="cancelled">Работа отменена</option></select></label>
+        <label>Результат<select value={reportForm.resolutionType} onChange={e=>setReportForm({...reportForm,resolutionType:e.target.value})}><option value="fixed_onsite">Неисправность устранена на объекте</option><option value="resolved_remotely">Решено удалённо</option><option value="self_resolved">Устранено самостоятельно</option><option value="not_resolved">Требуется продолжение работ</option></select></label>
         <button className="primary-action" type="submit">Сохранить отчёт</button>
       </form>}
     </div></div>}
