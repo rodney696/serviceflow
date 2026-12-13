@@ -858,9 +858,9 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
   const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true}
+    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
