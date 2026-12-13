@@ -19,7 +19,12 @@ app.get("/api/health", async (_req, res) => {
   catch { res.status(503).json({ status: "unavailable" }); }
 });
 
-app.get("/api/setup/status", async (_req,res) => {\n  const result=await query("SELECT EXISTS(SELECT 1 FROM users) AS initialized");\n  res.json({initialized:result.rows[0].initialized});\n});\n\napp.post("/api/setup/initialize", async (req, res) => {
+app.get("/api/setup/status", async (_req,res) => {
+  const result=await query("SELECT EXISTS(SELECT 1 FROM users) AS initialized");
+  res.json({initialized:result.rows[0].initialized});
+});
+
+app.post("/api/setup/initialize", async (req, res) => {
   const schema = z.object({
     setupToken: z.string().min(24),
     organizationName: z.string().trim().min(2).max(120),
@@ -72,7 +77,8 @@ app.post("/api/auth/login", async (req, res) => {
   const result = await query(
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
-     JOIN organizations o ON o.id=m.organization_id\n     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true LIMIT 1`,
+     JOIN organizations o ON o.id=m.organization_id
+     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true LIMIT 1`,
     [parsed.data.email, parsed.data.organizationSlug]
   );
   const user = result.rows[0];
