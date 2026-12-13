@@ -25,7 +25,7 @@ export async function requireAuth(req, res, next) {
     const result = await query(
       `SELECT u.id, u.email, u.full_name, m.organization_id, m.role, m.permissions
        FROM users u JOIN memberships m ON m.user_id=u.id
-       WHERE u.id=$1 AND m.organization_id=$2 AND u.is_active=true`,
+       WHERE u.id=$1 AND m.organization_id=$2 AND u.is_active=true AND m.is_active=true`,
       [claims.sub, claims.org]
     );
     if (!result.rowCount) return res.status(401).json({ error: "Учётная запись недоступна" });
