@@ -26,6 +26,9 @@ const allowedPermissionKeys = new Set([
   "maintenance.view","maintenance.manage","maintenance.complete"
 ]);
 const app = express();
+// API is reachable only from the internal Docker network; Nginx is its sole trusted proxy.
+// Nginx appends the actual client address to X-Forwarded-For.
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
