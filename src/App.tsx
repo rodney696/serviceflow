@@ -47,7 +47,10 @@ export default function App(){
   const [query,setQuery]=useState("");
   const [notice,setNotice]=useState("");
   const [tickets,setTickets]=useState<Ticket[]>([]);
-  const [objects,setObjects]=useState<Site[]>([]);\n  const [customers,setCustomers]=useState<Customer[]>([]);\n  const [contactCustomerId,setContactCustomerId]=useState("");\n  const [contactDraft,setContactDraft]=useState({fullName:"",position:"",phone:"",email:""});
+  const [objects,setObjects]=useState<Site[]>([]);
+  const [customers,setCustomers]=useState<Customer[]>([]);
+  const [contactCustomerId,setContactCustomerId]=useState("");
+  const [contactDraft,setContactDraft]=useState({fullName:"",position:"",phone:"",email:""});
   const [selectedObject,setSelectedObject]=useState<Site|null>(null);
   const [objectTimeline,setObjectTimeline]=useState<any[]>([]);
   const [objectComment,setObjectComment]=useState("");
