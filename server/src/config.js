@@ -9,8 +9,7 @@ const requiredSecretsSchema = z.object({
       return false;
     }
   }, "должен быть корректным URL PostgreSQL"),
-  JWT_SECRET: z.string().trim().min(32, "должен содержать не менее 32 символов"),
-  SETUP_TOKEN: z.string().trim().min(24, "должен содержать не менее 24 символов")
+  JWT_SECRET: z.string().trim().min(32, "должен содержать не менее 32 символов")
 });
 
 export function validateEnvironment(env = process.env) {
@@ -19,8 +18,7 @@ export function validateEnvironment(env = process.env) {
   const strict = env.NODE_ENV === "production" || env.STRICT_ENV === "true";
   const required = requiredSecretsSchema.safeParse({
     DATABASE_URL: env.DATABASE_URL,
-    JWT_SECRET: env.JWT_SECRET,
-    SETUP_TOKEN: env.SETUP_TOKEN
+    JWT_SECRET: env.JWT_SECRET
   });
   if (!required.success) {
     for (const issue of required.error.issues) {
