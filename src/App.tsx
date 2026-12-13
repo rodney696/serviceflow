@@ -97,6 +97,7 @@ export default function App(){
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось принять заявку");}
   }
   async function updatePurchase(id:string,status:string){
+    if(status==="ready_for_pickup"){const target=purchases.find(p=>p.id===id)||null;setPickupTarget(target);setPickupLocation(target?.pickup_location||"");setPickupResponsible(target?.responsible_name||"");return;}
     try{
       if(status==="received")await request("/procurement/"+id+"/confirm-received",token,{method:"POST"});
       else await request("/procurement/"+id,token,{method:"PATCH",body:JSON.stringify({status})});
