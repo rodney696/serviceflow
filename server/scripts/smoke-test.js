@@ -90,8 +90,31 @@ try{
   assert.ok(tickets.items.some(item=>item.id===ticket.id));
   await call("/auth/me",{expected:401});
 
+  await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:201,body:{body:"Private ticket comment for access test"}});
   const database=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let assignedEmployeeId;
   try{
+    const assignedHash=await bcrypt.hash("Assigned-CI-Password-2026!",12);
+    const assignedUser=await database.query(
+      "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
+      ["assigned@example.invalid","Assigned Employee",assignedHash]
+    );
+    assignedEmployeeId=assignedUser.rows[0].id;
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"objects.view":true});
+    await database.query(
+      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
+      [initialized.organization.id,assignedEmployeeId,employeePermissions]
+    );
+    const outsiderHash=await bcrypt.hash("Outsider-CI-Password-2026!",12);
+    const outsider=await database.query(
+      "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
+      ["outsider@example.invalid","Other Employee",outsiderHash]
+    );
+    await database.query(
+      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
+      [initialized.organization.id,outsider.rows[0].id,employeePermissions]
+    );
+    await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,ticket.id]);
     const organization=await database.query(
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
       ["Isolated CI Organization","isolated-ci"]
@@ -106,6 +129,24 @@ try{
       [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true})]
     );
   }finally{await database.end();}
+
+  const assignedLogin=await call("/auth/login",{method:"POST",body:{
+    organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
+  }});
+  const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
+  assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
+
+  const outsiderLogin=await call("/auth/login",{method:"POST",body:{
+    organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
+  }});
+  const outsiderTickets=await call("/tickets",{token:outsiderLogin.token});
+  const outsiderFeedback=await call("/feedback",{token:outsiderLogin.token});
+  assert.equal(outsiderTickets.items.length,0,"employee cannot list another employee's active tickets");
+  assert.equal(outsiderFeedback.items.some(item=>item.entity_id===ticket.id),false,"feedback inbox must respect ticket visibility");
+  await call(`/tickets/${ticket.id}/comments`,{token:outsiderLogin.token,expected:404});
+  await call(`/tickets/${ticket.id}/reports`,{token:outsiderLogin.token,expected:404});
+  await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:outsiderLogin.token,expected:404,body:{body:"Unauthorized comment"}});
+  await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:outsiderLogin.token,expected:404,body:{plannedAt,deadlineAt}});
 
   const isolatedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:"isolated-ci",email:"isolated@example.invalid",password:"Isolated-CI-Password-2026!"
