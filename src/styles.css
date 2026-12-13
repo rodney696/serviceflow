@@ -61,3 +61,26 @@
 .ticket-report-form textarea{min-height:64px;resize:vertical}
 .ticket-report-form button{width:100%;margin:0}
 @media(max-width:600px){.ticket-detail-modal{padding:17px}.ticket-work-actions{display:grid;grid-template-columns:1fr}.ticket-work-actions button{width:100%}}
+
+
+.object-row-button{width:100%;border:0;background:transparent;text-align:left;color:inherit;cursor:pointer;font:inherit}
+.object-row-button:hover{background:#f7f9fd}
+.object-row-button>svg{flex-shrink:0;color:#9aa7bc}
+.object-detail-modal{width:min(100%,720px);max-height:88vh;overflow:auto;gap:15px}
+.object-detail-summary{padding:14px;border:1px solid #e8edf6;border-radius:12px;background:#fbfcff}
+.object-detail-summary p{margin:5px 0;color:#596984;font-size:11px;line-height:1.5}
+.object-detail-summary small{display:block;color:#929db0;font-size:9px;margin-top:10px}
+.object-detail-section{display:grid;gap:7px}
+.object-detail-section h3{margin:0 0 4px;color:#34435f;font-size:13px}
+.object-ticket-row{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 12px;border:1px solid #edf0f6;border-radius:9px;background:#fff;color:#40516f;text-align:left;font:inherit;cursor:pointer}
+.object-ticket-row:hover{border-color:#cddbf6;background:#f9fbff}
+.object-ticket-row span{font-size:10px;font-weight:700}
+.object-ticket-row small{font-size:9px;color:#8491a8;white-space:nowrap}
+.object-timeline-item{padding:11px 0;border-bottom:1px solid #eef1f6;display:grid;gap:5px}
+.object-timeline-item>b{font-size:11px;color:#455572}
+.object-timeline-item>p{margin:0;color:#65738d;font-size:11px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.object-timeline-item>small{font-size:9px;color:#929db0}
+.object-comment-form{display:grid;gap:10px;border-top:1px solid #edf0f6;padding-top:14px}
+.object-comment-form label{display:grid;gap:7px;color:#52617c;font-size:10px;font-weight:700}
+.object-comment-form textarea{width:100%;min-height:75px;border:1px solid #e4e9f2;border-radius:9px;padding:10px;background:#fbfcff;color:#34435e;font:inherit;font-size:11px;resize:vertical}
+.object-comment-form button{width:100%;margin:0}
