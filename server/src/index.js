@@ -485,7 +485,7 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
   if(!found.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const ticket=found.rows[0];
   if(ticket.assignee_id!==req.user.id) return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
-  if(!["accepted","in_progress"].includes(ticket.status))
+  if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status))
     return res.status(409).json({error:"Эта заявка уже закрыта или недоступна для изменения"});
   if(parsed.data.status==="completed"){
     const report=await query("SELECT 1 FROM ticket_reports WHERE organization_id=$1 AND ticket_id=$2 LIMIT 1",[req.user.organization_id,ticket.id]);
@@ -634,8 +634,8 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
   const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
+    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true},
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true},
     manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
