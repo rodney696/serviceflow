@@ -118,6 +118,9 @@ jobs:
             let bytes = 0;
             req.on("data", chunk => { bytes += chunk.length; });
             req.on("end", () => {
+              if (req.method === "POST" && req.url === "/api/upload") {
+                console.log(`MOCK_REQUEST path=${req.url} bytes=${bytes}`);
+              }
               res.writeHead(200, { "content-type": "application/json" });
               res.end(JSON.stringify({ received: bytes, path: req.url }));
             });
@@ -140,7 +143,7 @@ jobs:
           web_ready=0
           for attempt in $(seq 1 20); do
             if docker run --rm --network "$network" curlimages/curl:8.12.1 \
-              --silent --show-error --output /dev/null "http://$web:8080/"; then web_ready=1; break; fi
+              --silent --show-error --fail --output /dev/null "http://$web:8080/"; then web_ready=1; break; fi
             if [[ "$(docker inspect -f '{{.State.Running}}' "$web")" != "true" ]]; then
               docker logs "$web"
               exit 1
@@ -162,6 +165,9 @@ jobs:
             "http://$web:8080/api/upload")
           echo "12 MiB upload: HTTP $status (expected 413)"
           test "$status" = "413" || { echo "Oversized upload should return HTTP 413, got $status"; exit 1; }
+          mock_upload_requests=$(docker logs "$api" 2>&1 | grep -c "MOCK_REQUEST path=/api/upload" || true)
+          echo "Mock API upload requests: $mock_upload_requests (expected 1; oversized request must not be proxied)"
+          test "$mock_upload_requests" = "1" || { echo "Expected only the accepted 10 MiB upload to reach mock API"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
       - name: Verify API runs non-root with a read-only filesystem
