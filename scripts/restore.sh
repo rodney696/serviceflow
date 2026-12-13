@@ -21,24 +21,34 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не н�
   sha256sum -c SHA256SUMS
 )
 
+echo "Проверяю структуру дампа и архива до остановки приложения..."
+docker compose exec -T db sh -ec 'pg_restore --list' < "$BACKUP/database.dump" >/dev/null
+BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz | awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }'"
+
 if [[ "$AUTO_CONFIRM" != "--yes" ]]; then
   echo "ВНИМАНИЕ: восстановление заменит текущую базу данных и содержимое хранилища документов."
   read -r -p "Введите RESTORE для подтверждения: " answer
   [[ "$answer" == "RESTORE" ]] || { echo "Отменено."; exit 1; }
 fi
 
-echo "Останавливаю API и веб-интерфейс..."
-docker compose stop api web
-
+services_stopped=0
+restore_started=0
 restore_complete=0
 restart_services() {
-  if [[ "$restore_complete" -eq 1 ]]; then
-    docker compose start api web
-  else
-    echo "Восстановление не завершилось. API и веб-интерфейс оставлены остановленными." >&2
+  if [[ "$services_stopped" -eq 1 ]]; then
+    if [[ "$restore_started" -eq 1 && "$restore_complete" -eq 0 ]]; then
+      echo "Восстановление не завершилось. API и веб-интерфейс оставлены остановленными." >&2
+    else
+      docker compose start api web || echo "Не удалось автоматически запустить API и веб-интерфейс. Выполните: docker compose start api web" >&2
+    fi
   fi
 }
 trap restart_services EXIT
+
+echo "Останавливаю API и веб-интерфейс..."
+services_stopped=1
+docker compose stop api web
+restore_started=1
 
 echo "Восстанавливаю PostgreSQL..."
 docker compose exec -T db sh -ec 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP/database.dump"
@@ -47,4 +57,4 @@ echo "Восстанавливаю документы..."
 BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "find /uploads -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar -xzf /backup/uploads.tar.gz -C /uploads"
 
 restore_complete=1
-echo "Данные восстановлены. Запускаю API и веб-интерфейс..."
+echo "Данные восстановлены. API и веб-интерфейс будут запущены автоматически."
