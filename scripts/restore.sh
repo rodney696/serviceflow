@@ -23,7 +23,7 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не н�
 
 echo "Проверяю структуру дампа и архива до остановки приложения..."
 docker compose exec -T db sh -ec 'pg_restore --list' < "$BACKUP/database.dump" >/dev/null
-BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz | awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }'"
+BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-list && awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }' /tmp/serviceflow-upload-list && tar -tvzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-details && awk 'substr(\$0,1,1)==\"l\" || substr(\$0,1,1)==\"h\" { bad=1 } END { exit bad }' /tmp/serviceflow-upload-details"
 
 if [[ "$AUTO_CONFIRM" != "--yes" ]]; then
   echo "ВНИМАНИЕ: восстановление заменит текущую базу данных и содержимое хранилища документов."
