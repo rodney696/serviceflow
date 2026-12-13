@@ -591,6 +591,9 @@ app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.ma
     permissions:z.record(z.boolean())
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте набор прав"});
+  const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
+  if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять права другого администратора"});
   const result=await query(
     `UPDATE memberships SET permissions=$1,role=COALESCE($2,role)
      WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions`,
@@ -606,6 +609,9 @@ app.patch("/api/users/:id/active", requireAuth, requirePermission("users.manage"
   const parsed=z.object({isActive:z.boolean()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите состояние учётной записи"});
   if(req.params.id===req.user.id&&!parsed.data.isActive)return res.status(400).json({error:"Нельзя заблокировать собственную учётную запись"});
+  const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден"});
+  if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя блокировать учётную запись администратора"});
   const result=await query(
     `UPDATE memberships SET is_active=$1
      WHERE user_id=$2 AND organization_id=$3 RETURNING user_id,is_active`,
