@@ -292,17 +292,27 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
     );
     if(!object.rowCount) return res.status(400).json({error:"Объект недоступен или не найден"});
   }
-  const result=await query(
-    `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-     RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at`,
-    [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id]
-  );
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
-    [req.user.organization_id,req.user.id,result.rows[0].id]);
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
-    [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
-  res.status(201).json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at`,
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
+      [req.user.organization_id,req.user.id,result.rows[0].id]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
+      [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 
