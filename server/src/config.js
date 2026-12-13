@@ -1,5 +1,5 @@
 const REQUIRED_SECRETS = [
-  ["DATABASE_URL", value => /^postgres(?:ql)?:\\/\\//i.test(value), "должен быть URL PostgreSQL"],
+  ["DATABASE_URL", value => /^postgres(?:ql)?:\/\//i.test(value), "должен быть URL PostgreSQL"],
   ["JWT_SECRET", value => value.length >= 32, "должен содержать не менее 32 символов"],
   ["SETUP_TOKEN", value => value.length >= 24, "должен содержать не менее 24 символов"]
 ];
@@ -53,7 +53,7 @@ export function validateEnvironment(env = process.env) {
   }
 
   if (errors.length) {
-    throw new Error("Некорректная конфигурация ServiceFlow:\\n- " + errors.join("\\n- "));
+    throw new Error("Некорректная конфигурация ServiceFlow:\n- " + errors.join("\n- "));
   }
 
   return { port, origins };
