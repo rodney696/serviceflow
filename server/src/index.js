@@ -743,22 +743,27 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
-     RETURNING id,status`,
+     RETURNING id,status,requested_by,item_name`,
     [req.params.id,req.user.organization_id]
   );
   if(!result.rowCount)return res.status(409).json({error:"Запрос не найден или оборудование ещё не готово к получению"});
-  res.json(result.rows[0]);
+  await query(
+    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Получение оборудования подтверждено',$3,'procurement',$4)",
+    [req.user.organization_id,result.rows[0].requested_by,result.rows[0].item_name,result.rows[0].id]
+  );
+  res.json({id:result.rows[0].id,status:result.rows[0].status});
 });
 
 app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), requirePermission("procurement.review"), async (req,res) => {
   const parsed=z.object({
-    status:z.enum(["under_review","needs_clarification","approved","rejected","ordered","ready_for_pickup","received"]),
+    status:z.enum(["under_review","needs_clarification","approved","rejected","ordered","ready_for_pickup"]),
     pickupLocation:z.string().max(300).optional(),
     responsibleName:z.string().max(120).optional(),
     decisionComment:z.string().max(2000).optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Недопустимое изменение запроса"});
   const v=parsed.data;
+  if(v.status==="ready_for_pickup"&&!v.pickupLocation?.trim())return res.status(400).json({error:"Укажите место получения оборудования"});
   const result=await query(
     `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
       responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
@@ -767,7 +772,7 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
   );
   if(!result.rowCount)return res.status(404).json({error:"Запрос не найден"});
   const p=result.rows[0];
-  const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению",received:"Получение оборудования подтверждено"};
+  const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению"};
   await query(
     "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
     [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||(v.status==="ready_for_pickup"?[v.pickupLocation,v.responsibleName].filter(Boolean).join(" · "):""),p.id]
