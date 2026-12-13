@@ -35,7 +35,7 @@ jobs:
         run: npm run build
       - name: Install API dependencies
         working-directory: server
-        run: npm install --omit=dev --no-audit --no-fund
+        run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
       - name: Check API JavaScript syntax
         run: |
           for file in server/src/*.js; do node --check "$file"; done
