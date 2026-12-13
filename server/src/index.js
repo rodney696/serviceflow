@@ -1032,7 +1032,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
 app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
   const found=await query(
     `SELECT n.id,n.user_id FROM notifications n WHERE n.id=$1 AND n.organization_id=$2 AND (n.user_id=$3 OR n.user_id IS NULL)
-     AND (n.entity_type NOT IN ('object','ticket') OR n.entity_id IS NULL
+     AND (n.entity_type NOT IN ('object','ticket','maintenance_plan') OR n.entity_id IS NULL
        OR (n.entity_type='object' AND ($4='admin'
          OR serviceflow_can_access_object($2,$3,n.entity_id)))
        OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
