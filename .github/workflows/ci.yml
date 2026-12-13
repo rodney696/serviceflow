@@ -89,7 +89,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(docker run --rm --entrypoint id serviceflow-web:ci -u)" != "0"
-          docker run -d --name serviceflow-restricted-web --read-only \
+          docker run -d --name serviceflow-restricted-web --read-only --add-host api:127.0.0.1 \
             --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
             --security-opt no-new-privileges --cap-drop ALL serviceflow-web:ci
           trap 'docker rm -f serviceflow-restricted-web >/dev/null 2>&1 || true' EXIT
@@ -149,3 +149,13 @@ jobs:
           test "$status" = "413" || { echo "Oversized upload should return HTTP 413, got $status"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
+      - name: Verify API runs non-root with a read-only filesystem
+        run: |
+          set -Eeuo pipefail
+          test "$(docker run --rm --entrypoint id serviceflow-api:ci -u)" != "0"
+          docker run --rm --read-only \\
+            --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \\
+            --tmpfs /app/uploads:rw,noexec,nosuid,size=32m,mode=1777 \\
+            --security-opt no-new-privileges --cap-drop ALL \\
+            --entrypoint sh serviceflow-api:ci \\
+            -c 'test -w /tmp && test -w /app/uploads && ! test -w /app/src'
