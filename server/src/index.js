@@ -887,7 +887,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
            AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
            AND ($3='admin' OR t.object_id IS NULL
              OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-             OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))))
+             OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id)))))
      ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -905,7 +905,7 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
          AND ($4 IN ('admin','manager','dispatcher') OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($4='admin' OR t.object_id IS NULL
            OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$3 AND s.restricted=true)
-           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=t.object_id))))`,
+           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=t.object_id)))))`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
