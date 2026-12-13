@@ -445,8 +445,9 @@ function CalendarAgenda({tickets,maintenancePlans,onOpen,onOpenMaintenance}:{tic
     ...maintenancePlans.filter(plan=>plan.is_active).map(plan=>({kind:"maintenance" as const,plan,date:plan.next_due_at}))
   ].sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime());
   const today=new Date();today.setHours(0,0,0,0);
-  const overdue=events.filter(event=>new Date(event.date)<today&&(event.kind==="maintenance"||!["completed","cancelled"].includes(event.ticket.status)));
-  const upcoming=events.filter(event=>new Date(event.date)>=today);
+  const eventDate=(event:AgendaEvent)=>new Date(event.kind==="maintenance"?event.date+"T00:00:00":event.date);
+  const overdue=events.filter(event=>eventDate(event)<today&&(event.kind==="maintenance"||!["completed","cancelled"].includes(event.ticket.status)));
+  const upcoming=events.filter(event=>eventDate(event)>=today);
   return <div className="calendar-agenda">
     {overdue.length>0&&<div className="calendar-group"><h3>Требуют внимания · {overdue.length}</h3>{overdue.map((event,index)=><CalendarEvent key={"late-"+event.kind+"-"+(event.kind==="ticket"?event.ticket.id:event.plan.id)+"-"+index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance} late/> )}</div>}
     <div className="calendar-group"><h3>Предстоящие события · {upcoming.length}</h3>{upcoming.map((event,index)=><CalendarEvent key={"up-"+event.kind+"-"+(event.kind==="ticket"?event.ticket.id:event.plan.id)+"-"+index} event={event} onOpen={onOpen} onOpenMaintenance={onOpenMaintenance}/>)}</div>
@@ -454,7 +455,7 @@ function CalendarAgenda({tickets,maintenancePlans,onOpen,onOpenMaintenance}:{tic
   </div>;
 }
 function CalendarEvent({event,onOpen,onOpenMaintenance,late=false}:{event:AgendaEvent;onOpen:(ticket:Ticket)=>void;onOpenMaintenance:()=>void;late?:boolean}){
-  const date=new Date(event.date);
+  const date=new Date(event.kind==="maintenance"?event.date+"T00:00:00":event.date);
   if(event.kind==="maintenance")return <button type="button" className={"calendar-event "+(late?"is-late":"")} onClick={onOpenMaintenance}><span className="calendar-event-date"><b>{date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}</b><small>Весь день</small></span><span className="calendar-event-main"><b>Регламентное обслуживание · {event.plan.title}</b><span>{event.plan.object_name}</span><small>{event.plan.assignee_name||"Исполнитель не назначен"} · каждые {event.plan.interval_days} дн.</small></span><span className="calendar-event-status">{late?"Просрочено":"По графику"}</span></button>;
   return <button type="button" className={"calendar-event "+(late?"is-late":"")} onClick={()=>onOpen(event.ticket)}><span className="calendar-event-date"><b>{date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}</b><small>{date.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})}</small></span><span className="calendar-event-main"><b>{event.type==="visit"?"Плановый выезд":"Срок выполнения"} · #{event.ticket.number}</b><span>{event.ticket.title}</span><small>{event.ticket.object_name||"Объект не указан"} · {event.ticket.assignee_name||"Исполнитель не назначен"}</small></span><span className="calendar-event-status">{statusNames[event.ticket.status]||event.ticket.status}</span></button>;
 }
