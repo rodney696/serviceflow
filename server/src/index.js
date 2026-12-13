@@ -1230,7 +1230,10 @@ await migrate();
 const server=app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
 let shuttingDown=false;
 async function shutdown(signal){
-  if(shuttingDown)return;
+  if(shuttingDown){
+    console.error(`ServiceFlow API received repeated ${signal}; exiting immediately.`);
+    process.exit(1);
+  }
   shuttingDown=true;
   console.log(`ServiceFlow API received ${signal}; draining active requests...`);
   const forceExit=setTimeout(()=>{
