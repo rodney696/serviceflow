@@ -949,8 +949,8 @@ app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePe
      LEFT JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
      LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
      WHERE p.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR p.requested_by=$2)
-       AND (p.object_id IS NULL OR $3='admin'
-         OR serviceflow_can_access_object($1,$2,p.object_id))
+       AND (COALESCE(p.object_id,t.object_id) IS NULL OR $3='admin'
+         OR serviceflow_can_access_object($1,$2,COALESCE(p.object_id,t.object_id)))
      ORDER BY p.created_at DESC LIMIT 300`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -1001,9 +1001,9 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
-       AND ((requested_by=$3 AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id)))
+       AND ((requested_by=$3 AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)))))
          OR ($4 IN ('admin','manager','dispatcher')
-           AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id))))
+           AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
      RETURNING id,status,requested_by,item_name`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
@@ -1029,7 +1029,7 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
     `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
       responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
      WHERE id=$5 AND organization_id=$6
-       AND (object_id IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,object_id))
+       AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))
      RETURNING id,requested_by,item_name,status`,
     [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
@@ -1056,7 +1056,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
            AND ($3='admin' OR t.object_id IS NULL
              OR serviceflow_can_access_object($1,$2,t.object_id))))
          OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
-         OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (pr.object_id IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,pr.object_id)))))
+         OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
      ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -1074,7 +1074,7 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
        OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
-       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (pr.object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,pr.object_id)))))`,
+       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
