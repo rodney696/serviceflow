@@ -134,6 +134,25 @@ app.get("/api/auth/me", requireAuth, (req,res) => {
   res.json({ id:u.id,email:u.email,fullName:u.full_name,role:u.role,organizationId:u.organization_id,permissions:u.permissions });
 });
 
+app.get("/api/settings",requireAuth,async(req,res)=>{
+  await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+  const result=await query("SELECT o.name AS organization_name,s.modules,s.updated_at FROM organization_settings s JOIN organizations o ON o.id=s.organization_id WHERE s.organization_id=$1",[req.user.organization_id]);
+  res.json(result.rows[0]);
+});
+
+app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
+  const parsed=z.object({modules:z.record(z.boolean())}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
+  const allowed=new Set(["maintenance","procurement","documents","feedback","reports","calendar"]);
+  if(Object.keys(parsed.data.modules).some(key=>!allowed.has(key)))return res.status(400).json({error:"Неизвестный модуль"});
+  await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+  const result=await query("UPDATE organization_settings SET modules=modules||$1::jsonb,updated_at=now() WHERE organization_id=$2 RETURNING modules,updated_at",
+    [JSON.stringify(parsed.data.modules),req.user.organization_id]);
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'organization.modules_updated','organization',$3,$4)",
+    [req.user.organization_id,req.user.id,req.user.organization_id,JSON.stringify({modules:result.rows[0].modules})]);
+  res.json(result.rows[0]);
+});
+
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
