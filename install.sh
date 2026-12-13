@@ -33,7 +33,7 @@ ensure_secret() {
     if grep -q "^${key}=" .env; then
       sed -i "s|^${key}=.*|${key}=${generated}|" .env
     else
-      printf '%s=%s\\n' "$key" "$generated" >> .env
+      printf '%s=%s\n' "$key" "$generated" >> .env
     fi
     echo "Сгенерирован новый секрет: ${key}."
   fi
