@@ -26,10 +26,13 @@ services:
       SETUP_TOKEN: ${SETUP_TOKEN:?Set SETUP_TOKEN in .env}
       JWT_TTL: ${JWT_TTL:-8h}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      UPLOAD_DIR: /app/uploads
     depends_on:
       db:
         condition: service_healthy
     expose: ["3000"]
+    volumes:
+      - serviceflow_uploads:/app/uploads
     networks: [internal]
 
   web:
@@ -42,6 +45,7 @@ services:
 
 volumes:
   serviceflow_db:
+  serviceflow_uploads:
 networks:
   internal:
     driver: bridge
