@@ -265,6 +265,17 @@ app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.vi
   res.json({items:result.rows});
 });
 
+app.get("/api/documents",requireAuth,requirePermission("documents.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT d.id,d.object_id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by,o.name AS object_name
+     FROM object_documents d JOIN objects o ON o.id=d.object_id AND o.organization_id=d.organization_id
+     LEFT JOIN users u ON u.id=d.uploaded_by
+     WHERE d.organization_id=$1 AND o.is_archived=false ORDER BY d.created_at DESC LIMIT 500`,
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
 app.post("/api/objects/:id/documents",requireAuth,requirePermission("documents.upload"),requireObjectInOrganization,(req,res,next)=>{
   objectDocumentUpload.single("file")(req,res,async err=>{
     if(err)return next(err);
