@@ -127,8 +127,8 @@ chmod +x "$TMP/restore-bin/docker"
 printf 'old document\n' > "$TMP/restore-uploads/old.txt"
 MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null
 [[ -f "$TMP/restore-uploads/restore-source.txt" && ! -e "$TMP/restore-uploads/old.txt" ]]
-[[ "$(cat "$TMP/restore-events")" == echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
-stop\ndatabase-restored\nuploads-restored\nstart' ]] || {
+printf 'stop\ndatabase-restore-failed\n' > "$TMP/expected-events"
+cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   echo "Successful restore did not restore data and restart services in the expected order." >&2
   exit 1
 }
@@ -145,8 +145,8 @@ else
   status=$?
   [[ "$status" -eq 42 ]] || { echo "Unexpected restore failure exit: $status" >&2; exit 1; }
 fi
-[[ "$(cat "$TMP/restore-events")" == echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
-stop\ndatabase-restore-failed' ]] || {
+printf 'stop\ndatabase-restore-failed\n' > "$TMP/expected-events"
+cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   echo "Failed restore restarted API/web despite a partial restore." >&2
   exit 1
 }
