@@ -30,7 +30,7 @@ async function call(path,{method="GET",token,body,expected=200}={}){
   const raw=await response.text();
   let data={};
   try{data=raw?JSON.parse(raw):{};}catch{}
-  assert.equal(response.status,expected,`${method} ${path}: expected ${expected}, got ${response.status}: ${raw}`);
+  assert.equal(response.status,expected,`${method} ${path}: expected ${expected}, got ${response.status}: ${raw}${response.status>=500?"\\nAPI logs: "+childOutput:""}`);
   return data;
 }
 
