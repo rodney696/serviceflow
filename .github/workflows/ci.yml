@@ -85,6 +85,21 @@ jobs:
         run: docker build --tag serviceflow-web:ci .
       - name: Validate Nginx configuration
         run: docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
+      - name: Verify frontend runs non-root with a read-only filesystem
+        run: |
+          set -Eeuo pipefail
+          test "$(docker run --rm --entrypoint id serviceflow-web:ci -u)" != "0"
+          docker run -d --name serviceflow-restricted-web --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
+            --security-opt no-new-privileges --cap-drop ALL serviceflow-web:ci
+          trap 'docker rm -f serviceflow-restricted-web >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 20); do
+            if docker run --rm --network container:serviceflow-restricted-web curlimages/curl:8.12.1 \
+              --silent --fail http://127.0.0.1:8080/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs serviceflow-restricted-web
+          exit 1
       - name: Test document upload size through Nginx
         run: |
           set -Eeuo pipefail
