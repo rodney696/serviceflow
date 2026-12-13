@@ -350,3 +350,5 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
 
 /* Enforce a 12px floor for rendered interface text, including nested metadata. */
 :where(.app-shell,.auth-shell) :where(p,small,span,time,th,td,label,button,a,li,em){font-size:max(12px,1em)}
+
+.brand-mark svg{width:25px;height:25px;display:block}
