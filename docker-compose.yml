@@ -29,8 +29,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    expose: ["3000"]
+    networks: [internal]
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on: [api]
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:${API_PORT:-3000}:3000"
+      - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-8080}:80"
     networks: [internal]
 
 volumes:
