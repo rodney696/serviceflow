@@ -302,7 +302,7 @@ app.post("/api/users/accept-invitation", async (req,res) => {
     }
     const membership=await client.query(
       `INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4)
-       ON CONFLICT(organization_id,user_id) DO NOTHING RETURNING organization_id,role`,
+       ON CONFLICT(organization_id,user_id) DO UPDATE SET is_active=true RETURNING organization_id,role`,
       [i.organization_id,userId,i.role,JSON.stringify(i.permissions)]
     );
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
