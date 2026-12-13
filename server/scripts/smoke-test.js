@@ -335,6 +335,17 @@ try{
   await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
 
+  const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
+  const customInvitationToken=new URL("http://serviceflow.local"+customPermissionInvite.invitePath).searchParams.get("token");
+  assert.ok(customInvitationToken,"custom invitation includes a one-time token");
+  const customInviteAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:customInvitationToken,password:"Custom-Invite-Password-2026!"}});
+  const customInviteUser=await call("/auth/me",{token:customInviteAccepted.token});
+  assert.equal(customInviteUser.permissions["tickets.assign"],true,"custom invitation permissions are applied");
+  const employeeTemplateBeforeInviteTest=await call("/settings/role-permissions?role=employee",{token:login.token});
+  const employeeTemplateChanged={...employeeTemplateBeforeInviteTest.permissions,"tickets.assign":false};
+  await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"employee",permissions:employeeTemplateChanged}});
+  const customInviteUserAfterTemplate=await call("/auth/me",{token:customInviteAccepted.token});
+  assert.equal(customInviteUserAfterTemplate.permissions["tickets.assign"],true,"custom invitation permissions remain after role template changes");
   await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/me",{token:login.token,expected:401});
