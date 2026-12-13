@@ -89,7 +89,10 @@ else
   status=$?
   [[ "$status" -eq 43 ]] || { echo "Unexpected backup failure exit: $status" >&2; exit 1; }
 fi
-[[ "$(cat "$TMP/service-events")" == mkdir -p "$TMP/restore-backup" "$TMP/restore-bin" "$TMP/restore-uploads"
+printf "%s\n" stop start > "$TMP/expected-backup-events"
+cmp -s "$TMP/service-events" "$TMP/expected-backup-events" || { echo "Backup failure left API/web stopped." >&2; exit 1; }
+
+mkdir -p "$TMP/restore-backup" "$TMP/restore-bin" "$TMP/restore-uploads"
 printf 'valid database dump\n' > "$TMP/restore-backup/database.dump"
 printf 'restored document\n' > "$TMP/restore-source.txt"
 tar -czf "$TMP/restore-backup/uploads.tar.gz" -C "$TMP" restore-source.txt
