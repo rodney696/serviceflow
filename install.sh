@@ -45,6 +45,8 @@ install_packages() {
 missing=()
 command -v git >/dev/null 2>&1 || missing+=(git)
 command -v openssl >/dev/null 2>&1 || missing+=(openssl)
+command -v curl >/dev/null 2>&1 || missing+=(curl)
+command -v update-ca-certificates >/dev/null 2>&1 || missing+=(ca-certificates)
 if ((${#missing[@]} > 0)); then
   log "Устанавливаю необходимые системные пакеты: ${missing[*]}"
   install_packages "${missing[@]}"
@@ -111,7 +113,6 @@ ensure_secret() {
 
 ensure_secret POSTGRES_PASSWORD 32 32
 ensure_secret JWT_SECRET 32 48
-ensure_secret SETUP_TOKEN 24 32
 chmod 600 .env
 
 log "Проверяю конфигурацию Docker Compose."
@@ -125,7 +126,6 @@ printf '\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
 echo "Адрес: http://IP_ВАШЕГО_СЕРВЕРА:${web_port}"
-echo "Токен первоначальной настройки: $ROOT/.env (SETUP_TOKEN)"
 echo "Состояние контейнеров: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml ps"
 echo "Логи API: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml logs --tail=30 api"
 echo "Важно: для публичного доступа настройте HTTPS и firewall. Не открывайте PostgreSQL/API наружу."
