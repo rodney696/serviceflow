@@ -1,3 +1,5 @@
+CREATE UNIQUE INDEX IF NOT EXISTS objects_org_id_unique ON objects(organization_id,id);
+
 CREATE TABLE IF NOT EXISTS maintenance_plans (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
