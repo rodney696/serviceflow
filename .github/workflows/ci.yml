@@ -174,9 +174,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(docker run --rm --entrypoint id serviceflow-api:ci -u)" != "0"
-          docker run --rm --read-only \\
-            --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \\
-            --tmpfs /app/uploads:rw,noexec,nosuid,size=32m,mode=1777 \\
-            --security-opt no-new-privileges --cap-drop ALL \\
-            --entrypoint sh serviceflow-api:ci \\
+          docker run --rm --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
+            --tmpfs /app/uploads:rw,noexec,nosuid,size=32m,mode=1777 \
+            --security-opt no-new-privileges --cap-drop ALL \
+            --entrypoint sh serviceflow-api:ci \
             -c 'test -w /tmp && test -w /app/uploads && ! test -w /app/src'
