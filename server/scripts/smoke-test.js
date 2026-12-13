@@ -88,6 +88,19 @@ try{
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:login.token,expected:400,body:{plannedAt:deadlineAt,deadlineAt:plannedAt}});
   const tickets=await call("/tickets",{token:login.token});
   assert.ok(tickets.items.some(item=>item.id===ticket.id));
+  const procurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
+    itemName:"CI replacement power supply",quantity:1,unit:"шт.",objectId:object.id,ticketId:ticket.id,reason:"Smoke test equipment request"
+  }});
+  await call(`/procurement/${procurement.id}`,{method:"PATCH",token:login.token,expected:400,body:{status:"ready_for_pickup"}});
+  await call(`/procurement/${procurement.id}`,{method:"PATCH",token:login.token,body:{status:"ready_for_pickup",pickupLocation:"CI office",responsibleName:"CI manager"}});
+  await call(`/procurement/${procurement.id}`,{method:"PATCH",token:login.token,expected:400,body:{status:"received"}});
+  const received=await call(`/procurement/${procurement.id}/confirm-received`,{method:"POST",token:login.token});
+  assert.equal(received.status,"received");
+  const procurementList=await call("/procurement",{token:login.token});
+  assert.equal(procurementList.items.find(item=>item.id===procurement.id)?.status,"received");
+  const notificationList=await call("/notifications",{token:login.token});
+  assert.ok(notificationList.items.some(item=>item.title==="Получение оборудования подтверждено"));
+
   await call("/auth/me",{expected:401});
 
   await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:201,body:{body:"Private ticket comment for access test"}});
