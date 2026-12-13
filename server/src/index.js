@@ -949,6 +949,9 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
     permissions:z.record(z.boolean()).default({})
   }).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key))) return res.status(400).json({error:"Проверьте данные приглашения"});
+  const canManageRolePermissions=req.user.role==="admin"||req.user.permissions?.["users.manage_permissions"]===true;
+  if(!canManageRolePermissions&&(parsed.data.role!=="employee"||Object.keys(parsed.data.permissions).length))
+    return res.status(403).json({error:"Для приглашения руководителей или назначения индивидуальных прав требуется разрешение на управление правами"});
   const token=randomBytes(32).toString("base64url");
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
