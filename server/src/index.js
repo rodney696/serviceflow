@@ -909,7 +909,7 @@ app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.ma
     role:z.enum(["manager","dispatcher","employee"]).optional(),
     permissions:z.record(z.boolean())
   }).safeParse(req.body);
-  if(!parsed.success)return res.status(400).json({error:"Проверьте набор прав"});
+  if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))return res.status(400).json({error:"Проверьте набор прав"});
   const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
   if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять права другого администратора"});
@@ -948,7 +948,7 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
     role:z.enum(["manager","dispatcher","employee"]).default("employee"),
     permissions:z.record(z.boolean()).default({})
   }).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Проверьте данные приглашения"});
+  if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key))) return res.status(400).json({error:"Проверьте данные приглашения"});
   const token=randomBytes(32).toString("base64url");
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
