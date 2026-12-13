@@ -1003,9 +1003,9 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
        AND (requested_by=$3 OR ($4 IN ('admin','manager','dispatcher')
          AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id))))
      RETURNING id,status,requested_by,item_name`,
-    [req.params.id,req.user.organization_id]
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
-  if(!result.rowCount)return res.status(409).json({error:"Запрос не найден или оборудование ещё не готово к получению"});
+  if(!result.rowCount)return res.status(409).json({error:"Запрос не найден, недоступен или оборудование ещё не готово к получению"});
   await query(
     "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Получение оборудования подтверждено',$3,'procurement',$4)",
     [req.user.organization_id,result.rows[0].requested_by,result.rows[0].item_name,result.rows[0].id]
@@ -1026,7 +1026,9 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
   const result=await query(
     `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
       responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
-     WHERE id=$5 AND organization_id=$6 RETURNING id,requested_by,item_name,status`,
+     WHERE id=$5 AND organization_id=$6
+       AND (object_id IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,object_id))
+     RETURNING id,requested_by,item_name,status`,
     [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Запрос не найден"});
