@@ -154,8 +154,8 @@ app.get("/api/settings",requireAuth,async(req,res)=>{
 app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
   const parsed=z.object({modules:z.record(z.boolean())}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
-  const allowed=new Set(["maintenance","procurement","documents","feedback","reports","calendar"]);
-  if(Object.keys(parsed.data.modules).some(key=>!allowed.has(key)))return res.status(400).json({error:"Неизвестный модуль"});
+  const allowed=new Set(["procurement","documents","feedback","reports","calendar"]);
+  if(Object.entries(parsed.data.modules).some(([key,value])=>!allowed.has(key)&&!(key==="maintenance"&&value===false)))return res.status(400).json({error:"Этот модуль пока недоступен для включения"});
   await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
   const result=await query("UPDATE organization_settings SET modules=modules||$1::jsonb,updated_at=now() WHERE organization_id=$2 RETURNING modules,updated_at",
     [JSON.stringify(parsed.data.modules),req.user.organization_id]);
