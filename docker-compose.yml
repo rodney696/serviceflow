@@ -33,6 +33,13 @@ services:
     expose: ["3000"]
     volumes:
       - serviceflow_uploads:/app/uploads
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
       test: ["CMD", "node", "-e", "require('node:http').get('http://127.0.0.1:3000/readyz', r => { r.resume(); process.exit(r.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1))"]
       interval: 15s
@@ -48,7 +55,14 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-8080}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks: [internal]
 
   backup:
