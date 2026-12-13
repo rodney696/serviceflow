@@ -559,16 +559,26 @@ app.post("/api/objects/:id/documents",requireAuth,requireModule("documents"),req
         return res.status(400).json({error:"Содержимое файла не соответствует заявленному формату"});
       }
       const storageKey=path.relative(uploadRoot,req.file.path);
-      const result=await query(
-        `INSERT INTO object_documents(organization_id,object_id,uploaded_by,original_name,storage_key,content_type,file_size)
-         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,original_name,content_type,file_size,created_at`,
-        [req.user.organization_id,req.params.id,req.user.id,req.file.originalname.slice(0,255),storageKey,req.file.mimetype,req.file.size]
-      );
-      await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_uploaded','object',$3,$4)",
-        [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({documentId:result.rows[0].id,name:result.rows[0].original_name})]);
-      await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен документ объекта',$2,'object',$3)",
-        [req.user.organization_id,req.file.originalname.slice(0,180),req.params.id]);
-      res.status(201).json(result.rows[0]);
+      const client=await pool.connect();
+      let committed=false;
+      try{
+        await client.query("BEGIN");
+        const result=await client.query(
+          `INSERT INTO object_documents(organization_id,object_id,uploaded_by,original_name,storage_key,content_type,file_size)
+           VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,original_name,content_type,file_size,created_at`,
+          [req.user.organization_id,req.params.id,req.user.id,req.file.originalname.slice(0,255),storageKey,req.file.mimetype,req.file.size]
+        );
+        await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_uploaded','object',$3,$4)",
+          [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({documentId:result.rows[0].id,name:result.rows[0].original_name})]);
+        await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен документ объекта',$2,'object',$3)",
+          [req.user.organization_id,req.file.originalname.slice(0,180),req.params.id]);
+        await client.query("COMMIT");
+        committed=true;
+        res.status(201).json(result.rows[0]);
+      }catch(error){
+        if(!committed)await client.query("ROLLBACK").catch(()=>{});
+        throw error;
+      }finally{client.release();}
     }catch(error){await fs.unlink(req.file.path).catch(()=>{});next(error);}
   });
 });
