@@ -1047,14 +1047,15 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
     `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at
      FROM notifications n LEFT JOIN notification_reads nr ON nr.notification_id=n.id AND nr.user_id=$2
      WHERE n.organization_id=$1 AND (n.user_id=$2 OR n.user_id IS NULL)
-       AND (n.entity_type NOT IN ('object','ticket','maintenance_plan') OR n.entity_id IS NULL
+       AND (n.entity_type NOT IN ('object','ticket','maintenance_plan','procurement') OR n.entity_id IS NULL
          OR (n.entity_type='object' AND ($3='admin'
            OR serviceflow_can_access_object($1,$2,n.entity_id)))
          OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1
            AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
            AND ($3='admin' OR t.object_id IS NULL
              OR serviceflow_can_access_object($1,$2,t.object_id))))
-         OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id)))))
+         OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
+         OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (pr.object_id IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,pr.object_id)))))
      ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -1064,14 +1065,15 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
 app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
   const found=await query(
     `SELECT n.id,n.user_id FROM notifications n WHERE n.id=$1 AND n.organization_id=$2 AND (n.user_id=$3 OR n.user_id IS NULL)
-     AND (n.entity_type NOT IN ('object','ticket','maintenance_plan') OR n.entity_id IS NULL
+     AND (n.entity_type NOT IN ('object','ticket','maintenance_plan','procurement') OR n.entity_id IS NULL
        OR (n.entity_type='object' AND ($4='admin'
          OR serviceflow_can_access_object($2,$3,n.entity_id)))
        OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
          AND ($4 IN ('admin','manager','dispatcher') OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
-       OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id)))))`,
+       OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
+       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (pr.object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,pr.object_id)))))`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
