@@ -300,12 +300,12 @@ try{
   assert.deepEqual(roleScope.objectIds,[object.id],"role-level object assignments are persisted");
   await call("/settings/role-object-access",{method:"PUT",token:login.token,expected:400,body:{role:"employee",restricted:true,objectIds:[restrictedObject.id,"00000000-0000-4000-8000-000000000001"]}});
   const outsiderLogin=await call("/auth/login",{method:"POST",body:{
+    organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
+  }});
   await call("/users/invitations",{method:"POST",token:outsiderLogin.token,expected:403,body:{email:"manager-invite@example.invalid",fullName:"Unauthorized Manager",role:"manager"}});
   await call("/users/invitations",{method:"POST",token:outsiderLogin.token,expected:403,body:{email:"custom-permissions@example.invalid",fullName:"Unauthorized Custom",role:"employee",permissions:{"tickets.assign":true}}});
   const allowedEmployeeInvite=await call("/users/invitations",{method:"POST",token:outsiderLogin.token,expected:201,body:{email:"employee-invite@example.invalid",fullName:"Allowed Employee",role:"employee"}});
   assert.ok(allowedEmployeeInvite.invitePath,"inviter with users.invite can create a basic employee invitation");
-    organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
-  }});
   const roleScopedObjects=await call("/objects",{token:outsiderLogin.token});
   assert.deepEqual(roleScopedObjects.items.map(item=>item.id),[object.id],"role restriction applies to members without an individual override");
   await call(`/objects/${restrictedObject.id}`,{token:outsiderLogin.token,expected:404});
