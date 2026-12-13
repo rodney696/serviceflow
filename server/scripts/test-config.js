@@ -24,4 +24,18 @@ assert.throws(() => validateEnvironment({ ...base, CORS_ORIGIN: "https://app.exa
 
 const development = validateEnvironment({ ...base, NODE_ENV: "development", CORS_ORIGIN: "http://localhost:5173" });
 assert.deepEqual(development.origins, ["http://localhost:5173"]);
+
+const originalWarn = console.warn;
+const warnings = [];
+console.warn = message => warnings.push(String(message));
+try {
+  const localDevelopment = validateEnvironment({ NODE_ENV: "development" });
+  assert.equal(localDevelopment.port, 3000);
+  assert.ok(warnings.some(message => message.includes("DATABASE_URL")));
+  assert.ok(warnings.some(message => message.includes("JWT_SECRET")));
+  assert.throws(() => validateEnvironment({ NODE_ENV: "development", STRICT_ENV: "true" }), /DATABASE_URL/);
+} finally {
+  console.warn = originalWarn;
+}
+assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: "postgres://", NODE_ENV: "production" }), /DATABASE_URL/);
 console.log("Environment configuration tests passed.");
