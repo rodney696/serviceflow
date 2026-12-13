@@ -111,7 +111,7 @@ jobs:
             docker network rm "$network" >/dev/null 2>&1 || true
             rm -f "$RUNNER_TEMP/serviceflow-upload-mock.js" "$RUNNER_TEMP/serviceflow-upload-10m.bin" "$RUNNER_TEMP/serviceflow-upload-12m.bin"
           }
-          trap cleanup EXIT
+          trap 'result=$?; if [[ "$result" -ne 0 ]]; then echo "Upload test failed; Nginx container logs:"; docker logs "$web" 2>&1 || true; echo "Mock API container logs:"; docker logs "$api" 2>&1 || true; fi; cleanup; exit "$result"' EXIT
           cat > "$RUNNER_TEMP/serviceflow-upload-mock.js" <<'MOCK'
           const http = require("node:http");
           http.createServer((req, res) => {
@@ -152,13 +152,15 @@ jobs:
             -v "$RUNNER_TEMP:/tmp/serviceflow-upload:ro" curlimages/curl:8.12.1 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -F 'file=@/tmp/serviceflow-upload/serviceflow-upload-10m.bin;type=application/octet-stream' \
-            "http://$web/api/upload")
+            "http://$web:8080/api/upload")
+          echo "10 MiB upload: HTTP $status (expected 200)"
           test "$status" = "200" || { echo "10 MiB upload unexpectedly returned HTTP $status"; exit 1; }
           status=$(docker run --rm --network "$network" \
             -v "$RUNNER_TEMP:/tmp/serviceflow-upload:ro" curlimages/curl:8.12.1 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -F 'file=@/tmp/serviceflow-upload/serviceflow-upload-12m.bin;type=application/octet-stream' \
-            "http://$web/api/upload")
+            "http://$web:8080/api/upload")
+          echo "12 MiB upload: HTTP $status (expected 413)"
           test "$status" = "413" || { echo "Oversized upload should return HTTP 413, got $status"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
