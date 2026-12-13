@@ -95,3 +95,24 @@
 .object-document-row .icon-action{border:0;background:transparent;color:#9aa6ba;cursor:pointer;padding:5px}
 .object-upload-control{display:flex;align-items:center;justify-content:center;gap:7px;border:1px dashed #cbd6e8;border-radius:9px;padding:11px;color:#5e7194;font-size:10px;font-weight:700;cursor:pointer}
 .object-upload-control input{display:none}
+
+
+.calendar-panel{display:grid;gap:12px}
+.calendar-caption{font-size:10px;color:#8a97ad}
+.calendar-agenda{display:grid;gap:18px}
+.calendar-group{display:grid;gap:8px}
+.calendar-group h3{margin:0 0 2px;color:#53627e;font-size:12px}
+.calendar-event{display:flex;align-items:center;gap:13px;width:100%;padding:12px;border:1px solid #edf0f6;border-radius:11px;background:#fff;text-align:left;color:#3e4e6a;cursor:pointer;font:inherit}
+.calendar-event:hover{border-color:#cddbf6;background:#fbfcff}
+.calendar-event.is-late{border-color:#f1d8d5;background:#fffafa}
+.calendar-event-date{width:55px;flex-shrink:0;display:grid;gap:3px;text-align:center;padding:7px 3px;border-radius:8px;background:#f1f5fb}
+.calendar-event-date b{font-size:11px;color:#4f6387}
+.calendar-event-date small{font-size:9px;color:#8593aa}
+.calendar-event-main{min-width:0;flex:1;display:grid;gap:4px}
+.calendar-event-main>b{font-size:10px;color:#556887}
+.calendar-event-main>span{font-size:11px;font-weight:700;overflow-wrap:anywhere}
+.calendar-event-main>small{font-size:9px;color:#8996aa;overflow-wrap:anywhere}
+.calendar-event-status{font-size:9px;color:#7888a3;white-space:nowrap}
+.calendar-event.is-late .calendar-event-date{background:#fff0ed}
+.calendar-event.is-late .calendar-event-date b,.calendar-event.is-late .calendar-event-main>b{color:#b66a61}
+@media(max-width:640px){.calendar-event{align-items:flex-start;gap:8px;padding:9px}.calendar-event-status{display:none}.calendar-event-date{width:48px}}
