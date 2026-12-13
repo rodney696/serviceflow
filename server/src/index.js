@@ -850,6 +850,7 @@ app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.ma
   const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
   if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять права другого администратора"});
+  if(target.rows[0].role==="admin"&&parsed.data.role)return res.status(400).json({error:"Нельзя изменить роль администратора через управление сотрудниками"});
   const result=await query(
     `UPDATE memberships SET permissions=$1,role=COALESCE($2,role)
      WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions`,
