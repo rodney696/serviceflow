@@ -183,9 +183,13 @@
 .calendar-view-switch{display:flex;gap:3px;padding:3px;border:1px solid #e9edf4;border-radius:10px;background:#f7f9fc;min-width:0;max-width:100%}
 .calendar-view-switch button{height:27px;border:0;background:transparent;padding:0 9px}
 .calendar-view-switch button.active{background:#fff;color:#365b9b;box-shadow:0 1px 4px #243b5a18;font-weight:700}
-.calendar-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:#78869d;font-size:10px}
-.calendar-legend span{display:flex;align-items:center;gap:6px}
-.calendar-legend i,.calendar-day-dots i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#7897d2}
+.calendar-legend{display:flex;align-items:center;justify-content:flex-start;gap:10px 20px;flex-wrap:wrap;width:100%;min-width:0;margin:4px 0 2px;padding:8px 0;color:#78869d;font-size:12px;line-height:1.4;box-sizing:border-box}
+.calendar-legend span{display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;min-width:0;white-space:nowrap;line-height:1.4}
+.calendar-legend i{display:block;flex:0 0 8px;width:8px;height:8px;margin:0;border-radius:50%;background:#7897d2}
+.calendar-legend i.visit{background:#7897d2}
+.calendar-legend i.deadline{background:#d79a66}
+.calendar-legend i.maintenance{background:#6eae9c}
+.calendar-day-dots i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#7897d2}
 .calendar-legend i.deadline,.calendar-day-dots i.deadline{background:#d79a66}
 .calendar-legend i.maintenance,.calendar-day-dots i.maintenance{background:#6eae9c}
 .calendar-month-grid{border:1px solid #e9edf4;border-radius:11px;overflow:hidden}
