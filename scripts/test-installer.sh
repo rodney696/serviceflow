@@ -14,6 +14,17 @@ echo "Unexpected docker command: $*" >&2
 exit 1
 MOCK
 chmod +x "$TMP/fakebin/docker"
+cat > "$TMP/fakebin/sed" <<'MOCK'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == -i* ]]; then
+    echo "Installer must not rely on sed -i" >&2
+    exit 99
+  fi
+done
+exec /usr/bin/sed "$@"
+MOCK
+chmod +x "$TMP/fakebin/sed"
 
 copy_installer() {
   local target="$1"
