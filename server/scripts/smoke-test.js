@@ -176,12 +176,190 @@ try{
   const transactionProbeTitle="CI transaction rollback probe";
   const transactionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
-    await transactionDb.query(`CREATE OR REPLACE FUNCTION serviceflow_ci_fail_ticket_activity() RETURNS trigger LANGUAGE plpgsql AS $
+    await transactionDb.query(`CREATE OR REPLACE FUNCTION serviceflow_ci_fail_ticket_activity() RETURNS trigger LANGUAGE plpgsql AS $ci$
       BEGIN
         IF NEW.action='ticket.created' THEN RAISE EXCEPTION 'intentional CI transaction rollback probe'; END IF;
         RETURN NEW;
       END;
-    $`);
+    $ciimport { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import assert from "node:assert/strict";
+import pg from "pg";
+import bcrypt from "bcryptjs";
+
+const port=Number(process.env.SMOKE_PORT||3199);
+const uploadRoot=await fs.mkdtemp("/tmp/serviceflow-smoke-uploads-");
+const base=`http://127.0.0.1:${port}/api`;
+const setupToken=process.env.SETUP_TOKEN;
+if(!setupToken||setupToken.length<24)throw new Error("SETUP_TOKEN is required for smoke tests");
+const child=spawn(process.execPath,["src/index.js"],{
+  cwd:process.cwd(),
+  env:{...process.env,PORT:String(port),UPLOAD_DIR:uploadRoot,CORS_ORIGIN:"https://allowed.example.com",JWT_SECRET:process.env.JWT_SECRET||"serviceflow-smoke-jwt-secret-at-least-32-characters"},
+  stdio:["ignore","pipe","pipe"]
+});
+let childOutput="";
+child.stdout.on("data",chunk=>childOutput+=chunk);
+child.stderr.on("data",chunk=>childOutput+=chunk);
+
+async function call(path,{method="GET",token,body,expected=200}={}){
+  const response=await fetch(base+path,{
+    method,
+    headers:{
+      ...(token?{Authorization:`Bearer ${token}`}:{}),
+      ...(body?{"Content-Type":"application/json"}:{})
+    },
+    body:body?JSON.stringify(body):undefined
+  });
+  const raw=await response.text();
+  let data={};
+  try{data=raw?JSON.parse(raw):{};}catch{}
+  assert.equal(response.status,expected,`${method} ${path}: expected ${expected}, got ${response.status}: ${raw}${response.status>=500?"\\nAPI logs: "+childOutput:""}`);
+  return data;
+}
+
+try{
+  let ready=false;
+  for(let attempt=0;attempt<60;attempt++){
+    if(child.exitCode!==null)throw new Error(`API exited early: ${childOutput}`);
+    try{const response=await fetch(base+"/health");if(response.ok){ready=true;break;}}catch{}
+    await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  assert.equal(ready,true,`API did not become ready: ${childOutput}`);
+  const allowedOrigin=await fetch(base+"/health",{headers:{Origin:"https://allowed.example.com"}});
+  assert.equal(allowedOrigin.headers.get("access-control-allow-origin"),"https://allowed.example.com","configured CORS origin is allowed");
+  assert.equal(allowedOrigin.headers.get("access-control-allow-credentials"),null,"credentialed CORS is not enabled by default");
+  const foreignOrigin=await fetch(base+"/health",{headers:{Origin:"https://foreign.example.net"}});
+  assert.equal(foreignOrigin.headers.get("access-control-allow-origin"),null,"foreign CORS origin is not granted access");
+  const malformedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:"{"});
+  assert.equal(malformedJson.status,400,"malformed JSON receives a client error instead of an internal server error");
+  assert.equal((await malformedJson.json()).error,"Некорректный формат JSON");
+  const oversizedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({padding:"x".repeat(270*1024)})});
+  assert.equal(oversizedJson.status,413,"oversized JSON requests are rejected with HTTP 413");
+
+  const slug="serviceflow-ci";
+  const email="ci-admin@example.invalid";
+  const password="ServiceFlow-CI-Password-2026!";
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{
+    setupToken,organizationName:"ServiceFlow CI",organizationSlug:slug,
+    fullName:"CI Administrator",email,password
+  }});
+  assert.ok(initialized.token);
+  assert.equal(initialized.user.email,email);
+
+  await call("/setup/initialize",{method:"POST",expected:409,body:{
+    setupToken,organizationName:"Second Setup",organizationSlug:"second-ci",
+    fullName:"Second Admin",email:"second@example.invalid",password
+  }});
+
+  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password}});
+  assert.ok(login.token);
+  for(let attempt=0;attempt<10;attempt++){
+    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-password"})});
+    assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");
+  }
+  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  assert.equal(blockedClient.status,429,"the rate limit blocks the client after ten attempts");
+  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  assert.equal(independentClient.status,200,"a different client IP has an independent login rate limit");
+  const me=await call("/auth/me",{token:login.token});
+  assert.equal(me.role,"admin");
+  assert.equal(me.email,email);
+  await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
+
+  const settings=await call("/settings",{token:login.token});
+  assert.equal(settings.modules.reports,false);
+  await call("/maintenance/plans",{token:login.token,expected:404});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{maintenance:true}}});
+  await call("/reports/summary",{token:login.token,expected:404});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true,procurement:false,maintenance:true}}});
+  await call("/reports/summary",{token:login.token});
+  await call("/procurement",{token:login.token,expected:404});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:false,procurement:true,maintenance:true}}});
+
+  const object=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI test object",address:"Test street 1",notes:"Smoke test"
+  }});
+  assert.ok(object.id);
+
+  const maintenancePlan=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
+    objectId:object.id,title:"Quarterly alarm inspection",description:"Inspect alarm system and test sensors",intervalDays:90,
+    nextDueAt:"2027-01-15"
+  }});
+  assert.equal(maintenancePlan.interval_days,90);
+  const maintenanceList=await call("/maintenance/plans",{token:login.token});
+  assert.ok(maintenanceList.items.some(item=>item.id===maintenancePlan.id),"maintenance plan appears in schedule");
+  const maintenanceCompletion=await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:201,body:{
+    findings:"All sensors operational",workDone:"Inspected panel and tested all sensors",nextDueAt:"2027-04-15"
+  }});
+  assert.equal(String(maintenanceCompletion.nextDueAt).slice(0,10),"2027-04-15");
+  const maintenanceVisits=await call("/maintenance/plans/"+maintenancePlan.id+"/visits",{token:login.token});
+  assert.equal(maintenanceVisits.items.length,1,"completed maintenance visit is recorded");
+  await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,body:{isActive:false}});
+  await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:404,body:{workDone:"Should not be accepted"}});
+  await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,body:{isActive:true}});
+
+  const uploadForm=new FormData();
+  uploadForm.append("file",new Blob(["ServiceFlow document upload smoke test"],{type:"text/plain"}),"service-notes.txt");
+  const uploadResponse=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:uploadForm
+  });
+  const uploaded=await uploadResponse.json();
+  assert.equal(uploadResponse.status,201,`document upload failed: ${JSON.stringify(uploaded)}`);
+  assert.equal(uploaded.original_name,"service-notes.txt");
+  assert.equal(uploaded.content_type,"text/plain");
+  const documents=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.ok(documents.items.some(item=>item.id===uploaded.id),"uploaded document appears in object document list");
+  const download=await fetch(base+`/objects/${object.id}/documents/${uploaded.id}/download`,{
+    headers:{Authorization:`Bearer ${login.token}`}
+  });
+  assert.equal(download.status,200,"document download succeeds");
+  assert.equal(await download.text(),"ServiceFlow document upload smoke test","downloaded file contents match upload");
+  // Verify a database path that resolves outside the upload root is rejected before file access.
+  const pathGuardDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const originalStorage=await pathGuardDb.query("SELECT storage_key FROM object_documents WHERE id=$1",[uploaded.id]);
+    assert.equal(originalStorage.rowCount,1,"uploaded document storage path exists");
+    const outsideStorage=[ "..", "serviceflow-path-guard-test" ].join("/");
+    await pathGuardDb.query("UPDATE object_documents SET storage_key=$1 WHERE id=$2",[outsideStorage,uploaded.id]);
+    const traversalDownload=await fetch(base+`/objects/${object.id}/documents/${uploaded.id}/download`,{
+      headers:{Authorization:`Bearer ${login.token}`}
+    });
+    assert.equal(traversalDownload.status,400,"document download rejects a storage path outside the upload root");
+    await pathGuardDb.query("UPDATE object_documents SET storage_key=$1 WHERE id=$2",[originalStorage.rows[0].storage_key,uploaded.id]);
+  }finally{
+    await pathGuardDb.end();
+  }
+  const invalidForm=new FormData();
+  invalidForm.append("file",new Blob(["not allowed"],{type:"application/octet-stream"}),"payload.exe");
+  const invalidUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:invalidForm
+  });
+  assert.equal(invalidUpload.status,400,"unsupported document type is rejected");
+  const spoofedForm=new FormData();
+  spoofedForm.append("file",new Blob(["this is not a PDF"],{type:"application/pdf"}),"spoofed.pdf");
+  const spoofedUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:spoofedForm
+  });
+  assert.equal(spoofedUpload.status,400,"file content that does not match its extension and MIME type is rejected");
+  const oversizedForm=new FormData();
+  oversizedForm.append("file",new Blob([new Uint8Array(10*1024*1024+1)],{type:"text/plain"}),"oversized.txt");
+  const oversizedUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:oversizedForm
+  });
+  assert.equal(oversizedUpload.status,413,"API rejects documents larger than 10 MiB");
+  const documentsAfterRejectedUpload=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.equal(documentsAfterRejectedUpload.items.some(item=>item.original_name==="oversized.txt"),false,"oversized upload is not recorded");
+  await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
+  await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
+  const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.equal(documentsAfterDelete.items.some(item=>item.id===uploaded.id),false,"deleted document is absent from object list");
+  const storedFilesAfterDelete=await fs.readdir(`${uploadRoot}/${initialized.organization.id}/${object.id}`);
+  assert.equal(storedFilesAfterDelete.length,0,"deleting a document also removes its physical upload");
+
+  const transactionProbeTitle="CI transaction rollback probe";
+  const transactionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+);
     await transactionDb.query("CREATE TRIGGER serviceflow_ci_fail_ticket_activity BEFORE INSERT ON activity_log FOR EACH ROW EXECUTE FUNCTION serviceflow_ci_fail_ticket_activity()");
     await call("/tickets",{method:"POST",token:login.token,expected:500,body:{
       title:transactionProbeTitle,description:"This insert must roll back",objectId:object.id,priority:"normal"
