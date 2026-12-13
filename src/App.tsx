@@ -50,7 +50,10 @@ export default function App(){
   const [inviteUrl,setInviteUrl]=useState("");
   const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
   const [permissionDraft,setPermissionDraft]=useState<Record<string,boolean>>({});
-  const [pickupTarget,setPickupTarget]=useState<Purchase|null>(null);\n  const [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);\n  const [ticketReports,setTicketReports]=useState<any[]>([]);\n  const [reportForm,setReportForm]=useState({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
+  const [pickupTarget,setPickupTarget]=useState<Purchase|null>(null);
+  const [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);
+  const [ticketReports,setTicketReports]=useState<any[]>([]);
+  const [reportForm,setReportForm]=useState({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
   const [pickupLocation,setPickupLocation]=useState("");
   const [pickupResponsible,setPickupResponsible]=useState("");
   const [inviteToken,setInviteToken]=useState(()=>new URLSearchParams(window.location.search).get("token")||"");
