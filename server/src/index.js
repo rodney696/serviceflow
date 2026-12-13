@@ -958,10 +958,10 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const roleTemplate=await query("SELECT permissions FROM role_permissions WHERE organization_id=$1 AND role=$2",[req.user.organization_id,v.role]);
   const permissions={...(roleTemplate.rows[0]?.permissions||defaultRolePermissions[v.role]),...v.permissions};
   const result=await query(
-    `INSERT INTO invitations(organization_id,email,full_name,role,permissions,token_hash,expires_at,created_by)
-     VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7)
+    `INSERT INTO invitations(organization_id,email,full_name,role,permissions,permissions_customized,token_hash,expires_at,created_by)
+     VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '24 hours',$8)
      RETURNING id,email,full_name,role,expires_at`,
-    [req.user.organization_id,v.email,v.fullName,v.role,JSON.stringify(permissions),tokenHash,req.user.id]
+    [req.user.organization_id,v.email,v.fullName,v.role,JSON.stringify(permissions),Object.keys(v.permissions).length>0,tokenHash,req.user.id]
   );
   res.status(201).json({...result.rows[0],invitePath:"/invite?token="+token});
 });
@@ -988,9 +988,9 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
       userId=created.rows[0].id;
     }
     const membership=await client.query(
-      `INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4)
-       ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=false,is_active=true RETURNING organization_id,role`,
-      [i.organization_id,userId,i.role,JSON.stringify(i.permissions)]
+      `INSERT INTO memberships(organization_id,user_id,role,permissions,permissions_customized) VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=EXCLUDED.permissions_customized,is_active=true RETURNING organization_id,role`,
+      [i.organization_id,userId,i.role,JSON.stringify(i.permissions),i.permissions_customized===true]
     );
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
     await client.query("COMMIT");
