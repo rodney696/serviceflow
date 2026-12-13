@@ -21,6 +21,15 @@ INSERT INTO role_permissions(organization_id,role,permissions)
 SELECT id,'manager','{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}'::jsonb
 FROM organizations ON CONFLICT(organization_id,role) DO NOTHING;
 
+UPDATE memberships SET permissions='{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true}'::jsonb
+WHERE role='employee' AND permissions='{}'::jsonb;
+
+UPDATE memberships SET permissions='{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}'::jsonb
+WHERE role='dispatcher' AND permissions='{}'::jsonb;
+
+UPDATE memberships SET permissions='{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}'::jsonb
+WHERE role='manager' AND permissions='{}'::jsonb;
+
 UPDATE memberships SET permissions_customized=true
 WHERE role='employee'
   AND permissions<>'{}'::jsonb
