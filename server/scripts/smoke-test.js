@@ -126,6 +126,21 @@ try{
   });
   assert.equal(download.status,200,"document download succeeds");
   assert.equal(await download.text(),"ServiceFlow document upload smoke test","downloaded file contents match upload");
+  // Verify a database path that resolves outside the upload root is rejected before file access.
+  const pathGuardDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const originalStorage=await pathGuardDb.query("SELECT storage_key FROM object_documents WHERE id=$1",[uploaded.id]);
+    assert.equal(originalStorage.rowCount,1,"uploaded document storage path exists");
+    const outsideStorage=[ "..", "serviceflow-path-guard-test" ].join("/");
+    await pathGuardDb.query("UPDATE object_documents SET storage_key=$1 WHERE id=$2",[outsideStorage,uploaded.id]);
+    const traversalDownload=await fetch(base+`/objects/${object.id}/documents/${uploaded.id}/download`,{
+      headers:{Authorization:`Bearer ${login.token}`}
+    });
+    assert.equal(traversalDownload.status,400,"document download rejects a storage path outside the upload root");
+    await pathGuardDb.query("UPDATE object_documents SET storage_key=$1 WHERE id=$2",[originalStorage.rows[0].storage_key,uploaded.id]);
+  }finally{
+    await pathGuardDb.end();
+  }
   const invalidForm=new FormData();
   invalidForm.append("file",new Blob(["not allowed"],{type:"application/octet-stream"}),"payload.exe");
   const invalidUpload=await fetch(base+`/objects/${object.id}/documents`,{
