@@ -481,6 +481,8 @@ app.post("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.co
     "INSERT INTO ticket_comments(organization_id,ticket_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
     [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
   );
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новое сообщение по заявке',$2,'ticket',$3)",
+    [req.user.organization_id,parsed.data.body.slice(0,180),req.params.id]);
   res.status(201).json(result.rows[0]);
 });
 
