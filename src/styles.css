@@ -1130,3 +1130,9 @@ table,table th,table td,.table-wrap th,.table-wrap td{
 .table-wrap td .ticket-row-actions .claim-button{
   margin:0!important;
 }
+
+
+/* Exact DOM fix: adjacent action buttons inside any table cell */
+button.claim-button + button.claim-button{
+  margin-left:12px!important;
+}
