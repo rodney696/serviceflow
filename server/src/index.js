@@ -1,7 +1,8 @@
 import "dotenv/config";
 import "express-async-errors";
 import express from "express";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import cors from "cors";
 import bcrypt from "bcryptjs";
@@ -15,6 +16,9 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "256kb" }));
 
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток. Попробуйте позже." } });
+const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Лимит попыток первоначальной настройки исчерпан." } });
+
 app.get("/api/health", async (_req, res) => {
   try { await query("SELECT 1"); res.json({ status: "ok", service: "serviceflow-api" }); }
   catch { res.status(503).json({ status: "unavailable" }); }
@@ -25,7 +29,7 @@ app.get("/api/setup/status", async (_req,res) => {
   res.json({initialized:result.rows[0].initialized});
 });
 
-app.post("/api/setup/initialize", async (req, res) => {
+app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
   const schema = z.object({
     setupToken: z.string().min(24),
     organizationName: z.string().trim().min(2).max(120),
@@ -36,7 +40,9 @@ app.post("/api/setup/initialize", async (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля первого запуска" });
-  if (!process.env.SETUP_TOKEN || req.body.setupToken !== process.env.SETUP_TOKEN) {
+  const suppliedToken = Buffer.from(req.body.setupToken, "utf8");
+  const expectedToken = Buffer.from(process.env.SETUP_TOKEN || "", "utf8");
+  if (!expectedToken.length || suppliedToken.length !== expectedToken.length || !timingSafeEqual(suppliedToken, expectedToken)) {
     return res.status(403).json({ error: "Неверный токен первоначальной настройки" });
   }
   const client = await pool.connect();
@@ -72,7 +78,7 @@ app.post("/api/setup/initialize", async (req, res) => {
   } finally { client.release(); }
 });
 
-app.post("/api/auth/login", async (req, res) => {
+app.post("/api/auth/login", authLimiter, async (req, res) => {
   const parsed = z.object({ organizationSlug: z.string().min(2).max(48), email: z.string().email().transform(v => v.toLowerCase()), password: z.string().min(1) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите корректные логин и пароль" });
   const result = await query(
@@ -280,7 +286,7 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   res.status(201).json({...result.rows[0],invitePath:"/invite?token="+token});
 });
 
-app.post("/api/users/accept-invitation", async (req,res) => {
+app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
   const parsed=z.object({token:z.string().min(32).max(200),password:z.string().min(12).max(200)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Ссылка приглашения или пароль некорректны"});
   const tokenHash=createHash("sha256").update(parsed.data.token).digest("hex");
