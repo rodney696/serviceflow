@@ -94,7 +94,7 @@ export default function App(){
   const [passwordModal,setPasswordModal]=useState(false);
   const [passwordDraft,setPasswordDraft]=useState({currentPassword:"",newPassword:"",confirmPassword:""});
   const [modal,setModal]=useState<"ticket"|"object"|"employee"|"procurement"|"customer"|null>(null);
-  const [form,setForm]=useState<Record<string,string>>({});
+  const [form,setForm]=useState<Record<string,any>>({});
   const [auth,setAuth]=useState({organizationSlug:"serviceflow",organizationName:"ServiceFlow",fullName:"Администратор",email:"Администратор",password:""});
   const [firstRun,setFirstRun]=useState(false);
   const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl||maintenanceHistoryTarget||maintenanceTarget);
@@ -130,14 +130,15 @@ export default function App(){
       ]);
       if(results[0].status==="fulfilled")setTickets(results[0].value.items||[]);
       if(results[1].status==="fulfilled")setObjects(results[1].value.items||[]);
-      if(results[2].status==="fulfilled")setNotifications(results[2].value.items||[]);
-      if(results[3].status==="fulfilled")setEmployees(results[3].value.items||[]);
-      if(results[4].status==="fulfilled")setPurchases(results[4].value.items||[]);
-      if(results[5].status==="fulfilled"){const settingsData=results[5].value;setModules({...defaultModules,...settingsData.modules});setAuth(current=>({...current,organizationName:settingsData.organization_name||current.organizationName}));}
-      if(results[6].status==="fulfilled")setDocuments(results[6].value.items||[]);
-      if(results[7].status==="fulfilled")setFeedback(results[7].value.items||[]);
-      if(results[8].status==="fulfilled")setReportSummary(results[8].value);
-      if(results[9].status==="fulfilled")setMaintenancePlans(results[9].value.items||[]);
+      if(results[2].status==="fulfilled")setCustomers(results[2].value.items||[]);
+      if(results[3].status==="fulfilled")setNotifications(results[3].value.items||[]);
+      if(results[4].status==="fulfilled")setEmployees(results[4].value.items||[]);
+      if(results[5].status==="fulfilled")setPurchases(results[5].value.items||[]);
+      if(results[6].status==="fulfilled"){const settingsData=results[6].value;setModules({...defaultModules,...settingsData.modules});setAuth(current=>({...current,organizationName:settingsData.organization_name||current.organizationName}));}
+      if(results[7].status==="fulfilled")setDocuments(results[7].value.items||[]);
+      if(results[8].status==="fulfilled")setFeedback(results[8].value.items||[]);
+      if(results[9].status==="fulfilled")setReportSummary(results[9].value);
+      if(results[10].status==="fulfilled")setMaintenancePlans(results[10].value.items||[]);
     }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
     finally{setLoading(false);}
   }
