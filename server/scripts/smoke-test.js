@@ -370,11 +370,15 @@ try{
   console.error(error);
   process.exitCode=1;
 }finally{
-  child.kill("SIGTERM");
-  await new Promise(resolve=>{
-    if(child.exitCode!==null)return resolve();
-    child.once("exit",resolve);
-    setTimeout(resolve,3000);
+  if(child.exitCode===null)child.kill("SIGTERM");
+  const stopped=child.exitCode!==null||await new Promise(resolve=>{
+    const timeout=setTimeout(()=>resolve(false),5000);
+    child.once("exit",()=>{clearTimeout(timeout);resolve(true);});
   });
+  if(!stopped){
+    child.kill("SIGKILL");
+    await fs.rm(uploadRoot,{recursive:true,force:true});
+    throw new Error("API did not finish graceful shutdown within five seconds after SIGTERM");
+  }
   await fs.rm(uploadRoot,{recursive:true,force:true});
 }
