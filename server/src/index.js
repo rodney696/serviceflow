@@ -225,9 +225,9 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
   const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true}
+    employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true},
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
@@ -272,6 +272,75 @@ app.post("/api/users/accept-invitation", async (req,res) => {
     res.status(201).json({token:signToken(u.rows[0],m),user:{id:userId,email:i.email,fullName:i.full_name,role:m.role}});
   }catch(error){await client.query("ROLLBACK");console.error("invite acceptance failed",error.message);res.status(500).json({error:"Не удалось принять приглашение"});}
   finally{client.release();}
+});
+
+
+app.get("/api/procurement", requireAuth, requirePermission("procurement.view"), async (req,res) => {
+  const result=await query(
+    `SELECT p.id,p.item_name,p.quantity,p.unit,p.reason,p.comment,p.status,p.pickup_location,p.responsible_name,p.decision_comment,p.created_at,
+      u.full_name AS requester_name,o.name AS object_name,t.number AS ticket_number
+     FROM procurement_requests p
+     JOIN users u ON u.id=p.requested_by
+     LEFT JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
+     LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
+     WHERE p.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR p.requested_by=$2)
+     ORDER BY p.created_at DESC LIMIT 300`,
+    [req.user.organization_id,req.user.id,req.user.role]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/procurement", requireAuth, requirePermission("procurement.create"), async (req,res) => {
+  const parsed=z.object({
+    itemName:z.string().trim().min(2).max(180),
+    quantity:z.coerce.number().positive().max(100000),
+    unit:z.string().trim().max(24).optional(),
+    objectId:z.string().uuid().optional().nullable(),
+    ticketId:z.string().uuid().optional().nullable(),
+    reason:z.string().trim().min(2).max(3000),
+    comment:z.string().max(3000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Проверьте данные запроса"});
+  const v=parsed.data;
+  if(v.objectId){
+    const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2",[v.objectId,req.user.organization_id]);
+    if(!object.rowCount)return res.status(400).json({error:"Объект не найден"});
+  }
+  if(v.ticketId){
+    const ticket=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[v.ticketId,req.user.organization_id]);
+    if(!ticket.rowCount)return res.status(400).json({error:"Заявка не найдена"});
+  }
+  const result=await query(
+    `INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at`,
+    [req.user.organization_id,req.user.id,v.objectId||null,v.ticketId||null,v.itemName,v.quantity,v.unit||"шт.",v.reason,v.comment||""]
+  );
+  res.status(201).json(result.rows[0]);
+});
+
+app.patch("/api/procurement/:id", requireAuth, requirePermission("procurement.review"), async (req,res) => {
+  const parsed=z.object({
+    status:z.enum(["under_review","needs_clarification","approved","rejected","ordered","ready_for_pickup","received"]),
+    pickupLocation:z.string().max(300).optional(),
+    responsibleName:z.string().max(120).optional(),
+    decisionComment:z.string().max(2000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Недопустимое изменение запроса"});
+  const v=parsed.data;
+  const result=await query(
+    `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
+      responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
+     WHERE id=$5 AND organization_id=$6 RETURNING id,requested_by,item_name,status`,
+    [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Запрос не найден"});
+  const p=result.rows[0];
+  const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению",received:"Получение оборудования подтверждено"};
+  await query(
+    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
+    [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||"",p.id]
+  );
+  res.json({id:p.id,status:p.status});
 });
 
 app.get("/api/notifications", requireAuth, async (req,res) => {
