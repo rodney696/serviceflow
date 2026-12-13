@@ -1016,3 +1016,34 @@ table,table th,table td,.table-wrap th,.table-wrap td{
     line-height:1.2;
   }
 }
+
+
+/* Layout refinement: calendar inset and compact top navigation */
+.calendar-month-grid{
+  padding:12px;
+}
+.topbar{
+  gap:14px;
+}
+.topbar>.searchbox{
+  flex:1 1 320px;
+  width:auto;
+  max-width:510px;
+  min-width:0;
+}
+.topbar>.notification-button{
+  flex:0 0 auto;
+  margin-left:auto;
+}
+.topbar>.icon-button:not(.notification-button){
+  flex:0 0 auto;
+  margin-left:0;
+}
+.topbar>.profile{
+  flex:0 0 auto;
+}
+@media(max-width:700px){
+  .topbar{gap:10px}
+  .topbar>.searchbox{max-width:none;flex:1 1 auto}
+  .topbar>.notification-button{margin-left:0}
+}
