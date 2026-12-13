@@ -243,6 +243,7 @@ app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.vie
        SELECT c.id,'object.comment' AS action,'{}'::jsonb AS details,c.created_at,u.full_name AS author_name,c.body,'comment'::text AS event_type
        FROM object_comments c LEFT JOIN users u ON u.id=c.author_id
        WHERE c.organization_id=$1 AND c.object_id=$2
+         AND COALESCE((SELECT (modules->>'feedback')::boolean FROM organization_settings WHERE organization_id=$1),true)=true
      ) timeline ORDER BY created_at DESC LIMIT 100`,
     [req.user.organization_id,req.params.id]
   );
