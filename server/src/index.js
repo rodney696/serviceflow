@@ -13,6 +13,18 @@ import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
 
+const defaultRolePermissions = {
+  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+  dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
+  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
+};
+const allowedPermissionKeys = new Set([
+  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim",
+  "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
+  "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
+  "procurement.view","procurement.create","procurement.review","procurement.receive",
+  "maintenance.view","maintenance.manage","maintenance.complete"
+]);
 const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
@@ -141,6 +153,10 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
       [v.organizationName, v.organizationSlug]
     );
+    for (const [role, permissions] of Object.entries(defaultRolePermissions)) {
+      await client.query("INSERT INTO role_permissions(organization_id,role,permissions) VALUES($1,$2,$3::jsonb)",
+        [org.rows[0].id,role,JSON.stringify(permissions)]);
+    }
     const hash = await bcrypt.hash(v.password, 12);
     const user = await client.query(
       "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name",
@@ -903,12 +919,8 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const token=randomBytes(32).toString("base64url");
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
-  const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
-  };
-  const permissions={...defaults[v.role],...v.permissions};
+  const roleTemplate=await query("SELECT permissions FROM role_permissions WHERE organization_id=$1 AND role=$2",[req.user.organization_id,v.role]);
+  const permissions={...(roleTemplate.rows[0]?.permissions||defaultRolePermissions[v.role]),...v.permissions};
   const result=await query(
     `INSERT INTO invitations(organization_id,email,full_name,role,permissions,token_hash,expires_at,created_by)
      VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7)
