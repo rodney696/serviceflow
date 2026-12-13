@@ -53,6 +53,10 @@ jobs:
           SETUP_TOKEN: serviceflow-ci-one-time-setup-token-long-enough
           SMOKE_PORT: 3199
         run: node scripts/smoke-test.js
+      - name: Test self-host installer
+        run: |
+          bash -n install.sh scripts/test-installer.sh
+          bash scripts/test-installer.sh
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-only-database-password
