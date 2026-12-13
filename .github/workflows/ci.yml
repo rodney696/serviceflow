@@ -68,5 +68,52 @@ jobs:
         run: docker build --tag serviceflow-web:ci .
       - name: Validate Nginx configuration
         run: docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
+      - name: Test document upload size through Nginx
+        run: |
+          set -Eeuo pipefail
+          network=serviceflow-upload-test
+          api=serviceflow-upload-api
+          web=serviceflow-upload-web
+          cleanup() {
+            docker rm -f "$web" "$api" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+            rm -f "$RUNNER_TEMP/serviceflow-upload-mock.js" "$RUNNER_TEMP/serviceflow-upload-10m.bin" "$RUNNER_TEMP/serviceflow-upload-12m.bin"
+          }
+          trap cleanup EXIT
+          cat > "$RUNNER_TEMP/serviceflow-upload-mock.js" <<'MOCK'
+          const http = require("node:http");
+          http.createServer((req, res) => {
+            let bytes = 0;
+            req.on("data", chunk => { bytes += chunk.length; });
+            req.on("end", () => {
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(JSON.stringify({ received: bytes, path: req.url }));
+            });
+          }).listen(3000, "0.0.0.0");
+          MOCK
+          dd if=/dev/zero of="$RUNNER_TEMP/serviceflow-upload-10m.bin" bs=1M count=10 status=none
+          dd if=/dev/zero of="$RUNNER_TEMP/serviceflow-upload-12m.bin" bs=1M count=12 status=none
+          docker network create "$network"
+          docker run -d --name "$api" --network "$network" --network-alias api \
+            -v "$RUNNER_TEMP/serviceflow-upload-mock.js:/tmp/mock.js:ro" \
+            node:22-alpine node /tmp/mock.js
+          docker run -d --name "$web" --network "$network" serviceflow-web:ci
+          for attempt in $(seq 1 20); do
+            if docker run --rm --network "$network" curlimages/curl:8.12.1 \
+              --silent --show-error --output /dev/null "http://$web/"; then break; fi
+            sleep 1
+          done
+          status=$(docker run --rm --network "$network" \
+            -v "$RUNNER_TEMP:/tmp/serviceflow-upload:ro" curlimages/curl:8.12.1 \
+            --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            -F 'file=@/tmp/serviceflow-upload/serviceflow-upload-10m.bin;type=application/octet-stream' \
+            "http://$web/api/upload")
+          test "$status" = "200" || { echo "10 MiB upload unexpectedly returned HTTP $status"; exit 1; }
+          status=$(docker run --rm --network "$network" \
+            -v "$RUNNER_TEMP:/tmp/serviceflow-upload:ro" curlimages/curl:8.12.1 \
+            --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            -F 'file=@/tmp/serviceflow-upload/serviceflow-upload-12m.bin;type=application/octet-stream' \
+            "http://$web/api/upload")
+          test "$status" = "413" || { echo "Oversized upload should return HTTP 413, got $status"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
