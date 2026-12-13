@@ -265,6 +265,23 @@ app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.vi
   res.json({items:result.rows});
 });
 
+app.get("/api/reports/summary",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT count(*)::int AS total,
+      count(*) FILTER(WHERE status='new')::int AS new,
+      count(*) FILTER(WHERE status='accepted')::int AS accepted,
+      count(*) FILTER(WHERE status='in_progress')::int AS in_progress,
+      count(*) FILTER(WHERE status='waiting_equipment')::int AS waiting_equipment,
+      count(*) FILTER(WHERE status='completed')::int AS completed,
+      count(*) FILTER(WHERE status='cancelled')::int AS cancelled,
+      count(*) FILTER(WHERE deadline_at<now() AND status NOT IN ('completed','cancelled'))::int AS overdue,
+      count(*) FILTER(WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day')::int AS planned_today
+     FROM tickets WHERE organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR assignee_id=$2 OR (status='new' AND assignee_id IS NULL))`,
+    [req.user.organization_id,req.user.id,req.user.role]
+  );
+  res.json(result.rows[0]);
+});
+
 app.get("/api/feedback",requireAuth,async(req,res)=>{
   const canTickets=req.user.role==="admin"||req.user.permissions?.["tickets.view"]===true;
   const canObjects=req.user.role==="admin"||req.user.permissions?.["objects.view"]===true;
