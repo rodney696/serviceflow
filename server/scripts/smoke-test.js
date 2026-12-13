@@ -65,6 +65,14 @@ try{
 
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password}});
   assert.ok(login.token);
+  for(let attempt=0;attempt<10;attempt++){
+    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-password"})});
+    assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");
+  }
+  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  assert.equal(blockedClient.status,429,"the rate limit blocks the client after ten attempts");
+  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  assert.equal(independentClient.status,200,"a different client IP has an independent login rate limit");
   const me=await call("/auth/me",{token:login.token});
   assert.equal(me.role,"admin");
   assert.equal(me.email,email);
