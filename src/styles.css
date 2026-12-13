@@ -192,7 +192,7 @@
 .calendar-day-dots i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#7897d2}
 .calendar-legend i.deadline,.calendar-day-dots i.deadline{background:#d79a66}
 .calendar-legend i.maintenance,.calendar-day-dots i.maintenance{background:#6eae9c}
-.calendar-month-grid{border:1px solid #e9edf4;border-radius:11px;overflow:hidden}
+.calendar-month-grid{padding:8px;border:1px solid #e9edf4;border-radius:11px;overflow:hidden;box-sizing:border-box}
 .calendar-weekdays,.calendar-month-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .calendar-weekdays{background:#f7f9fc;border-bottom:1px solid #e9edf4}
 .calendar-weekdays span{text-align:center;padding:9px 2px;color:#8491a6;font-size:10px;font-weight:700}
