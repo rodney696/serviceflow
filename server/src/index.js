@@ -209,8 +209,13 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   if(!parsed.success) return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
   if(v.objectId){
-    const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2",[v.objectId,req.user.organization_id]);
-    if(!object.rowCount) return res.status(400).json({error:"Объект не найден в вашей организации"});
+    const object=await query(
+      `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
+       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+      [v.objectId,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!object.rowCount) return res.status(400).json({error:"Объект недоступен или не найден"});
   }
   const result=await query(
     `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by)
@@ -799,12 +804,24 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   if(!parsed.success) return res.status(400).json({error:"Проверьте данные запроса"});
   const v=parsed.data;
   if(v.objectId){
-    const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2",[v.objectId,req.user.organization_id]);
-    if(!object.rowCount)return res.status(400).json({error:"Объект не найден"});
+    const object=await query(
+      `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
+       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+      [v.objectId,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!object.rowCount)return res.status(400).json({error:"Объект недоступен или не найден"});
   }
   if(v.ticketId){
-    const ticket=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[v.ticketId,req.user.organization_id]);
-    if(!ticket.rowCount)return res.status(400).json({error:"Заявка не найдена"});
+    const ticket=await query(
+      `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+       AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($3='admin' OR t.object_id IS NULL
+         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=t.object_id))`,
+      [v.ticketId,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
   }
   const result=await query(
     `INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
