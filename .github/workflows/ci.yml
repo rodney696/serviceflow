@@ -1,4 +1,7 @@
 name: CI
+concurrency:
+  group: serviceflow-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main]
