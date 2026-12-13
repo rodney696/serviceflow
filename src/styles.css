@@ -251,3 +251,5 @@ html,body,#root{width:100%;min-height:100%;max-width:100%;overflow-x:clip}
   .object-access-list{max-height:34dvh;overflow-y:auto;overscroll-behavior:contain}
   .table-wrap{max-width:100%;overscroll-behavior-x:contain}
 }
+
+.role-permission-list{display:grid;gap:7px;max-height:430px;overflow-y:auto;overscroll-behavior:contain;padding:8px 0}
