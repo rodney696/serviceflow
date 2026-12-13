@@ -352,3 +352,85 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
 :where(.app-shell,.auth-shell) :where(p,small,span,time,th,td,label,button,a,li,em){font-size:max(12px,1em)}
 
 .brand-mark svg{width:25px;height:25px;display:block}
+
+
+/* Demo polish: compact ticket action, anchored notice close, clearer tables and calendar controls */
+.tickets-panel>.panel-head>.primary-action.compact{
+  width:auto;
+  min-width:0;
+  margin:0 0 0 auto;
+  padding:8px 13px;
+  flex:0 0 auto;
+  white-space:nowrap;
+}
+.tickets-panel>.panel-head{
+  align-items:center;
+}
+.notice-banner{
+  position:relative;
+  align-items:center;
+  padding-right:42px;
+}
+.notice-banner>span{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.notice-banner>button{
+  position:absolute;
+  top:50%;
+  right:10px;
+  transform:translateY(-50%);
+  width:26px;
+  height:26px;
+  border-radius:7px;
+}
+.notice-banner>button:hover{
+  background:#dce8f8;
+}
+.tickets-panel .panel-head .panel-title{
+  align-items:center;
+}
+.tickets-panel .panel-head .panel-title h2{
+  line-height:1.35;
+}
+.table-wrap th{
+  color:#465570;
+  font-size:13px!important;
+  font-weight:700;
+}
+.table-wrap td{
+  color:#34435e;
+  font-size:13px!important;
+}
+.empty-state{
+  color:#52617a!important;
+  font-size:13px!important;
+  line-height:1.5;
+}
+.calendar-view-switch button.active{
+  background:#3f70cf;
+  color:#fff;
+  box-shadow:0 2px 6px #315da633;
+  font-weight:750;
+}
+.calendar-view-switch button.active:hover{
+  background:#315fb9;
+}
+@media(max-width:560px){
+  .tickets-panel>.panel-head{
+    flex-wrap:nowrap;
+    gap:8px;
+  }
+  .tickets-panel>.panel-head .panel-title{
+    min-width:0;
+  }
+  .tickets-panel>.panel-head .panel-title h2{
+    white-space:normal;
+  }
+  .tickets-panel>.panel-head>.primary-action.compact{
+    width:auto;
+    margin:0 0 0 auto;
+    padding:8px 10px;
+    font-size:12px;
+  }
+}
