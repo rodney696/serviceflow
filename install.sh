@@ -90,7 +90,7 @@ ensure_secret() {
   local minimum_length="$2"
   local random_bytes="$3"
   local current generated tmp_env
-  current="$(sed -n "s/^''${key}=//p" .env | tail -n 1)"
+  current="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
   if [[ -z "$current" || ${#current} -lt "$minimum_length" || "$current" == replace-with-* ]]; then
     generated="$(openssl rand -hex "$random_bytes")"
     tmp_env="$(mktemp "${ROOT}/.env.XXXXXX")"
