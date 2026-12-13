@@ -152,21 +152,8 @@ app.get("/api/setup/status", async (_req,res) => {
 });
 
 app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
-  const schema = z.object({
-    setupToken: z.string().min(24),
-    organizationName: z.string().trim().min(2).max(120),
-    organizationSlug: z.string().trim().min(2).max(48).regex(/^[a-z0-9-]+$/),
-    fullName: z.string().trim().min(2).max(120),
-    email: z.string().email().max(254).transform(v => v.toLowerCase()),
-    password: z.string().min(12).max(200)
-  });
-  const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля первого запуска" });
-  const suppliedToken = Buffer.from(req.body.setupToken, "utf8");
-  const expectedToken = Buffer.from(process.env.SETUP_TOKEN || "", "utf8");
-  if (!expectedToken.length || suppliedToken.length !== expectedToken.length || !timingSafeEqual(suppliedToken, expectedToken)) {
-    return res.status(403).json({ error: "Неверный токен первоначальной настройки" });
-  }
+  const parsed = z.object({ password: z.string().min(12).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Пароль должен содержать не менее 12 символов" });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -176,43 +163,44 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(409).json({ error: "Первоначальная настройка уже выполнена" });
     }
-    const v = parsed.data;
     const org = await client.query(
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
-      [v.organizationName, v.organizationSlug]
+      ["ServiceFlow", "serviceflow"]
     );
     for (const [role, permissions] of Object.entries(defaultRolePermissions)) {
       await client.query("INSERT INTO role_permissions(organization_id,role,permissions) VALUES($1,$2,$3::jsonb)",
         [org.rows[0].id,role,JSON.stringify(permissions)]);
     }
-    const hash = await bcrypt.hash(v.password, 12);
+    const hash = await bcrypt.hash(parsed.data.password, 12);
     const user = await client.query(
       "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name",
-      [v.email, v.fullName, hash]
+      ["admin@serviceflow.local", "Администратор", hash]
     );
     const membership = await client.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'admin','{}') RETURNING organization_id,role",
       [org.rows[0].id, user.rows[0].id]
     );
     await client.query("COMMIT");
-    res.status(201).json({ user: user.rows[0], organization: { id: org.rows[0].id, name: v.organizationName }, token: signToken(user.rows[0], membership.rows[0]) });
+    res.status(201).json({ user: { id:user.rows[0].id,email:user.rows[0].email,fullName:user.rows[0].full_name,role:"admin" }, organization: { id: org.rows[0].id, name: "ServiceFlow" }, token: signToken(user.rows[0], membership.rows[0]) });
   } catch (error) {
     await client.query("ROLLBACK");
-    if (error.code === "23505") return res.status(409).json({ error: "Организация или пользователь уже существуют" });
+    if (error.code === "23505") return res.status(409).json({ error: "Первоначальная настройка уже выполнена" });
     console.error("setup failed", error.message);
-    res.status(500).json({ error: "Не удалось выполнить первоначальную настройку" });
+    res.status(500).json({ error: "Не удалось создать администратора" });
   } finally { client.release(); }
 });
 
 app.post("/api/auth/login", authLimiter, async (req, res) => {
-  const parsed = z.object({ organizationSlug: z.string().min(2).max(48), email: z.string().email().transform(v => v.toLowerCase()), password: z.string().min(1) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Укажите корректные логин и пароль" });
+  const parsed = z.object({ login: z.string().trim().min(1).max(254), password: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Укажите логин и пароль" });
+  const login = parsed.data.login.toLowerCase();
+  const email = ["администратор", "admin"].includes(login) ? "admin@serviceflow.local" : login;
   const result = await query(
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
-     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
-    [parsed.data.email, parsed.data.organizationSlug]
+     WHERE u.email=$1 AND o.slug='serviceflow' AND u.is_active=true AND m.is_active=true LIMIT 1`,
+    [email]
   );
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
