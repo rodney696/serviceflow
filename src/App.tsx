@@ -55,6 +55,8 @@ export default function App(){
   const [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);
   const [scheduleDraft,setScheduleDraft]=useState({plannedAt:"",deadlineAt:""});
   const [ticketReports,setTicketReports]=useState<any[]>([]);
+  const [ticketComments,setTicketComments]=useState<any[]>([]);
+  const [ticketComment,setTicketComment]=useState("");
   const [reportForm,setReportForm]=useState({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
   const [pickupLocation,setPickupLocation]=useState("");
   const [pickupResponsible,setPickupResponsible]=useState("");
@@ -140,8 +142,21 @@ export default function App(){
   }
   async function openTicket(ticket:Ticket){
     setSelectedTicket(ticket);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);
-    try{const data=await request("/tickets/"+ticket.id+"/reports",token);setTicketReports(data.items||[]);}
-    catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить отчёты");}
+    try{
+      const [reports,comments]=await Promise.all([
+        request("/tickets/"+ticket.id+"/reports",token),
+        request("/tickets/"+ticket.id+"/comments",token)
+      ]);
+      setTicketReports(reports.items||[]);setTicketComments(comments.items||[]);setTicketComment("");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить историю заявки");}
+  }
+  async function submitTicketComment(e:FormEvent){
+    e.preventDefault();if(!selectedTicket||!ticketComment.trim())return;
+    try{
+      await request("/tickets/"+selectedTicket.id+"/comments",token,{method:"POST",body:JSON.stringify({body:ticketComment.trim()})});
+      const data=await request("/tickets/"+selectedTicket.id+"/comments",token);
+      setTicketComments(data.items||[]);setTicketComment("");setNotice("Комментарий к заявке добавлен");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отправить комментарий");}
   }
   async function submitTicketReport(e:FormEvent){
     e.preventDefault();if(!selectedTicket)return;
@@ -290,6 +305,7 @@ export default function App(){
         
         
       </div>}
+      {(user.role==="admin"||user.permissions?.["tickets.comment"])&&<section className="ticket-comments"><h3>Обратная связь по заявке</h3>{ticketComments.map(comment=><article key={comment.id}><b>{comment.author_name||"Сотрудник"}</b><small>{new Date(comment.created_at).toLocaleString("ru-RU")}</small><p>{comment.body}</p></article>)}{ticketComments.length===0&&<Empty text="Комментариев пока нет."/>}<form onSubmit={submitTicketComment}><textarea value={ticketComment} onChange={e=>setTicketComment(e.target.value)} placeholder="Сообщение, уточнение или вопрос по заявке"/><button className="secondary-action" type="submit" disabled={!ticketComment.trim()}>Отправить комментарий</button></form></section>}
       <div className="ticket-reports"><h3>Отчёты о выполненных работах</h3>{ticketReports.map(r=><article key={r.id}><b>{r.author_name}</b><small>{new Date(r.created_at).toLocaleString("ru-RU")}</small>{r.findings&&<p><strong>Обнаружено:</strong> {r.findings}</p>}<p><strong>Выполнено:</strong> {r.work_done}</p>{r.remaining_work&&<p><strong>Осталось:</strong> {r.remaining_work}</p>}{r.next_steps&&<p><strong>Дальнейшие действия:</strong> {r.next_steps}</p>}</article>)}{ticketReports.length===0&&<Empty text="Отчётов пока нет."/>}</div>
       {selectedTicket.assignee_id===user.id&&["accepted","in_progress","waiting_equipment"].includes(selectedTicket.status)&&<form className="ticket-report-form" onSubmit={submitTicketReport}><h3>Добавить отчёт</h3>
         <label>Что обнаружено<textarea value={reportForm.findings} onChange={e=>setReportForm({...reportForm,findings:e.target.value})}/></label>
