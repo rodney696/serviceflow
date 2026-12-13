@@ -174,7 +174,7 @@ app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.vie
     `SELECT id,action,details,created_at,author_name,body,event_type FROM (
        SELECT a.id,a.action,a.details,a.created_at,u.full_name AS author_name,NULL::text AS body,'event'::text AS event_type
        FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id
-       WHERE a.organization_id=$1 AND a.entity_type='object' AND a.entity_id=$2
+       WHERE a.organization_id=$1 AND a.entity_type='object' AND a.entity_id=$2 AND a.action<>'object.comment_added'
        UNION ALL
        SELECT c.id,'object.comment' AS action,'{}'::jsonb AS details,c.created_at,u.full_name AS author_name,c.body,'comment'::text AS event_type
        FROM object_comments c LEFT JOIN users u ON u.id=c.author_id
