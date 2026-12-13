@@ -187,6 +187,8 @@ try{
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
   await call(`/objects/${restrictedObject.id}`,{token:assignedLogin.token,expected:404});
   await call(`/objects/${restrictedObject.id}/documents`,{token:assignedLogin.token,expected:404});
+  const scopedNotifications=await call("/notifications",{token:assignedLogin.token});
+  assert.equal(scopedNotifications.items.some(item=>item.entity_id===restrictedObject.id),false,"notifications for unassigned objects are hidden");
   const scopedTickets=await call("/tickets",{token:assignedLogin.token});
   assert.equal(scopedTickets.items.some(item=>item.id===restrictedTicket.id),false,"tickets on unassigned objects are hidden");
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
