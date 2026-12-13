@@ -323,8 +323,10 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
 app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), async (req,res) => {
   const parsed=z.object({assigneeId:z.string().uuid().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректного исполнителя"});
-  const ticket=await query("SELECT id,status FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  const ticket=await query("SELECT id,status,assignee_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!ticket.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  if(["completed","cancelled"].includes(ticket.rows[0].status))return res.status(409).json({error:"Нельзя менять исполнителя завершённой или отменённой заявки"});
+  if(!parsed.data.assigneeId&&["in_progress","waiting_equipment"].includes(ticket.rows[0].status))return res.status(409).json({error:"Сначала назначьте другого исполнителя или измените статус заявки"});
   if(parsed.data.assigneeId){
     const member=await query(
       "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true",
@@ -339,8 +341,8 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   );
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
     [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({assigneeId:parsed.data.assigneeId})]);
-  if(parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",
-    [req.user.organization_id,parsed.data.assigneeId,req.params.id]);
+  if(ticket.rows[0].assignee_id&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Изменён исполнитель заявки','Вас сняли с исполнения заявки','ticket',$3)",[req.user.organization_id,ticket.rows[0].assignee_id,req.params.id]);
+  if(parsed.data.assigneeId&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",[req.user.organization_id,parsed.data.assigneeId,req.params.id]);
   res.json(result.rows[0]);
 });
 
