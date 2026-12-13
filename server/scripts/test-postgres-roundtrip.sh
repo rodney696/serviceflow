@@ -31,7 +31,7 @@ docker run --rm --network host \
 DROP SCHEMA IF EXISTS serviceflow_backup_roundtrip CASCADE;
 CREATE SCHEMA serviceflow_backup_roundtrip;
 CREATE TABLE serviceflow_backup_roundtrip.marker(id integer PRIMARY KEY, payload text NOT NULL);
-INSERT INTO serviceflow_backup_roundtrip.marker(id,payload) VALUES(1,\x27restored-from-custom-dump\x27);
+INSERT INTO serviceflow_backup_roundtrip.marker(id,payload) VALUES(1,$$restored-from-custom-dump$$);
 SQL
     pg_dump --format=custom --no-owner --no-privileges \
       --schema=serviceflow_backup_roundtrip \
