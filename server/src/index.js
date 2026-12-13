@@ -102,7 +102,7 @@ app.get("/api/auth/me", requireAuth, (req,res) => {
 
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
-    `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.planned_at,t.deadline_at,t.created_at,
+    `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       o.name AS object_name,u.full_name AS assignee_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
