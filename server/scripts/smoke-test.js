@@ -53,6 +53,7 @@ try{
   const oversizedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({padding:"x".repeat(270*1024)})});
   assert.equal(oversizedJson.status,413,"oversized JSON requests are rejected with HTTP 413");
 
+  const slug="serviceflow";
   const email="admin@serviceflow.local";
   const password="ServiceFlow-CI-Password-2026!";
   const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{password}});
@@ -61,13 +62,13 @@ try{
 
   await call("/setup/initialize",{method:"POST",expected:409,body:{password}});
 
-  const login=await call("/auth/login",{method:"POST",body:{login:"Администратор",password}});
+  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"Администратор",password}});
   assert.ok(login.token);
   for(let attempt=0;attempt<10;attempt++){
-    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({login:"Администратор",password:"incorrect-password"})});
+    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-password"})});
     assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");
   }
-  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password})});
   assert.equal(blockedClient.status,429,"the rate limit blocks the client after ten attempts");
   const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,email,password})});
   assert.equal(independentClient.status,200,"a different client IP has an independent login rate limit");
@@ -263,10 +264,10 @@ try{
 
   await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:login.token,body:{restricted:true,objectIds:[object.id]}});
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
-    login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
+    organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
-  const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
+  const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
   const managerProcurement=await call("/procurement",{token:scopedManagerLogin.token});
   assert.equal(managerProcurement.items.some(item=>item.id===ticketLinkedRequest.id),false,"manager object scope also applies through a linked ticket when procurement object_id is null");
@@ -343,7 +344,7 @@ try{
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
   assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
 
-  const inheritedScopeSettings=await call("/users/"+(await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"}})).user.id+"/object-access",{token:login.token});
+  const inheritedScopeSettings=await call("/users/"+(await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"}})).user.id+"/object-access",{token:login.token});
   assert.equal(inheritedScopeSettings.overrideEnabled,false,"users without an individual setting inherit role access");
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"employee",restricted:true,objectIds:[object.id]}});
   const roleScope=await call("/settings/role-object-access?role=employee",{token:login.token});
@@ -377,7 +378,7 @@ try{
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:outsiderLogin.token,expected:404,body:{plannedAt,deadlineAt}});
 
   const isolatedLogin=await call("/auth/login",{method:"POST",body:{
-    organizationSlug:"isolated-ci",email:"isolated@example.invalid",password:"Isolated-CI-Password-2026!"
+    organizationSlug:"isolated-ci",login:"isolated@example.invalid",password:"Isolated-CI-Password-2026!"
   }});
   const isolatedTickets=await call("/tickets",{token:isolatedLogin.token});
   const isolatedObjects=await call("/objects",{token:isolatedLogin.token});
@@ -400,7 +401,7 @@ try{
   await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/me",{token:login.token,expected:401});
-  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password:"ServiceFlow-New-Password-2026!"}});
+  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"Администратор",password:"ServiceFlow-New-Password-2026!"}});
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
   assert.equal(verifiedNewSession.email,email,"new password creates a valid session after old sessions are revoked");
 
@@ -444,7 +445,7 @@ try{
     const response=await fetch(base+"/auth/login",{
       method:"POST",
       headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
-      body:JSON.stringify({login:"Администратор",password:"incorrect-rate-limit-test-password"})
+      body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-rate-limit-test-password"})
     });
     assert.equal(response.status,401,"login attempt "+attempt+" should be processed before the rate limit");
   }
