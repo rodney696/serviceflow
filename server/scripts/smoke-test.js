@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
+import pg from "pg";
+import bcrypt from "bcryptjs";
 
 const port=Number(process.env.SMOKE_PORT||3199);
 const base=`http://127.0.0.1:${port}/api`;
@@ -88,7 +90,34 @@ try{
   assert.ok(tickets.items.some(item=>item.id===ticket.id));
   await call("/auth/me",{expected:401});
 
-  console.log("ServiceFlow API smoke tests passed: setup, login, permissions, module switches, objects, tickets, scheduling.");
+  const database=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const organization=await database.query(
+      "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
+      ["Isolated CI Organization","isolated-ci"]
+    );
+    const passwordHash=await bcrypt.hash("Isolated-CI-Password-2026!",12);
+    const isolatedUser=await database.query(
+      "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
+      ["isolated@example.invalid","Isolated Employee",passwordHash]
+    );
+    await database.query(
+      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
+      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true})]
+    );
+  }finally{await database.end();}
+
+  const isolatedLogin=await call("/auth/login",{method:"POST",body:{
+    organizationSlug:"isolated-ci",email:"isolated@example.invalid",password:"Isolated-CI-Password-2026!"
+  }});
+  const isolatedTickets=await call("/tickets",{token:isolatedLogin.token});
+  const isolatedObjects=await call("/objects",{token:isolatedLogin.token});
+  assert.equal(isolatedTickets.items.length,0,"tickets must be isolated by organization");
+  assert.equal(isolatedObjects.items.length,0,"objects must be isolated by organization");
+  await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
+  await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
+
+  console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, tickets, scheduling.");
 }catch(error){
   console.error(error);
   process.exitCode=1;
