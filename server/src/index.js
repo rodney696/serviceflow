@@ -44,6 +44,17 @@ const objectDocumentUpload=multer({
     cb(null,true);
   }
 });
+function requireModule(moduleName){
+  const enabledByDefault=!["maintenance","reports"].includes(moduleName);
+  return async(req,res,next)=>{
+    const result=await query(
+      "SELECT COALESCE((SELECT (modules->>$2)::boolean FROM organization_settings WHERE organization_id=$1),$3::boolean) AS enabled",
+      [req.user.organization_id,moduleName,enabledByDefault]
+    );
+    if(!result.rows[0].enabled)return res.status(404).json({error:"Этот модуль отключён администратором организации"});
+    next();
+  };
+}
 async function requireObjectInOrganization(req,res,next){
   const found=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
   if(!found.rowCount)return res.status(404).json({error:"Объект не найден"});
@@ -238,7 +249,7 @@ app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.vie
   res.json({items:result.rows});
 });
 
-app.post("/api/objects/:id/comments", requireAuth, requirePermission("objects.comment"), async (req,res) => {
+app.post("/api/objects/:id/comments", requireAuth, requireModule("feedback"), requirePermission("objects.comment"), async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
   const owns=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
@@ -255,7 +266,7 @@ app.post("/api/objects/:id/comments", requireAuth, requirePermission("objects.co
 });
 
 
-app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
+app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
   const result=await query(
     `SELECT d.id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by
      FROM object_documents d LEFT JOIN users u ON u.id=d.uploaded_by
@@ -265,7 +276,7 @@ app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.vi
   res.json({items:result.rows});
 });
 
-app.get("/api/reports/summary",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
   const result=await query(
     `SELECT count(*)::int AS total,
       count(*) FILTER(WHERE status='new')::int AS new,
@@ -282,7 +293,7 @@ app.get("/api/reports/summary",requireAuth,requirePermission("tickets.view"),asy
   res.json(result.rows[0]);
 });
 
-app.get("/api/feedback",requireAuth,async(req,res)=>{
+app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
   const canTickets=req.user.role==="admin"||req.user.permissions?.["tickets.view"]===true;
   const canObjects=req.user.role==="admin"||req.user.permissions?.["objects.view"]===true;
   if(!canTickets&&!canObjects)return res.status(403).json({error:"Недостаточно прав"});
@@ -312,7 +323,7 @@ app.get("/api/feedback",requireAuth,async(req,res)=>{
   res.json({items:items.slice(0,300)});
 });
 
-app.get("/api/documents",requireAuth,requirePermission("documents.view"),async(req,res)=>{
+app.get("/api/documents",requireAuth,requireModule("documents"),requirePermission("documents.view"),async(req,res)=>{
   const result=await query(
     `SELECT d.id,d.object_id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by,o.name AS object_name
      FROM object_documents d JOIN objects o ON o.id=d.object_id AND o.organization_id=d.organization_id
@@ -323,7 +334,7 @@ app.get("/api/documents",requireAuth,requirePermission("documents.view"),async(r
   res.json({items:result.rows});
 });
 
-app.post("/api/objects/:id/documents",requireAuth,requirePermission("documents.upload"),requireObjectInOrganization,(req,res,next)=>{
+app.post("/api/objects/:id/documents",requireAuth,requireModule("documents"),requirePermission("documents.upload"),requireObjectInOrganization,(req,res,next)=>{
   objectDocumentUpload.single("file")(req,res,async err=>{
     if(err)return next(err);
     if(!req.file)return res.status(400).json({error:"Выберите файл"});
@@ -343,7 +354,7 @@ app.post("/api/objects/:id/documents",requireAuth,requirePermission("documents.u
   });
 });
 
-app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
+app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireModule("documents"),requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
   const result=await query("SELECT original_name,storage_key,content_type FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3",
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
@@ -353,7 +364,7 @@ app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requirePer
   res.download(absolute,result.rows[0].original_name);
 });
 
-app.delete("/api/objects/:id/documents/:documentId",requireAuth,requirePermission("documents.delete"),requireObjectInOrganization,async(req,res)=>{
+app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("documents"),requirePermission("documents.delete"),requireObjectInOrganization,async(req,res)=>{
   const result=await query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 RETURNING storage_key,original_name",
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
@@ -537,7 +548,7 @@ app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.com
   res.status(201).json(result.rows[0]);
 });
 
-app.get("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.view"), async (req,res) => {
+app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
@@ -549,7 +560,7 @@ app.get("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.vie
   res.json({items:result.rows});
 });
 
-app.post("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
@@ -666,7 +677,7 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
 });
 
 
-app.get("/api/procurement", requireAuth, requirePermission("procurement.view"), async (req,res) => {
+app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePermission("procurement.view"), async (req,res) => {
   const result=await query(
     `SELECT p.id,p.item_name,p.quantity,p.unit,p.reason,p.comment,p.status,p.pickup_location,p.responsible_name,p.decision_comment,p.created_at,
       u.full_name AS requester_name,o.name AS object_name,t.number AS ticket_number
@@ -681,7 +692,7 @@ app.get("/api/procurement", requireAuth, requirePermission("procurement.view"), 
   res.json({items:result.rows});
 });
 
-app.post("/api/procurement", requireAuth, requirePermission("procurement.create"), async (req,res) => {
+app.post("/api/procurement", requireAuth, requireModule("procurement"), requirePermission("procurement.create"), async (req,res) => {
   const parsed=z.object({
     itemName:z.string().trim().min(2).max(180),
     quantity:z.coerce.number().positive().max(100000),
@@ -711,7 +722,7 @@ app.post("/api/procurement", requireAuth, requirePermission("procurement.create"
   res.status(201).json(result.rows[0]);
 });
 
-app.post("/api/procurement/:id/confirm-received", requireAuth, requirePermission("procurement.receive"), async (req,res) => {
+app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("procurement"), requirePermission("procurement.receive"), async (req,res) => {
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND requested_by=$3 AND status='ready_for_pickup'
@@ -722,7 +733,7 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requirePermission
   res.json(result.rows[0]);
 });
 
-app.patch("/api/procurement/:id", requireAuth, requirePermission("procurement.review"), async (req,res) => {
+app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), requirePermission("procurement.review"), async (req,res) => {
   const parsed=z.object({
     status:z.enum(["under_review","needs_clarification","approved","rejected","ordered","ready_for_pickup","received"]),
     pickupLocation:z.string().max(300).optional(),
