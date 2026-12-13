@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Activity, Bell, Building2, CalendarDays, CheckCircle2, ChevronDown,
+  Activity, Bell, Building2, CalendarDays, CheckCircle2,
   ClipboardList, FileText, Home, LifeBuoy, Plus, Search, Settings,
   ShoppingBag, Users, ChartNoAxesColumn, Clock3, MapPin, Menu, X, LogOut,
   RefreshCw, ArrowUpRight, KeyRound
@@ -404,9 +404,7 @@ export default function App(){
   return <div className="app-shell">
     <aside className={mobileOpen?"sidebar open":"sidebar"}>
       <div className="brand"><div className="brand-mark"><svg viewBox="0 0 32 32" role="img" aria-label="ServiceFlow" focusable="false"><path d="M7 9.5h7.5a4 4 0 0 1 4 4v5a4 4 0 0 0 4 4H25" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/><path d="M7 22.5h3.5a4 4 0 0 0 4-4v-5a4 4 0 0 1 4-4H25" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/><circle cx="7" cy="9.5" r="3" fill="currentColor"/><circle cx="7" cy="22.5" r="3" fill="currentColor"/><circle cx="25" cy="9.5" r="3" fill="currentColor"/><circle cx="25" cy="22.5" r="3" fill="currentColor"/><circle cx="16" cy="16" r="2.5" fill="currentColor"/></svg></div><div><b>ServiceFlow</b><span>Рабочее пространство</span></div><button className="mobile-close" aria-label="Закрыть меню" onClick={()=>setMobileOpen(false)}><X/></button></div>
-      <div className="workspace"><span className="workspace-dot"/> {auth.organizationName||"Моя организация"} <ChevronDown size={15}/></div>
       <nav>{nav.filter(item=>(!item.module||modules[item.module]!==false)&&(item.label!=="Обслуживание"||user.role==="admin"||user.permissions?.["maintenance.view"])).map(item=><button key={item.label} className={active===item.label?"nav-item active":"nav-item"} onClick={()=>{setActive(item.label);setMobileOpen(false);}}><item.icon size={18}/><span>{item.label}</span>{item.label==="Заявки"&&tickets.length>0&&<em>{tickets.length}</em>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="status-dot"/><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div>
     </aside>
     {mobileOpen&&<button className="scrim" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"/>}
     <main className="main-area">
