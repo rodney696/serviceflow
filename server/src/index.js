@@ -225,7 +225,7 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const tokenHash=createHash("sha256").update(token).digest("hex");
   const v=parsed.data;
   const defaults={
-    employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true},
+    employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
     dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
     manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true}
   };
@@ -315,7 +315,20 @@ app.post("/api/procurement", requireAuth, requirePermission("procurement.create"
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at`,
     [req.user.organization_id,req.user.id,v.objectId||null,v.ticketId||null,v.itemName,v.quantity,v.unit||"шт.",v.reason,v.comment||""]
   );
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новый запрос на оборудование',$2,'procurement',$3)",
+    [req.user.organization_id,v.itemName,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
+});
+
+app.post("/api/procurement/:id/confirm-received", requireAuth, requirePermission("procurement.receive"), async (req,res) => {
+  const result=await query(
+    `UPDATE procurement_requests SET status='received',updated_at=now()
+     WHERE id=$1 AND organization_id=$2 AND requested_by=$3 AND status='ready_for_pickup'
+     RETURNING id,status`,
+    [req.params.id,req.user.organization_id,req.user.id]
+  );
+  if(!result.rowCount)return res.status(409).json({error:"Запрос не найден или оборудование ещё не готово к получению"});
+  res.json(result.rows[0]);
 });
 
 app.patch("/api/procurement/:id", requireAuth, requirePermission("procurement.review"), async (req,res) => {
