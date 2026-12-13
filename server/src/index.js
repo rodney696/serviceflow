@@ -594,13 +594,36 @@ app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireMod
 });
 
 app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("documents"),requirePermission("documents.delete"),requireObjectInOrganization,async(req,res)=>{
-  const result=await query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 RETURNING storage_key,original_name",
-    [req.params.documentId,req.user.organization_id,req.params.id]);
-  if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
-  const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
-  if(isPathInside(uploadRoot,absolute))await fs.unlink(absolute).catch(()=>{});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:result.rows[0].original_name})]);
+  const client=await pool.connect();
+  let deleted;
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      "DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 RETURNING storage_key,original_name",
+      [req.params.documentId,req.user.organization_id,req.params.id]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Документ не найден"});
+    }
+    deleted=result.rows[0];
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:deleted.original_name})]
+    );
+    await client.query("COMMIT");
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{client.release();}
+  const absolute=path.resolve(uploadRoot,deleted.storage_key);
+  if(isPathInside(uploadRoot,absolute)){
+    await fs.unlink(absolute).catch(error=>{
+      if(error.code!=="ENOENT")console.warn("Could not remove deleted document file:",error.message);
+    });
+  }else{
+    console.error("Skipped deleting document with an unsafe storage path:",deleted.storage_key);
+  }
   res.json({deleted:true});
 });
 
