@@ -150,6 +150,8 @@ try{
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
   const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
   assert.equal(documentsAfterDelete.items.some(item=>item.id===uploaded.id),false,"deleted document is absent from object list");
+  const storedFilesAfterDelete=await fs.readdir(`${uploadRoot}/${initialized.organization.id}/${object.id}`);
+  assert.equal(storedFilesAfterDelete.length,0,"deleting a document also removes its physical upload");
 
   const ticket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
