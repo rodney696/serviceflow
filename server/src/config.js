@@ -66,7 +66,7 @@ export function validateEnvironment(env = process.env) {
       }
     }
   } else if (env.NODE_ENV === "production") {
-    console.warn("[config] CORS_ORIGIN не задан: междоменные запросы запрещены; same-origin API остаётся доступен.");
+    console.error("[config] CORS_ORIGIN не задан: междоменные запросы запрещены; same-origin API остаётся доступен. Если нужен отдельный frontend-домен, задайте список HTTPS-origin в .env.");
   }
 
   if (warnings.length) {
