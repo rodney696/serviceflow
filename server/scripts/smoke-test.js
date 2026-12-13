@@ -217,6 +217,11 @@ try{
   const restrictedProcurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
     itemName:"Restricted object spare part",quantity:1,unit:"шт.",objectId:restrictedObject.id,reason:"Access scope test"
   }});
+  const employeeNoticesBeforeReview=await call("/notifications",{token:assignedLogin.token});
+  assert.equal(employeeNoticesBeforeReview.items.some(item=>item.entity_type==="procurement"&&item.entity_id===restrictedProcurement.id),false,"shared procurement notifications respect object scope and requester visibility");
+  const restrictedProcurementNotice=(await call("/notifications",{token:login.token})).items.find(item=>item.entity_type==="procurement"&&item.entity_id===restrictedProcurement.id);
+  assert.ok(restrictedProcurementNotice,"request creator receives shared procurement notification");
+  await call("/notifications/"+restrictedProcurementNotice.id+"/read",{method:"PATCH",token:assignedLogin.token,expected:404});
   await call("/procurement/"+restrictedProcurement.id,{method:"PATCH",token:login.token,body:{
     status:"ready_for_pickup",pickupLocation:"Main office"
   }});
