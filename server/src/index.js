@@ -320,6 +320,30 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   res.json(result.rows[0]);
 });
 
+app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), async (req,res) => {
+  const parsed=z.object({assigneeId:z.string().uuid().nullable()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите корректного исполнителя"});
+  const ticket=await query("SELECT id,status FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!ticket.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  if(parsed.data.assigneeId){
+    const member=await query(
+      "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true",
+      [parsed.data.assigneeId,req.user.organization_id]
+    );
+    if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден или заблокирован"});
+  }
+  const result=await query(
+    `UPDATE tickets SET assignee_id=$1,status=CASE WHEN $1 IS NULL AND status='accepted' THEN 'new' WHEN $1 IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
+     WHERE id=$2 AND organization_id=$3 RETURNING id,status,assignee_id`,
+    [parsed.data.assigneeId,req.params.id,req.user.organization_id]
+  );
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({assigneeId:parsed.data.assigneeId})]);
+  if(parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",
+    [req.user.organization_id,parsed.data.assigneeId,req.params.id]);
+  res.json(result.rows[0]);
+});
+
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
   const parsed=z.object({status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус"});
@@ -512,8 +536,8 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const v=parsed.data;
   const defaults={
     employee:{"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
-    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
+    dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
