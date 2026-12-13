@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import { createHash, randomBytes } from "node:crypto";
 import helmet from "helmet";
 import cors from "cors";
 import bcrypt from "bcryptjs";
@@ -187,6 +188,72 @@ app.post("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.co
     [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
   );
   res.status(201).json(result.rows[0]);
+});
+
+
+app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,res) => {
+  const result=await query(
+    `SELECT u.id,u.email,u.full_name,u.is_active,m.role,m.permissions,m.created_at
+     FROM memberships m JOIN users u ON u.id=m.user_id
+     WHERE m.organization_id=$1 ORDER BY u.full_name LIMIT 500`,
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"), async (req,res) => {
+  const parsed=z.object({
+    email:z.string().email().max(254).transform(v=>v.toLowerCase()),
+    fullName:z.string().trim().min(2).max(120),
+    role:z.enum(["manager","dispatcher","employee"]).default("employee"),
+    permissions:z.record(z.boolean()).default({})
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Проверьте данные приглашения"});
+  const token=randomBytes(32).toString("base64url");
+  const tokenHash=createHash("sha256").update(token).digest("hex");
+  const v=parsed.data;
+  const result=await query(
+    `INSERT INTO invitations(organization_id,email,full_name,role,permissions,token_hash,expires_at,created_by)
+     VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours',$7)
+     RETURNING id,email,full_name,role,expires_at`,
+    [req.user.organization_id,v.email,v.fullName,v.role,JSON.stringify(v.permissions),tokenHash,req.user.id]
+  );
+  res.status(201).json({...result.rows[0],invitePath:"/invite?token="+token});
+});
+
+app.post("/api/users/accept-invitation", async (req,res) => {
+  const parsed=z.object({token:z.string().min(32).max(200),password:z.string().min(12).max(200)}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Ссылка приглашения или пароль некорректны"});
+  const tokenHash=createHash("sha256").update(parsed.data.token).digest("hex");
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const inv=await client.query(
+      `SELECT * FROM invitations WHERE token_hash=$1 AND accepted_at IS NULL AND expires_at>now() FOR UPDATE`,
+      [tokenHash]
+    );
+    if(!inv.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"Приглашение недействительно или истекло"});}
+    const i=inv.rows[0];
+    const existing=await client.query("SELECT id FROM users WHERE lower(email)=lower($1) LIMIT 1",[i.email]);
+    let userId;
+    if(existing.rowCount) userId=existing.rows[0].id;
+    else{
+      const hash=await bcrypt.hash(parsed.data.password,12);
+      const created=await client.query("INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",[i.email,i.full_name,hash]);
+      userId=created.rows[0].id;
+    }
+    const membership=await client.query(
+      `INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4)
+       ON CONFLICT(organization_id,user_id) DO NOTHING RETURNING organization_id,role`,
+      [i.organization_id,userId,i.role,JSON.stringify(i.permissions)]
+    );
+    await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
+    await client.query("COMMIT");
+    const m=membership.rows[0]||{organization_id:i.organization_id,role:i.role};
+    const u=await query("SELECT id,email,full_name FROM users WHERE id=$1",[userId]);
+    res.status(201).json({token:signToken(u.rows[0],m),user:{id:userId,email:i.email,fullName:i.full_name,role:m.role}});
+  }catch(error){await client.query("ROLLBACK");console.error("invite acceptance failed",error.message);res.status(500).json({error:"Не удалось принять приглашение"});}
+  finally{client.release();}
 });
 
 app.get("/api/notifications", requireAuth, async (req,res) => {
