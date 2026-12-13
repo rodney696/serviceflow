@@ -136,6 +136,25 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   exit 1
 }
 
+# Reject symlinks before stopping the application, even when the archive checksum is valid.
+mkdir -p "$TMP/malicious-backup"
+cp "$TMP/restore-backup/database.dump" "$TMP/malicious-backup/database.dump"
+ln -s /etc/passwd "$TMP/malicious-link"
+tar -czf "$TMP/malicious-backup/uploads.tar.gz" -C "$TMP" malicious-link
+(
+  cd "$TMP/malicious-backup"
+  sha256sum database.dump uploads.tar.gz > SHA256SUMS
+)
+rm -f "$TMP/restore-events"
+if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/malicious-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/malicious-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted an archive containing a symbolic link." >&2
+  exit 1
+fi
+[[ ! -e "$TMP/restore-events" ]] || {
+  echo "Application was stopped before unsafe archive contents were rejected." >&2
+  exit 1
+}
+
 # A failed database restore must not restart the application over partial data.
 mkdir -p "$TMP/failing-bin"
 sed 's/echo database-restored >>/echo database-restore-failed >>/; /echo database-restore-failed >>/a\      exit 42' "$TMP/restore-bin/docker" > "$TMP/failing-bin/docker"
