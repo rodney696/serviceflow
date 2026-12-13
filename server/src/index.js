@@ -233,7 +233,7 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const defaults={
     employee:{"tickets.view":true,"objects.view":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"procurement.receive":true},
     dispatcher:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true},
-    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true}
+    manager:{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.comment":true,"objects.view":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true}
   };
   const permissions={...defaults[v.role],...v.permissions};
   const result=await query(
