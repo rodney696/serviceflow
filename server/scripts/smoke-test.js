@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import pg from "pg";
 import bcrypt from "bcryptjs";
 
 const port=Number(process.env.SMOKE_PORT||3199);
+const uploadRoot=await fs.mkdtemp("/tmp/serviceflow-smoke-uploads-");
 const base=`http://127.0.0.1:${port}/api`;
 const setupToken=process.env.SETUP_TOKEN;
 if(!setupToken||setupToken.length<24)throw new Error("SETUP_TOKEN is required for smoke tests");
 const child=spawn(process.execPath,["src/index.js"],{
   cwd:process.cwd(),
-  env:{...process.env,PORT:String(port),JWT_SECRET:process.env.JWT_SECRET||"serviceflow-smoke-jwt-secret-at-least-32-characters"},
+  env:{...process.env,PORT:String(port),UPLOAD_DIR:uploadRoot,JWT_SECRET:process.env.JWT_SECRET||"serviceflow-smoke-jwt-secret-at-least-32-characters"},
   stdio:["ignore","pipe","pipe"]
 });
 let childOutput="";
@@ -75,6 +77,33 @@ try{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
   }});
   assert.ok(object.id);
+
+  const uploadForm=new FormData();
+  uploadForm.append("file",new Blob(["ServiceFlow document upload smoke test"],{type:"text/plain"}),"service-notes.txt");
+  const uploadResponse=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:uploadForm
+  });
+  const uploaded=await uploadResponse.json();
+  assert.equal(uploadResponse.status,201,`document upload failed: ${JSON.stringify(uploaded)}`);
+  assert.equal(uploaded.original_name,"service-notes.txt");
+  assert.equal(uploaded.content_type,"text/plain");
+  const documents=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.ok(documents.items.some(item=>item.id===uploaded.id),"uploaded document appears in object document list");
+  const download=await fetch(base+`/objects/${object.id}/documents/${uploaded.id}/download`,{
+    headers:{Authorization:`Bearer ${login.token}`}
+  });
+  assert.equal(download.status,200,"document download succeeds");
+  assert.equal(await download.text(),"ServiceFlow document upload smoke test","downloaded file contents match upload");
+  const invalidForm=new FormData();
+  invalidForm.append("file",new Blob(["not allowed"],{type:"application/octet-stream"}),"payload.exe");
+  const invalidUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:invalidForm
+  });
+  assert.equal(invalidUpload.status,400,"unsupported document type is rejected");
+  await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
+  await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
+  const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.equal(documentsAfterDelete.items.some(item=>item.id===uploaded.id),false,"deleted document is absent from object list");
 
   const ticket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
@@ -171,7 +200,7 @@ try{
   await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
 
-  console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, tickets, scheduling.");
+  console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement.");
 }catch(error){
   console.error(error);
   process.exitCode=1;
@@ -182,4 +211,5 @@ try{
     child.once("exit",resolve);
     setTimeout(resolve,3000);
   });
+  await fs.rm(uploadRoot,{recursive:true,force:true});
 }
