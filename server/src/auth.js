@@ -30,7 +30,7 @@ export async function requireAuth(req, res, next) {
     );
     if (!result.rowCount) return res.status(401).json({ error: "Учётная запись недоступна" });
     const changedAt = result.rows[0].password_changed_at;
-    if (changedAt && claims.iat < new Date(changedAt).getTime() / 1000) {
+    if (changedAt && claims.iat < Math.floor(new Date(changedAt).getTime() / 1000)) {
       return res.status(401).json({ error: "Пароль изменён. Войдите с новым паролем." });
     }
     req.user = result.rows[0];
