@@ -167,6 +167,24 @@ fi
   exit 1
 }
 
+# Reject parent-directory traversal entries before stopping the application.
+mkdir -p "$TMP/traversal-backup"
+cp "$TMP/restore-backup/database.dump" "$TMP/traversal-backup/database.dump"
+tar -czPf "$TMP/traversal-backup/uploads.tar.gz" -C "$TMP" --transform='s|restore-source.txt|../escape|' restore-source.txt
+(
+  cd "$TMP/traversal-backup"
+  sha256sum database.dump uploads.tar.gz > SHA256SUMS
+)
+rm -f "$TMP/restore-events"
+if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/traversal-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/traversal-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted an archive containing a parent-directory traversal entry." >&2
+  exit 1
+fi
+[[ ! -e "$TMP/restore-events" ]] || {
+  echo "Application was stopped before traversal entries were rejected." >&2
+  exit 1
+}
+
 # A failed database restore must not restart the application over partial data.
 mkdir -p "$TMP/failing-bin"
 sed 's/echo database-restored >>/echo database-restore-failed >>/; /echo database-restore-failed >>/a\      exit 42' "$TMP/restore-bin/docker" > "$TMP/failing-bin/docker"
