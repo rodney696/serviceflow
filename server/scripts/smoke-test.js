@@ -70,7 +70,7 @@ try{
   }
   const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password})});
   assert.equal(blockedClient.status,429,"the rate limit blocks the client after ten attempts");
-  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,email,password})});
+  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password})});
   assert.equal(independentClient.status,200,"a different client IP has an independent login rate limit");
   const me=await call("/auth/me",{token:login.token});
   assert.equal(me.role,"admin");
