@@ -1150,7 +1150,16 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
   res.json({id:req.params.id,read_at:new Date().toISOString()});
 });
 
-app.use((err,_req,res,_next)=>{ console.error("api error",err.message); if(err instanceof multer.MulterError)return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({error:err.code==="LIMIT_FILE_SIZE"?"Файл превышает лимит 10 МБ":"Ошибка загрузки файла"}); if(err.message==="Недопустимый формат файла")return res.status(400).json({error:err.message}); res.status(500).json({error:"Внутренняя ошибка сервера"}); });
+app.use((err,_req,res,_next)=>{
+  console.error("api error",err.message);
+  if(err instanceof multer.MulterError)
+    return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({error:err.code==="LIMIT_FILE_SIZE"?"Файл превышает лимит 10 МБ":"Ошибка загрузки файла"});
+  if(err.message==="Недопустимый формат файла")return res.status(400).json({error:err.message});
+  if(err.type==="entity.too.large")return res.status(413).json({error:"Размер запроса превышает допустимый лимит"});
+  if(err instanceof SyntaxError&&err.status===400&&Object.prototype.hasOwnProperty.call(err,"body"))
+    return res.status(400).json({error:"Некорректный формат JSON"});
+  res.status(500).json({error:"Внутренняя ошибка сервера"});
+});
 const port=Number(process.env.PORT||3000);
 await migrate();
 app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
