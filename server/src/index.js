@@ -191,16 +191,20 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
 });
 
 app.post("/api/auth/login", authLimiter, async (req, res) => {
-  const parsed = z.object({ login: z.string().trim().min(1).max(254), password: z.string().min(1) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Укажите логин и пароль" });
+  const parsed = z.object({
+    login: z.string().trim().min(1).max(254),
+    password: z.string().min(1),
+    organizationSlug: z.string().trim().min(1).max(80).optional().default("serviceflow")
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Укажите организацию, логин и пароль" });
   const login = parsed.data.login.toLowerCase();
   const email = ["администратор", "admin"].includes(login) ? "admin@serviceflow.local" : login;
   const result = await query(
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
-     WHERE u.email=$1 AND o.slug='serviceflow' AND u.is_active=true AND m.is_active=true LIMIT 1`,
-    [email]
+     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
+    [email, parsed.data.organizationSlug]
   );
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
