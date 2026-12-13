@@ -124,6 +124,90 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   res.status(201).json(result.rows[0]);
 });
 
+
+app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
+  const result=await query(
+    `SELECT id,name,address,contact_name,contact_phone,notes,created_at
+     FROM objects WHERE organization_id=$1 AND is_archived=false ORDER BY name LIMIT 500`,
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/objects", requireAuth, requirePermission("objects.create"), async (req,res) => {
+  const parsed=z.object({
+    name:z.string().trim().min(2).max(180),
+    address:z.string().trim().max(500).optional(),
+    contactName:z.string().trim().max(120).optional(),
+    contactPhone:z.string().trim().max(50).optional(),
+    notes:z.string().max(10000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Проверьте данные объекта"});
+  const v=parsed.data;
+  const result=await query(
+    `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes)
+     VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,address,contact_name,contact_phone,notes,created_at`,
+    [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null]
+  );
+  res.status(201).json(result.rows[0]);
+});
+
+app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
+  const parsed=z.object({status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Недопустимый статус"});
+  const result=await query(
+    "UPDATE tickets SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,status",
+    [parsed.data.status,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({status:parsed.data.status})]);
+  res.json(result.rows[0]);
+});
+
+app.get("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.view"), async (req,res) => {
+  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  const result=await query(
+    `SELECT c.id,c.body,c.created_at,u.full_name AS author_name
+     FROM ticket_comments c LEFT JOIN users u ON u.id=c.author_id
+     WHERE c.organization_id=$1 AND c.ticket_id=$2 ORDER BY c.created_at`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/tickets/:id/comments", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
+  const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
+  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  const result=await query(
+    "INSERT INTO ticket_comments(organization_id,ticket_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
+    [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
+  );
+  res.status(201).json(result.rows[0]);
+});
+
+app.get("/api/notifications", requireAuth, async (req,res) => {
+  const result=await query(
+    `SELECT id,title,body,entity_type,entity_id,read_at,created_at
+     FROM notifications WHERE organization_id=$1 AND (user_id=$2 OR user_id IS NULL)
+     ORDER BY created_at DESC LIMIT 50`,
+    [req.user.organization_id,req.user.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
+  const result=await query(
+    "UPDATE notifications SET read_at=now() WHERE id=$1 AND organization_id=$2 AND (user_id=$3 OR user_id IS NULL) RETURNING id,read_at",
+    [req.params.id,req.user.organization_id,req.user.id]
+  );
+  if(!result.rowCount) return res.status(404).json({error:"Уведомление не найдено"});
+  res.json(result.rows[0]);
+});
+
 app.use((err,_req,res,_next)=>{ console.error("api error",err.message); res.status(500).json({error:"Внутренняя ошибка сервера"}); });
 const port=Number(process.env.PORT||3000);
 await migrate();
