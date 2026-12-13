@@ -188,6 +188,9 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
      WHERE t.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($3='admin' OR t.object_id IS NULL
+         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))
      ORDER BY t.created_at DESC LIMIT 200`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -282,7 +285,12 @@ app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.vie
 app.post("/api/objects/:id/comments", requireAuth, requireModule("feedback"), requirePermission("objects.comment"), async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
-  const owns=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  const owns=await query(
+    `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
+     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
   if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
   const result=await query(
     "INSERT INTO object_comments(organization_id,object_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
@@ -335,7 +343,10 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
        FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id AND t.organization_id=c.organization_id
        LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
        LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1
-         AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))`,
+         AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND ($3='admin' OR t.object_id IS NULL
+           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
+           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))`,
       [req.user.organization_id,req.user.id,req.user.role]
     );
     items.push(...tickets.rows);
@@ -345,8 +356,10 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
       `SELECT c.id,c.body,c.created_at,u.full_name AS author_name,'object' AS entity_type,o.id AS entity_id,
         ('Объект · '||o.name) AS subject,o.name AS object_name
        FROM object_comments c JOIN objects o ON o.id=c.object_id AND o.organization_id=c.organization_id
-       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1 AND o.is_archived=false`,
-      [req.user.organization_id]
+       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1 AND o.is_archived=false
+         AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
+           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))`,
+      [req.user.organization_id,req.user.role,req.user.id]
     );
     items.push(...objects.rows);
   }
@@ -359,8 +372,11 @@ app.get("/api/documents",requireAuth,requireModule("documents"),requirePermissio
     `SELECT d.id,d.object_id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by,o.name AS object_name
      FROM object_documents d JOIN objects o ON o.id=d.object_id AND o.organization_id=d.organization_id
      LEFT JOIN users u ON u.id=d.uploaded_by
-     WHERE d.organization_id=$1 AND o.is_archived=false ORDER BY d.created_at DESC LIMIT 500`,
-    [req.user.organization_id]
+     WHERE d.organization_id=$1 AND o.is_archived=false
+       AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))
+     ORDER BY d.created_at DESC LIMIT 500`,
+    [req.user.organization_id,req.user.role,req.user.id]
   );
   res.json({items:result.rows});
 });
@@ -423,6 +439,9 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   );
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",
     [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name})]);
+  await query(`INSERT INTO user_object_access(organization_id,user_id,object_id)
+    SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2 AND restricted=true)
+    ON CONFLICT DO NOTHING`,[req.user.organization_id,req.user.id,result.rows[0].id]);
   await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",
     [req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
