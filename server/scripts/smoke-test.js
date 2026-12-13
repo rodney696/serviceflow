@@ -375,7 +375,26 @@ try{
   const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password:"ServiceFlow-New-Password-2026!"}});
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
   assert.equal(verifiedNewSession.email,email,"new password creates a valid session after old sessions are revoked");
-  console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement.");
+
+  const rateLimitAddress="198.51.100.77";
+  for(let attempt=1;attempt<=10;attempt++){
+    const response=await fetch(base+"/auth/login",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
+      body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-rate-limit-test-password"})
+    });
+    assert.equal(response.status,401,"login attempt "+attempt+" should be processed before the rate limit");
+  }
+  const rateLimitedLogin=await fetch(base+"/auth/login",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
+    body:JSON.stringify({organizationSlug:slug,email,password:"incorrect-rate-limit-test-password"})
+  });
+  assert.equal(rateLimitedLogin.status,429,"login is rate-limited after ten attempts from one client IP");
+  const healthAfterRateLimit=await fetch(base+"/health");
+  assert.equal(healthAfterRateLimit.status,200,"health endpoint remains available when API rate limit is reached");
+
+  console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
 }catch(error){
   console.error(error);
   process.exitCode=1;
