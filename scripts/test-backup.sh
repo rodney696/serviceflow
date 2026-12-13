@@ -112,7 +112,7 @@ case "$1" in
   run)
     if [[ "$*" == *"tar -tzf"* ]]; then
       tar -tzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-list"
-      awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-list"
+      awk 'BEGIN { bad=0 } /^\// { bad=1 } /(^|\/)\.\.(\/|$)/ { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-list"
       tar -tvzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-details"
       awk 'substr($0,1,1)=="l" || substr($0,1,1)=="h" { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-details"
     elif [[ "$*" == *"find /uploads"* ]]; then
