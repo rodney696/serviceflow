@@ -18,7 +18,7 @@ app.get("/api/health", async (_req, res) => {
   catch { res.status(503).json({ status: "unavailable" }); }
 });
 
-app.post("/api/setup/initialize", async (req, res) => {
+app.get("/api/setup/status", async (_req,res) => {\n  const result=await query("SELECT EXISTS(SELECT 1 FROM users) AS initialized");\n  res.json({initialized:result.rows[0].initialized});\n});\n\napp.post("/api/setup/initialize", async (req, res) => {
   const schema = z.object({
     setupToken: z.string().min(24),
     organizationName: z.string().trim().min(2).max(120),
