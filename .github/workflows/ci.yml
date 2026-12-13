@@ -129,12 +129,25 @@ jobs:
           docker run -d --name "$api" --network "$network" --network-alias api \
             -v "$RUNNER_TEMP/serviceflow-upload-mock.js:/tmp/mock.js:ro" \
             node:22-alpine node /tmp/mock.js
-          docker run -d --name "$web" --network "$network" serviceflow-web:ci
+          api_ready=0
           for attempt in $(seq 1 20); do
             if docker run --rm --network "$network" curlimages/curl:8.12.1 \
-              --silent --show-error --output /dev/null "http://$web/"; then break; fi
+              --silent --fail http://api:3000/ >/dev/null; then api_ready=1; break; fi
             sleep 1
           done
+          test "$api_ready" = "1" || { docker logs "$api"; exit 1; }
+          docker run -d --name "$web" --network "$network" serviceflow-web:ci
+          web_ready=0
+          for attempt in $(seq 1 20); do
+            if docker run --rm --network "$network" curlimages/curl:8.12.1 \
+              --silent --show-error --output /dev/null "http://$web/"; then web_ready=1; break; fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' "$web")" != "true" ]]; then
+              docker logs "$web"
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$web_ready" = "1" || { docker logs "$web"; exit 1; }
           status=$(docker run --rm --network "$network" \
             -v "$RUNNER_TEMP:/tmp/serviceflow-upload:ro" curlimages/curl:8.12.1 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
