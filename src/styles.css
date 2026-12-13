@@ -84,3 +84,14 @@
 .object-comment-form label{display:grid;gap:7px;color:#52617c;font-size:10px;font-weight:700}
 .object-comment-form textarea{width:100%;min-height:75px;border:1px solid #e4e9f2;border-radius:9px;padding:10px;background:#fbfcff;color:#34435e;font:inherit;font-size:11px;resize:vertical}
 .object-comment-form button{width:100%;margin:0}
+
+
+.object-document-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border:1px solid #edf0f6;border-radius:9px;background:#fff}
+.object-document-row>button:first-child{min-width:0;display:flex;align-items:center;gap:9px;border:0;background:transparent;color:#4e5e7a;text-align:left;cursor:pointer;font:inherit}
+.object-document-row>button:first-child>svg{flex-shrink:0;color:#7e91b3}
+.object-document-row span{min-width:0;display:grid;gap:3px}
+.object-document-row b{font-size:10px;overflow-wrap:anywhere}
+.object-document-row small{font-size:9px;color:#929db0}
+.object-document-row .icon-action{border:0;background:transparent;color:#9aa6ba;cursor:pointer;padding:5px}
+.object-upload-control{display:flex;align-items:center;justify-content:center;gap:7px;border:1px dashed #cbd6e8;border-radius:9px;padding:11px;color:#5e7194;font-size:10px;font-weight:700;cursor:pointer}
+.object-upload-control input{display:none}
