@@ -1,6 +1,9 @@
 ALTER TABLE memberships
   ADD COLUMN IF NOT EXISTS permissions_customized boolean NOT NULL DEFAULT false;
 
+ALTER TABLE invitations
+  ADD COLUMN IF NOT EXISTS permissions_customized boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS role_permissions (
   organization_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('manager','dispatcher','employee')),
