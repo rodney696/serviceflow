@@ -20,7 +20,7 @@ const nav = [
   {label:"Сотрудники",icon:Users},{label:"Отчёты",icon:ChartNoAxesColumn},
   {label:"Настройки",icon:Settings}
 ];
-const permissionOptions=[{key:"tickets.view",label:"Просмотр заявок",description:"Видеть доступные заявки организации"},{key:"tickets.create",label:"Создание заявок",description:"Создавать новые заявки"},{key:"tickets.edit",label:"Изменение заявок",description:"Менять статусы и данные заявок"},{key:"tickets.comment",label:"Комментарии к заявкам",description:"Отправлять обратную связь"},{key:"tickets.claim",label:"Самостоятельно принимать заявки",description:"Брать свободные заявки в работу"},{key:"objects.view",label:"Просмотр объектов",description:"Видеть карточки объектов"},{key:"objects.create",label:"Создание объектов",description:"Добавлять новые объекты"},{key:"objects.comment",label:"Обратная связь по объектам",description:"Оставлять комментарии и замечания в карточках объектов"},{key:"users.view",label:"Просмотр сотрудников",description:"Видеть список команды"},{key:"users.invite",label:"Приглашение сотрудников",description:"Создавать приглашения без права назначать администратора"},{key:"users.manage",label:"Блокировка учётных записей",description:"Включать и отключать доступ пользователей"},{key:"users.manage_permissions",label:"Управление правами",description:"Изменять индивидуальные разрешения пользователей"},{key:"procurement.view",label:"Просмотр запросов оборудования",description:"Видеть заявки на закупку"},{key:"procurement.create",label:"Создание запросов оборудования",description:"Запрашивать материалы и оборудование"},{key:"procurement.review",label:"Согласование закупок",description:"Менять статусы и сообщать о поступлении"},{key:"procurement.receive",label:"Подтверждение получения",description:"Подтверждать получение заказанного оборудования"}];
+const permissionOptions=[{key:"tickets.view",label:"Просмотр заявок",description:"Видеть доступные заявки организации"},{key:"tickets.create",label:"Создание заявок",description:"Создавать новые заявки"},{key:"tickets.edit",label:"Изменение заявок",description:"Менять статусы и данные заявок"},{key:"tickets.comment",label:"Комментарии к заявкам",description:"Отправлять обратную связь"},{key:"tickets.claim",label:"Самостоятельно принимать заявки",description:"Брать свободные заявки в работу"},{key:"objects.view",label:"Просмотр объектов",description:"Видеть карточки объектов"},{key:"objects.create",label:"Создание объектов",description:"Добавлять новые объекты"},{key:"objects.comment",label:"Обратная связь по объектам",description:"Оставлять комментарии и замечания в карточках объектов"},{key:"documents.view",label:"Просмотр документов",description:"Открывать документы объектов"},{key:"documents.upload",label:"Добавление документов",description:"Загружать документы в карточки объектов"},{key:"documents.delete",label:"Удаление документов",description:"Удалять документы объектов"},{key:"users.view",label:"Просмотр сотрудников",description:"Видеть список команды"},{key:"users.invite",label:"Приглашение сотрудников",description:"Создавать приглашения без права назначать администратора"},{key:"users.manage",label:"Блокировка учётных записей",description:"Включать и отключать доступ пользователей"},{key:"users.manage_permissions",label:"Управление правами",description:"Изменять индивидуальные разрешения пользователей"},{key:"procurement.view",label:"Просмотр запросов оборудования",description:"Видеть заявки на закупку"},{key:"procurement.create",label:"Создание запросов оборудования",description:"Запрашивать материалы и оборудование"},{key:"procurement.review",label:"Согласование закупок",description:"Менять статусы и сообщать о поступлении"},{key:"procurement.receive",label:"Подтверждение получения",description:"Подтверждать получение заказанного оборудования"}];
 const purchaseStatus:Record<string,string>={new:"Новый",under_review:"На рассмотрении",needs_clarification:"Нужно уточнение",approved:"Согласован",rejected:"Отклонён",ordered:"Заказан",ready_for_pickup:"Готов к получению",received:"Получен"};
 const statusNames:Record<string,string>={new:"Новая",accepted:"Принята",in_progress:"В работе",waiting_equipment:"Ожидает оборудование",completed:"Выполнена",cancelled:"Отменена"};
 const statusTone:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
@@ -44,6 +44,7 @@ export default function App(){
   const [objectTimeline,setObjectTimeline]=useState<any[]>([]);
   const [objectComment,setObjectComment]=useState("");
   const [objectTickets,setObjectTickets]=useState<Ticket[]>([]);
+  const [objectDocuments,setObjectDocuments]=useState<any[]>([]);
   const [notifications,setNotifications]=useState<Notice[]>([]);
   const [employees,setEmployees]=useState<any[]>([]);
   const [purchases,setPurchases]=useState<Purchase[]>([]);
@@ -104,11 +105,29 @@ export default function App(){
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось принять заявку");}
   }
   async function openObject(object:Site){
-    setSelectedObject(object);setObjectTimeline([]);setObjectTickets([]);setObjectComment("");
+    setSelectedObject(object);setObjectTimeline([]);setObjectTickets([]);setObjectDocuments([]);setObjectComment("");
     try{
       const results=await Promise.all([request("/objects/"+object.id,token),request("/objects/"+object.id+"/activity",token)]);
       setSelectedObject(results[0]);setObjectTickets(results[0].tickets||[]);setObjectTimeline(results[1].items||[]);
+      if(user?.role==="admin"||user?.permissions?.["documents.view"]){const docs=await request("/objects/"+object.id+"/documents",token);setObjectDocuments(docs.items||[]);}
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось открыть карточку объекта");}
+  }
+  async function uploadObjectDocument(file?:File){
+    if(!file||!selectedObject)return;
+    const data=new FormData();data.append("file",file);
+    try{const response=await fetch(API+"/objects/"+selectedObject.id+"/documents",{method:"POST",headers:{Authorization:"Bearer "+token},body:data});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Не удалось загрузить документ");
+      const docs=await request("/objects/"+selectedObject.id+"/documents",token);setObjectDocuments(docs.items||[]);const timeline=await request("/objects/"+selectedObject.id+"/activity",token);setObjectTimeline(timeline.items||[]);setNotice("Документ добавлен");
+    }catch(err){setNotice(err instanceof Error?err.message:"Ошибка загрузки документа");}
+  }
+  async function downloadObjectDocument(documentId:string,name:string){
+    if(!selectedObject)return;
+    try{const response=await fetch(API+"/objects/"+selectedObject.id+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+    catch(err){setNotice(err instanceof Error?err.message:"Ошибка скачивания");}
+  }
+  async function deleteObjectDocument(documentId:string){
+    if(!selectedObject||!window.confirm("Удалить документ?"))return;
+    try{await request("/objects/"+selectedObject.id+"/documents/"+documentId,token,{method:"DELETE"});setObjectDocuments(items=>items.filter(item=>item.id!==documentId));const timeline=await request("/objects/"+selectedObject.id+"/activity",token);setObjectTimeline(timeline.items||[]);setNotice("Документ удалён");}
+    catch(err){setNotice(err instanceof Error?err.message:"Не удалось удалить документ");}
   }
   async function submitObjectComment(e:FormEvent){
     e.preventDefault();if(!selectedObject||!objectComment.trim())return;
@@ -248,6 +267,11 @@ export default function App(){
       <div className="modal-head"><div><h2>{selectedObject.name}</h2><p>{selectedObject.address||"Адрес не указан"}</p></div><button onClick={()=>setSelectedObject(null)}><X/></button></div>
       <div className="object-detail-summary">{selectedObject.contact_name&&<p><b>Контакт:</b> {selectedObject.contact_name}</p>}{selectedObject.contact_phone&&<p><b>Телефон:</b> {selectedObject.contact_phone}</p>}<p><b>Внутренняя информация:</b> {selectedObject.notes||"Не добавлена"}</p><small>Создан: {new Date(selectedObject.created_at||Date.now()).toLocaleString("ru-RU")}</small></div>
       <section className="object-detail-section"><h3>Заявки по объекту ({objectTickets.length})</h3>{objectTickets.map(t=><button className="object-ticket-row" key={t.id} onClick={()=>{setSelectedObject(null);openTicket(t);}}><span>{"#"+t.number+" · "+t.title}</span><small>{statusNames[t.status]||t.status}</small></button>)}{objectTickets.length===0&&<Empty text="По этому объекту заявок пока нет."/>}</section>
+      {(user.role==="admin"||user.permissions?.["documents.view"])&&<section className="object-detail-section"><h3>Документы ({objectDocuments.length})</h3>
+        {objectDocuments.map(doc=><div className="object-document-row" key={doc.id}><button type="button" onClick={()=>downloadObjectDocument(doc.id,doc.original_name)}><FileText size={15}/><span><b>{doc.original_name}</b><small>{Math.ceil(Number(doc.file_size)/1024)} КБ · {doc.uploaded_by||"Сотрудник"}</small></span></button>{(user.role==="admin"||user.permissions?.["documents.delete"])&&<button type="button" className="icon-action" onClick={()=>deleteObjectDocument(doc.id)} title="Удалить"><X size={14}/></button>}</div>)}
+        {objectDocuments.length===0&&<Empty text="Документы ещё не добавлены."/>}
+        {(user.role==="admin"||user.permissions?.["documents.upload"])&&<label className="object-upload-control"><Plus size={14}/> Добавить документ<input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg" onChange={e=>{uploadObjectDocument(e.target.files?.[0]);e.currentTarget.value="";}}/></label>}
+      </section>}
       <section className="object-detail-section"><h3>История и комментарии</h3>{objectTimeline.map(event=><article className="object-timeline-item" key={event.event_type+"-"+event.id}><b>{event.event_type==="comment"?"Комментарий":event.action==="object.created"?"Объект создан":"Изменение объекта"}</b><p>{event.body||event.details?.name||"Событие зарегистрировано"}</p><small>{event.author_name||"Система"} · {new Date(event.created_at).toLocaleString("ru-RU")}</small></article>)}{objectTimeline.length===0&&<Empty text="История пока пуста."/>}</section>
       {(user.role==="admin"||user.permissions?.["objects.comment"])&&<form className="object-comment-form" onSubmit={submitObjectComment}><label>Оставить комментарий<textarea required value={objectComment} onChange={e=>setObjectComment(e.target.value)} placeholder="Сообщение для коллег по этому объекту"/></label><button className="primary-action" type="submit">Отправить комментарий</button></form>}
     </div></div>}
