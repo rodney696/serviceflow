@@ -127,7 +127,7 @@ chmod +x "$TMP/restore-bin/docker"
 printf 'old document\n' > "$TMP/restore-uploads/old.txt"
 MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null
 [[ -f "$TMP/restore-uploads/restore-source.txt" && ! -e "$TMP/restore-uploads/old.txt" ]]
-printf 'stop\ndatabase-restore-failed\n' > "$TMP/expected-events"
+printf 'stop\ndatabase-restored\nuploads-restored\nstart\n' > "$TMP/expected-events"
 cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   echo "Successful restore did not restore data and restart services in the expected order." >&2
   exit 1
@@ -135,7 +135,7 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
 
 # A failed database restore must not restart the application over partial data.
 mkdir -p "$TMP/failing-bin"
-sed 's/echo database-restored >>/echo database-restore-failed >>/; /echo database-restore-failed >>/a\\      exit 42' "$TMP/restore-bin/docker" > "$TMP/failing-bin/docker"
+sed 's/echo database-restored >>/echo database-restore-failed >>/; /echo database-restore-failed >>/a\      exit 42' "$TMP/restore-bin/docker" > "$TMP/failing-bin/docker"
 chmod +x "$TMP/failing-bin/docker"
 rm -f "$TMP/restore-events"
 if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/failing-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null 2>&1; then
