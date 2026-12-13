@@ -46,8 +46,11 @@ const objectDocumentUpload=multer({
 });
 async function requireTicketVisibility(req,res,next){
   const result=await query(
-    `SELECT id FROM tickets WHERE id=$1 AND organization_id=$2
-     AND ($3 IN ('admin','manager','dispatcher') OR assignee_id=$4 OR (status='new' AND assignee_id IS NULL))`,
+    `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+     AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+     AND ($3='admin' OR t.object_id IS NULL
+       OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=t.object_id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
@@ -65,7 +68,12 @@ function requireModule(moduleName){
   };
 }
 async function requireObjectInOrganization(req,res,next){
-  const found=await query("SELECT id,name FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  const found=await query(
+    `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
+     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
   if(!found.rowCount)return res.status(404).json({error:"Объект не найден"});
   req.objectRecord=found.rows[0];next();
 }
@@ -218,8 +226,11 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
     `SELECT id,name,address,contact_name,contact_phone,notes,created_at
-     FROM objects WHERE organization_id=$1 AND is_archived=false ORDER BY name LIMIT 500`,
-    [req.user.organization_id]
+     FROM objects o WHERE organization_id=$1 AND is_archived=false
+       AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))
+     ORDER BY name LIMIT 500`,
+    [req.user.organization_id,req.user.role,req.user.id]
   );
   res.json({items:result.rows});
 });
@@ -228,20 +239,29 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
 app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
     `SELECT id,name,address,contact_name,contact_phone,notes,created_at,updated_at
-     FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false`,
-    [req.params.id,req.user.organization_id]
+     FROM objects o WHERE id=$1 AND organization_id=$2 AND is_archived=false
+       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount) return res.status(404).json({error:"Объект не найден"});
   const tickets=await query(
     `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
-     FROM tickets WHERE organization_id=$1 AND object_id=$2 ORDER BY created_at DESC LIMIT 100`,
-    [req.user.organization_id,req.params.id]
+     FROM tickets WHERE organization_id=$1 AND object_id=$2
+       AND ($3 IN ('admin','manager','dispatcher') OR assignee_id=$4 OR (status='new' AND assignee_id IS NULL))
+     ORDER BY created_at DESC LIMIT 100`,
+    [req.user.organization_id,req.params.id,req.user.role,req.user.id]
   );
   res.json({...result.rows[0],tickets:tickets.rows});
 });
 
 app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.view"), async (req,res) => {
-  const owns=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  const owns=await query(
+    `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
+     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
+       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
   if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
   const result=await query(
     `SELECT id,action,details,created_at,author_name,body,event_type FROM (
@@ -594,6 +614,41 @@ app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,r
     [req.user.organization_id]
   );
   res.json({items:result.rows});
+});
+
+app.get("/api/users/:id/object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const member=await query("SELECT role FROM memberships WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
+  if(!member.rowCount)return res.status(404).json({error:"Пользователь не найден"});
+  const [settings,assigned]=await Promise.all([
+    query("SELECT restricted FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]),
+    query("SELECT object_id FROM user_object_access WHERE organization_id=$1 AND user_id=$2 ORDER BY object_id",[req.user.organization_id,req.params.id])
+  ]);
+  res.json({restricted:settings.rows[0]?.restricted===true,objectIds:assigned.rows.map(row=>row.object_id)});
+});
+
+app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const parsed=z.object({restricted:z.boolean(),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте список доступных объектов"});
+  const member=await query("SELECT role FROM memberships WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
+  if(!member.rowCount)return res.status(404).json({error:"Пользователь не найден"});
+  if(member.rows[0].role==="admin")return res.status(400).json({error:"Для администратора ограничения объектов не применяются"});
+  const uniqueIds=[...new Set(parsed.data.objectIds)];
+  const owned=uniqueIds.length?await query("SELECT id FROM objects WHERE organization_id=$1 AND id=ANY($2::uuid[]) AND is_archived=false",[req.user.organization_id,uniqueIds]):{rows:[]};
+  if(owned.rows.length!==uniqueIds.length)return res.status(400).json({error:"Список содержит объект из другой организации или архивный объект"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO user_object_access_settings(organization_id,user_id,restricted,updated_at)
+      VALUES($1,$2,$3,now()) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=EXCLUDED.restricted,updated_at=now()`,
+      [req.user.organization_id,req.params.id,parsed.data.restricted]);
+    await client.query("DELETE FROM user_object_access WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
+    if(uniqueIds.length)await client.query("INSERT INTO user_object_access(organization_id,user_id,object_id) SELECT $1,$2,unnest($3::uuid[])",[req.user.organization_id,req.params.id,uniqueIds]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.object_access_changed','user',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({restricted:parsed.data.restricted,objectIds:uniqueIds})]);
+  res.json({restricted:parsed.data.restricted,objectIds:uniqueIds});
 });
 
 app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
