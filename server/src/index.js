@@ -685,6 +685,8 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
     [req.user.id,req.params.id,req.user.organization_id]
   );
   if(!result.rowCount) return res.status(409).json({error:"Заявка уже принята другим сотрудником или недоступна"});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.claimed','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromStatus:"new",toStatus:"accepted",assigneeId:req.user.id})]);
   res.json(result.rows[0]);
 });
 
@@ -708,7 +710,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
     [parsed.data.assigneeId,req.params.id,req.user.organization_id]
   );
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({assigneeId:parsed.data.assigneeId})]);
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromAssigneeId:ticket.rows[0].assignee_id,toAssigneeId:parsed.data.assigneeId,fromStatus:ticket.rows[0].status,toStatus:result.rows[0].status})]);
   if(ticket.rows[0].assignee_id&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Изменён исполнитель заявки','Вас сняли с исполнения заявки','ticket',$3)",[req.user.organization_id,ticket.rows[0].assignee_id,req.params.id]);
   if(parsed.data.assigneeId&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",[req.user.organization_id,parsed.data.assigneeId,req.params.id]);
   res.json(result.rows[0]);
@@ -717,13 +719,15 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус"});
+  const current=await query("SELECT status FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!current.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
     "UPDATE tickets SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,status",
     [parsed.data.status,req.params.id,req.user.organization_id]
   );
   if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({status:parsed.data.status})]);
+    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status})]);
   res.json(result.rows[0]);
 });
 
