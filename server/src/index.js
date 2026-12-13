@@ -34,6 +34,17 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
 app.use(express.json({ limit: "256kb" }));
 
+// Per-process IP limit for the single-instance self-hosted deployment.
+// Keep health checks available; authentication and password routes have stricter limits below.
+const apiLimiter=rateLimit({
+  windowMs:15*60*1000,
+  limit:1200,
+  standardHeaders:"draft-7",
+  legacyHeaders:false,
+  skip:req=>req.path==="/health",
+  message:{error:"Слишком много запросов. Попробуйте позже."}
+});
+app.use("/api",apiLimiter);
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
 const allowedDocuments=new Map([
