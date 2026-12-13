@@ -1115,3 +1115,18 @@ table,table th,table td,.table-wrap th,.table-wrap td{
 .ticket-row-actions .claim-button{
   margin:0;
 }
+
+
+/* Force visible separation for adjacent ticket action buttons, including legacy table markup */
+.table-wrap td > .claim-button + .claim-button,
+.table-wrap td .ticket-row-actions > .claim-button + .claim-button{
+  margin-left:12px!important;
+}
+.table-wrap td .ticket-row-actions{
+  display:flex!important;
+  align-items:center;
+  gap:12px!important;
+}
+.table-wrap td .ticket-row-actions .claim-button{
+  margin:0!important;
+}
