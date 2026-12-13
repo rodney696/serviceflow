@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom"
+cat > "$TMP/fakebin/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+if [[ "$1" == "compose" && "$2" == "up" ]]; then exit 0; fi
+echo "Unexpected docker command: $*" >&2
+exit 1
+MOCK
+chmod +x "$TMP/fakebin/docker"
+
+copy_installer() {
+  local target="$1"
+  cp "$ROOT/install.sh" "$target/install.sh"
+  cp "$ROOT/.env.example" "$target/.env.example"
+}
+
+run_installer() {
+  local target="$1"
+  (cd "$target" && PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+}
+
+assert_secret() {
+  local file="$1" key="$2" minimum="$3" value
+  value="$(sed -n "s/^${key}=//p" "$file" | tail -n 1)"
+  [[ -n "$value" && ${#value} -ge "$minimum" && "$value" != replace-with-* ]] || {
+    echo "Invalid generated secret: $key" >&2
+    exit 1
+  }
+}
+
+copy_installer "$TMP/fresh"
+run_installer "$TMP/fresh"
+[[ "$(stat -c '%a' "$TMP/fresh/.env")" == "600" ]]
+for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32" "SETUP_TOKEN:24"; do
+  assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
+done
+cp "$TMP/fresh/.env" "$TMP/fresh-before.env"
+run_installer "$TMP/fresh"
+cmp "$TMP/fresh-before.env" "$TMP/fresh/.env"
+
+copy_installer "$TMP/template"
+cp "$TMP/template/.env.example" "$TMP/template/.env"
+run_installer "$TMP/template"
+for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32" "SETUP_TOKEN:24"; do
+  assert_secret "$TMP/template/.env" "${pair%%:*}" "${pair##*:}"
+done
+
+copy_installer "$TMP/custom"
+cat > "$TMP/custom/.env" <<'CUSTOM'
+POSTGRES_DB=serviceflow
+POSTGRES_USER=serviceflow
+POSTGRES_PASSWORD=my-custom-database-password-123456
+JWT_SECRET=my-custom-jwt-secret-that-is-long-enough-123456
+SETUP_TOKEN=my-custom-one-time-setup-token-123456
+CUSTOM
+cp "$TMP/custom/.env" "$TMP/custom-before.env"
+run_installer "$TMP/custom"
+cmp "$TMP/custom-before.env" "$TMP/custom/.env"
+[[ "$(stat -c '%a' "$TMP/custom/.env")" == "600" ]]
+
+echo "Installer tests passed: generate missing/placeholder secrets, preserve custom values, and enforce .env permissions."
