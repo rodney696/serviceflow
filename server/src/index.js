@@ -44,6 +44,27 @@ const objectDocumentUpload=multer({
     cb(null,true);
   }
 });
+function isDocumentContentValid(filePath,extension){
+  return fs.readFile(filePath).then(buffer=>{
+    if(!buffer.length)return false;
+    const starts=(signature)=>buffer.length>=signature.length&&buffer.subarray(0,signature.length).equals(Buffer.from(signature));
+    if(extension===".pdf")return buffer.subarray(0,5).toString("ascii")==="%PDF-";
+    if(extension===".png")return starts([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+    if(extension===".jpg"||extension===".jpeg")return starts([0xff,0xd8,0xff]);
+    if(extension===".doc"||extension===".xls")return starts([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]);
+    if(extension===".docx"||extension===".xlsx")return starts([0x50,0x4b,0x03,0x04])||starts([0x50,0x4b,0x05,0x06])||starts([0x50,0x4b,0x07,0x08]);
+    if(extension===".txt"||extension===".csv"){
+      if(buffer.includes(0))return false;
+      try{new TextDecoder("utf-8",{fatal:true}).decode(buffer);return true;}catch{return false;}
+    }
+    return false;
+  });
+}
+function isPathInside(root,candidate){
+  const relative=path.relative(root,candidate);
+  return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);
+}
+
 async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
@@ -498,6 +519,11 @@ app.post("/api/objects/:id/documents",requireAuth,requireModule("documents"),req
     if(err)return next(err);
     if(!req.file)return res.status(400).json({error:"Выберите файл"});
     try{
+      const extension=path.extname(req.file.originalname).toLowerCase();
+      if(!(await isDocumentContentValid(req.file.path,extension))){
+        await fs.unlink(req.file.path).catch(()=>{});
+        return res.status(400).json({error:"Содержимое файла не соответствует заявленному формату"});
+      }
       const storageKey=path.relative(uploadRoot,req.file.path);
       const result=await query(
         `INSERT INTO object_documents(organization_id,object_id,uploaded_by,original_name,storage_key,content_type,file_size)
@@ -518,7 +544,7 @@ app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireMod
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
   const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
-  if(!absolute.startsWith(uploadRoot+path.sep))return res.status(400).json({error:"Некорректный путь документа"});
+  if(!isPathInside(uploadRoot,absolute))return res.status(400).json({error:"Некорректный путь документа"});
   res.type(result.rows[0].content_type);
   res.download(absolute,result.rows[0].original_name);
 });
@@ -528,7 +554,7 @@ app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("d
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
   const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
-  if(absolute.startsWith(uploadRoot+path.sep))await fs.unlink(absolute).catch(()=>{});
+  if(isPathInside(uploadRoot,absolute))await fs.unlink(absolute).catch(()=>{});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
     [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:result.rows[0].original_name})]);
   res.json({deleted:true});
