@@ -1000,8 +1000,9 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
-       AND (requested_by=$3 OR ($4 IN ('admin','manager','dispatcher')
-         AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id))))
+       AND ((requested_by=$3 AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id)))
+         OR ($4 IN ('admin','manager','dispatcher')
+           AND (object_id IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,object_id))))
      RETURNING id,status,requested_by,item_name`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
