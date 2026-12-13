@@ -85,7 +85,7 @@ export default function App(){
       if(results[2].status==="fulfilled")setNotifications(results[2].value.items||[]);
       if(results[3].status==="fulfilled")setEmployees(results[3].value.items||[]);
       if(results[4].status==="fulfilled")setPurchases(results[4].value.items||[]);
-      if(results[5].status==="fulfilled")setModules({...defaultModules,...results[5].value.modules});
+      if(results[5].status==="fulfilled"){setModules({...defaultModules,...results[5].value.modules});setAuth(current=>({...current,organizationName:results[5].value.organization_name||current.organizationName}));}
       if(results[6].status==="fulfilled")setDocuments(results[6].value.items||[]);
       if(results[7].status==="fulfilled")setFeedback(results[7].value.items||[]);
       if(results[8].status==="fulfilled")setReportSummary(results[8].value);
