@@ -299,3 +299,51 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .panel-head{flex-wrap:wrap;min-height:55px;height:auto;padding-top:10px;padding-bottom:10px}
   .modal{padding:14px}
 }
+
+
+/* Accessibility baseline: readable type, contrast, keyboard focus and mobile tables */
+:root{color:#17243b}
+.brand span,.profile span,.sidebar-bottom span,.stat-info span,.stat-info small,
+.hero-card span,.event-copy span,.event-row time,.object-copy span,.eyebrow,
+.calendar-legend,.calendar-weekdays span,.calendar-day-count,.maintenance-history-row>small,
+footer,.empty-state,.modal-hint,.auth-foot{color:#596780}
+.workspace,.nav-item,.text-button,.calendar-nav-button,.calendar-today-button,
+.calendar-view-switch button,.calendar-week-heading,.calendar-mini-event,
+.calendar-mini-event small,.notice-banner{color:#43536e}
+small,.eyebrow,.workspace,.profile span,.sidebar-bottom span,.sidebar-bottom b,
+.stat-info span,.stat-info small,.hero-card span,.calendar-event,.calendar-event small,
+.event-copy span,.event-row time,table,th,td,.status,.object-copy b,.object-copy span,
+.object-status,footer,.notice-banner,.empty-state,.modal label,.modal-hint,
+.auth-card label,.auth-foot,.calendar-legend,.calendar-day-count,.calendar-mini-event,
+.calendar-mini-event small,.calendar-week-heading,.maintenance-history-row,
+.maintenance-history-row>p,.maintenance-history-row>small{font-size:12px!important}
+table{font-size:13px!important}
+th,td{font-size:13px!important}
+.status{font-size:12px!important;font-weight:700}
+.status.blue{color:#2455ad;background:#eaf1ff}
+.status.amber{color:#8a4b0a;background:#fff1e2}
+.status.violet{color:#5740a5;background:#f0edff}
+.status.green{color:#176b4d;background:#e5f7ef}
+.status.teal{color:#176b68;background:#e5f7f6}
+.status.gray{color:#4b5565;background:#edf0f4}
+.notice-banner.is-error{background:#fff0f0;border-color:#f2caca;color:#9b2424}
+.notice-banner.is-success{background:#eaf8f0;border-color:#c5ead3;color:#176b43}
+.notice-banner.is-info{background:#eef4ff;border-color:#d4e2ff;color:#244f91}
+:where(button,a,input,select,textarea,summary,[role="button"],[tabindex]):focus-visible{
+  outline:3px solid #174ea6!important;
+  outline-offset:3px!important;
+  box-shadow:0 0 0 2px #fff!important;
+}
+button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
+.modal[role="dialog"]:focus{outline:none}
+.modal-backdrop{overscroll-behavior:contain}
+@media(max-width:560px){
+  .table-wrap{position:relative;overflow-x:auto;max-width:100%;padding-bottom:3px}
+  .table-wrap::before{content:"Прокрутите таблицу по горизонтали →";display:block;padding:7px 10px;background:#eef4ff;color:#244f91;border-bottom:1px solid #d4e2ff;font-size:12px;font-weight:600;white-space:normal}
+  .table-wrap table th:first-child,.table-wrap table td:first-child{position:sticky;left:0;z-index:2;background:#fff;box-shadow:2px 0 4px #243b5a18}
+  .table-wrap table th:first-child{z-index:3;background:#f7f9fc}
+}
+@media(prefers-reduced-motion:reduce){
+  html:focus-within{scroll-behavior:auto!important}
+  *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
