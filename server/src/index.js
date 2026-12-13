@@ -12,6 +12,9 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
+import { validateEnvironment } from "./config.js";
+
+const runtimeConfig = validateEnvironment();
 
 const defaultRolePermissions = {
   employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
@@ -31,7 +34,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || runtimeConfig.origins.includes(origin)) }));
 
 // Per-process IP limit for the single-instance self-hosted deployment.
 // Apply it before parsing request bodies to reject excess traffic as early as possible.
@@ -128,6 +131,16 @@ const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHea
 const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Лимит попыток первоначальной настройки исчерпан." } });
 const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток смены пароля. Попробуйте позже." } });
 
+app.get("/healthz", (_req, res) => {
+  res.status(200).json({ status: "ok", service: "serviceflow-api" });
+});
+
+app.get("/readyz", async (_req, res) => {
+  try { await query("SELECT 1"); res.json({ status: "ready", service: "serviceflow-api" }); }
+  catch { res.status(503).json({ status: "unavailable" }); }
+});
+
+// Backward-compatible readiness endpoint.
 app.get("/api/health", async (_req, res) => {
   try { await query("SELECT 1"); res.json({ status: "ok", service: "serviceflow-api" }); }
   catch { res.status(503).json({ status: "unavailable" }); }
@@ -1208,7 +1221,7 @@ app.use((err,_req,res,_next)=>{
     return res.status(400).json({error:"Некорректный формат JSON"});
   res.status(500).json({error:"Внутренняя ошибка сервера"});
 });
-const port=Number(process.env.PORT||3000);
+const port=runtimeConfig.port;
 await migrate();
 const server=app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
 let shuttingDown=false;
