@@ -376,6 +376,41 @@ try{
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
   assert.equal(verifiedNewSession.email,email,"new password creates a valid session after old sessions are revoked");
 
+  // Bounded CI load check: exercise authenticated list endpoints with concurrent clients.
+  // This is a regression baseline, not a substitute for production capacity planning.
+  const loadPaths=["/tickets","/objects","/notifications"];
+  const loadLatencies=[];
+  const loadFailures=[];
+  const loadStartedAt=performance.now();
+  const loadWorkers=20;
+  const requestsPerWorker=10;
+  await Promise.all(Array.from({length:loadWorkers},async(_,worker)=>{
+    for(let request=0;request<requestsPerWorker;request++){
+      const path=loadPaths[(worker+request)%loadPaths.length];
+      const startedAt=performance.now();
+      try{
+        const response=await fetch(base+path,{
+          headers:{
+            Authorization:`Bearer ${reloginAfterPasswordChange.token}`,
+            "X-Forwarded-For":"198.51.100.88"
+          }
+        });
+        await response.arrayBuffer();
+        loadLatencies.push(performance.now()-startedAt);
+        if(response.status!==200)loadFailures.push(`${path}: HTTP ${response.status}`);
+      }catch(error){
+        loadFailures.push(`${path}: ${error.message}`);
+      }
+    }
+  }));
+  const loadDurationMs=performance.now()-loadStartedAt;
+  loadLatencies.sort((a,b)=>a-b);
+  const loadP95=loadLatencies[Math.min(loadLatencies.length-1,Math.ceil(loadLatencies.length*0.95)-1)];
+  assert.equal(loadFailures.length,0,"concurrent authenticated API requests complete successfully: "+loadFailures.slice(0,5).join("; "));
+  assert.equal(loadLatencies.length,loadWorkers*requestsPerWorker,"all concurrent API requests are measured");
+  assert.ok(loadP95<2500,`API p95 latency under CI load should remain below 2500 ms; got ${loadP95.toFixed(1)} ms`);
+  console.log(`ServiceFlow bounded load check passed: ${loadLatencies.length} requests, ${loadWorkers} concurrent workers, p95 ${loadP95.toFixed(1)} ms, ${(loadLatencies.length/(loadDurationMs/1000)).toFixed(1)} req/s.`);
+
   const rateLimitAddress="198.51.100.77";
   for(let attempt=1;attempt<=10;attempt++){
     const response=await fetch(base+"/auth/login",{
