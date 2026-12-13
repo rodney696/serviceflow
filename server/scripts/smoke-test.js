@@ -166,6 +166,7 @@ try{
   await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:201,body:{body:"Private ticket comment for access test"}});
   const database=new pg.Pool({connectionString:process.env.DATABASE_URL});
   let assignedEmployeeId;
+  let scopedManagerId;
   try{
     const assignedHash=await bcrypt.hash("Assigned-CI-Password-2026!",12);
     const assignedUser=await database.query(
@@ -187,6 +188,10 @@ try{
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,outsider.rows[0].id,employeePermissions]
     );
+    const managerHash=await bcrypt.hash("Scoped-Manager-Password-2026!",12);
+    const manager=await database.query("INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",["scoped-manager@example.invalid","Scoped Manager",managerHash]);
+    scopedManagerId=manager.rows[0].id;
+    await database.query("INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4::jsonb)",[initialized.organization.id,scopedManagerId,"manager",JSON.stringify({"tickets.view":true,"objects.view":true,"procurement.view":true,"procurement.review":true})]);
     await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,ticket.id]);
     await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,restrictedTicket.id]);
     const organization=await database.query(
@@ -208,6 +213,17 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
+  const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
+  const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
+  const managerProcurement=await call("/procurement",{token:scopedManagerLogin.token});
+  assert.equal(managerProcurement.items.some(item=>item.id===ticketLinkedRequest.id),false,"manager object scope also applies through a linked ticket when procurement object_id is null");
+  await call("/procurement/"+ticketLinkedRequest.id,{method:"PATCH",token:scopedManagerLogin.token,expected:404,body:{status:"under_review"}});
+  const managerNotices=await call("/notifications",{token:scopedManagerLogin.token});
+  assert.equal(managerNotices.items.some(item=>item.entity_type==="procurement"&&item.entity_id===ticketLinkedRequest.id),false,"ticket-linked procurement notification respects manager object scope");
+  const adminTicketNotice=(await call("/notifications",{token:login.token})).items.find(item=>item.entity_type==="procurement"&&item.entity_id===ticketLinkedRequest.id);
+  assert.ok(adminTicketNotice,"admin receives ticket-linked procurement notification");
+  await call("/notifications/"+adminTicketNotice.id+"/read",{method:"PATCH",token:scopedManagerLogin.token,expected:404});
   const claimableTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI self-claim ticket",description:"Verify employee self-assignment",objectId:object.id,priority:"normal"
   }});
