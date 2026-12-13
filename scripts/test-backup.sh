@@ -187,11 +187,6 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
 
 bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh"
 echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
-stop\nstart' ]] || {
-  echo "Backup failure left API/web stopped instead of restarting them." >&2
-  exit 1
-}
-
 # Exercise a complete restore with mocked Docker/Compose and a real tar archive.
 mkdir -p "$TMP/restore-backup" "$TMP/restore-bin" "$TMP/restore-uploads"
 printf 'valid database dump\n' > "$TMP/restore-backup/database.dump"
