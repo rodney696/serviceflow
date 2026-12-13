@@ -109,6 +109,12 @@ try{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
   assert.ok(ticket.id);
+  const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI restricted object",address:"Restricted street 2",notes:"Object scope smoke test"
+  }});
+  const restrictedTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI restricted object ticket",description:"Must be hidden from scoped employee",objectId:restrictedObject.id,priority:"normal"
+  }});
   const plannedAt=new Date(Date.now()+60*60*1000).toISOString();
   const deadlineAt=new Date(Date.now()+3*60*60*1000).toISOString();
   const scheduled=await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt,deadlineAt}});
@@ -157,6 +163,7 @@ try{
       [initialized.organization.id,outsider.rows[0].id,employeePermissions]
     );
     await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,ticket.id]);
+    await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,restrictedTicket.id]);
     const organization=await database.query(
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
       ["Isolated CI Organization","isolated-ci"]
@@ -172,9 +179,16 @@ try{
     );
   }finally{await database.end();}
 
+  await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:login.token,body:{restricted:true,objectIds:[object.id]}});
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  const scopedObjects=await call("/objects",{token:assignedLogin.token});
+  assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
+  await call(`/objects/${restrictedObject.id}`,{token:assignedLogin.token,expected:404});
+  await call(`/objects/${restrictedObject.id}/documents`,{token:assignedLogin.token,expected:404});
+  const scopedTickets=await call("/tickets",{token:assignedLogin.token});
+  assert.equal(scopedTickets.items.some(item=>item.id===restrictedTicket.id),false,"tickets on unassigned objects are hidden");
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
   assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
 
