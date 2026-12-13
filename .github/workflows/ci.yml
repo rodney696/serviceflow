@@ -44,6 +44,8 @@ jobs:
       - name: Check API JavaScript syntax
         run: |
           for file in server/src/*.js; do node --check "$file"; done
+      - name: Validate required environment and CORS policy
+        run: node server/scripts/test-config.js
       - name: Apply database migrations twice
         working-directory: server
         env:
