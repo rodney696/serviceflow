@@ -58,6 +58,16 @@ jobs:
           bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
           bash scripts/test-installer.sh
           bash scripts/test-backup.sh
+      - name: Test real PostgreSQL and uploads backup roundtrip
+        env:
+          PGPASSWORD: serviceflow-ci-password
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: serviceflow
+          PGDATABASE: serviceflow_ci
+        run: |
+          bash -n server/scripts/test-postgres-roundtrip.sh
+          bash server/scripts/test-postgres-roundtrip.sh
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-only-database-password
