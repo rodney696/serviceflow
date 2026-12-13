@@ -13,3 +13,4 @@ RUN mkdir -p /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp 
     && chown -R nginx:nginx /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 USER nginx
 EXPOSE 8080
+CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]
