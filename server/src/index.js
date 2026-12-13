@@ -169,7 +169,7 @@ app.get("/api/settings",requireAuth,async(req,res)=>{
 app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
   const parsed=z.object({modules:z.record(z.boolean())}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
-  const allowed=new Set(["procurement","documents","feedback","reports","calendar"]);
+  const allowed=new Set(["maintenance","procurement","documents","feedback","reports","calendar"]);
   if(Object.entries(parsed.data.modules).some(([key,value])=>!allowed.has(key)&&!(key==="maintenance"&&value===false)))return res.status(400).json({error:"Этот модуль пока недоступен для включения"});
   await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
   const result=await query("UPDATE organization_settings SET modules=modules||$1::jsonb,updated_at=now() WHERE organization_id=$2 RETURNING modules,updated_at",
@@ -255,6 +255,120 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
     [req.user.organization_id,req.params.id,req.user.role,req.user.id]
   );
   res.json({...result.rows[0],tickets:tickets.rows});
+});
+
+app.get("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requirePermission("maintenance.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT p.id,p.object_id,p.title,p.description,p.interval_days,p.next_due_at,p.assigned_to,p.is_active,p.created_at,p.updated_at,
+      o.name AS object_name,o.address AS object_address,u.full_name AS assignee_name,
+      (SELECT count(*)::int FROM maintenance_visits v WHERE v.plan_id=p.id) AS visits_count
+     FROM maintenance_plans p
+     JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
+     LEFT JOIN users u ON u.id=p.assigned_to
+     WHERE p.organization_id=$1 AND o.is_archived=false
+       AND ($2='admin' OR serviceflow_can_access_object($1,$3,p.object_id))
+       AND ($4 IN ('admin','manager','dispatcher') OR p.assigned_to IS NULL OR p.assigned_to=$3)
+     ORDER BY p.next_due_at,p.created_at DESC LIMIT 500`,
+    [req.user.organization_id,req.user.role,req.user.id,req.user.role]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requirePermission("maintenance.manage"),async(req,res)=>{
+  const parsed=z.object({
+    objectId:z.string().uuid(),title:z.string().trim().min(2).max(180),description:z.string().max(5000).optional().default(""),
+    intervalDays:z.number().int().min(1).max(3650),nextDueAt:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    assignedTo:z.string().uuid().nullable().optional()
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте параметры регламентного обслуживания"});
+  const v=parsed.data;
+  const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id))",[v.objectId,req.user.organization_id,req.user.role,req.user.id]);
+  if(!object.rowCount)return res.status(404).json({error:"Объект не найден"});
+  if(v.assignedTo){
+    const member=await query("SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true",[req.user.organization_id,v.assignedTo]);
+    if(!member.rowCount)return res.status(400).json({error:"Ответственный не состоит в организации"});
+  }
+  const result=await query(
+    `INSERT INTO maintenance_plans(organization_id,object_id,title,description,interval_days,next_due_at,assigned_to,created_by)
+     VALUES($1,$2,$3,$4,$5,$6::date,$7,$8) RETURNING *`,
+    [req.user.organization_id,v.objectId,v.title,v.description,v.intervalDays,v.nextDueAt,v.assignedTo||null,req.user.id]
+  );
+  if(v.assignedTo)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначено плановое обслуживание',$3,'maintenance_plan',$4)",
+    [req.user.organization_id,v.assignedTo,v.title,result.rows[0].id]);
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'maintenance.plan_created','object',$3,$4)",
+    [req.user.organization_id,req.user.id,v.objectId,JSON.stringify({planId:result.rows[0].id,title:v.title,nextDueAt:v.nextDueAt})]);
+  res.status(201).json(result.rows[0]);
+});
+
+app.patch("/api/maintenance/plans/:id",requireAuth,requireModule("maintenance"),requirePermission("maintenance.manage"),async(req,res)=>{
+  const parsed=z.object({
+    title:z.string().trim().min(2).max(180).optional(),description:z.string().max(5000).optional(),
+    intervalDays:z.number().int().min(1).max(3650).optional(),nextDueAt:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+    assignedTo:z.string().uuid().nullable().optional(),isActive:z.boolean().optional()
+  }).strict().safeParse(req.body);
+  if(!parsed.success||!Object.keys(parsed.data||{}).length)return res.status(400).json({error:"Нет корректных изменений"});
+  const current=await query(
+    "SELECT p.* FROM maintenance_plans p WHERE p.id=$1 AND p.organization_id=$2 AND ($3='admin' OR serviceflow_can_access_object($2,$4,p.object_id))",
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
+  if(!current.rowCount)return res.status(404).json({error:"План обслуживания не найден"});
+  const v=parsed.data;
+  if(v.assignedTo){
+    const member=await query("SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true",[req.user.organization_id,v.assignedTo]);
+    if(!member.rowCount)return res.status(400).json({error:"Ответственный не состоит в организации"});
+  }
+  const updated=await query(
+    `UPDATE maintenance_plans SET
+      title=COALESCE($3,title),description=COALESCE($4,description),interval_days=COALESCE($5,interval_days),
+      next_due_at=COALESCE($6::date,next_due_at),assigned_to=CASE WHEN $7 THEN $8::uuid ELSE assigned_to END,
+      is_active=COALESCE($9,is_active),updated_at=now()
+     WHERE id=$1 AND organization_id=$2 RETURNING *`,
+    [req.params.id,req.user.organization_id,v.title??null,v.description??null,v.intervalDays??null,v.nextDueAt??null,Object.hasOwn(v,"assignedTo"),v.assignedTo??null,v.isActive??null]
+  );
+  if(Object.hasOwn(v,"assignedTo")&&v.assignedTo&&v.assignedTo!==current.rows[0].assigned_to)
+    await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначено плановое обслуживание',$3,'maintenance_plan',$4)",
+      [req.user.organization_id,v.assignedTo,updated.rows[0].title,req.params.id]);
+  res.json(updated.rows[0]);
+});
+
+app.post("/api/maintenance/plans/:id/complete",requireAuth,requireModule("maintenance"),requirePermission("maintenance.complete"),async(req,res)=>{
+  const parsed=z.object({performedAt:z.string().datetime().optional(),findings:z.string().max(10000).optional().default(""),workDone:z.string().trim().min(1).max(10000),nextDueAt:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите выполненные работы"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const plan=await client.query(
+      "SELECT * FROM maintenance_plans WHERE id=$1 AND organization_id=$2 AND is_active=true AND ($3='admin' OR serviceflow_can_access_object($2,$4,object_id)) FOR UPDATE",
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!plan.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Активный план обслуживания не найден"});}
+    const p=plan.rows[0];
+    if(!["admin","manager","dispatcher"].includes(req.user.role)&&p.assigned_to&&p.assigned_to!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Это обслуживание назначено другому сотруднику"});}
+    const performedAt=parsed.data.performedAt||new Date().toISOString();
+    const visit=await client.query(
+      `INSERT INTO maintenance_visits(organization_id,plan_id,object_id,performed_by,performed_at,findings,work_done,next_due_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE($8::date,($5::date+p.interval_days)::date)) RETURNING *`,
+      [req.user.organization_id,p.id,p.object_id,req.user.id,performedAt,parsed.data.findings,parsed.data.workDone,parsed.data.nextDueAt||null]
+    );
+    await client.query("UPDATE maintenance_plans SET next_due_at=$2,updated_at=now() WHERE id=$1",[p.id,visit.rows[0].next_due_at]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'maintenance.visit_completed','object',$3,$4)",
+      [req.user.organization_id,req.user.id,p.object_id,JSON.stringify({planId:p.id,visitId:visit.rows[0].id,title:p.title,nextDueAt:visit.rows[0].next_due_at})]);
+    await client.query("COMMIT");
+    res.status(201).json({visit:visit.rows[0],nextDueAt:visit.rows[0].next_due_at});
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+});
+
+app.get("/api/maintenance/plans/:id/visits",requireAuth,requireModule("maintenance"),requirePermission("maintenance.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT v.id,v.plan_id,v.object_id,v.performed_at,v.findings,v.work_done,v.next_due_at,u.full_name AS performed_by_name
+     FROM maintenance_visits v LEFT JOIN users u ON u.id=v.performed_by
+     JOIN maintenance_plans p ON p.id=v.plan_id AND p.organization_id=v.organization_id
+     WHERE v.plan_id=$1 AND v.organization_id=$2 AND ($3='admin' OR serviceflow_can_access_object($2,$4,v.object_id))
+     ORDER BY v.performed_at DESC LIMIT 100`,
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+  );
+  res.json({items:result.rows});
 });
 
 app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.view"), async (req,res) => {
