@@ -197,6 +197,8 @@ try{
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
   assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
 
+  const inheritedScopeSettings=await call("/users/"+(await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"}})).user.id+"/object-access",{token:login.token});
+  assert.equal(inheritedScopeSettings.overrideEnabled,false,"users without an individual setting inherit role access");
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"employee",restricted:true,objectIds:[object.id]}});
   const roleScope=await call("/settings/role-object-access?role=employee",{token:login.token});
   assert.equal(roleScope.restricted,true,"role-level object restriction is persisted");
