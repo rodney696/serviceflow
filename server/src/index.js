@@ -839,6 +839,39 @@ app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
   res.json({restricted:parsed.data.restricted,overrideEnabled:parsed.data.overrideEnabled,objectIds:uniqueIds});
 });
 
+app.get("/api/settings/role-permissions",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const role=z.enum(["manager","dispatcher","employee"]).safeParse(req.query.role);
+  if(!role.success)return res.status(400).json({error:"Укажите корректную роль"});
+  const result=await query("SELECT permissions FROM role_permissions WHERE organization_id=$1 AND role=$2",[req.user.organization_id,role.data]);
+  res.json({role:role.data,permissions:result.rows[0]?.permissions||defaultRolePermissions[role.data]});
+});
+
+app.put("/api/settings/role-permissions",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),permissions:z.record(z.boolean())}).safeParse(req.body);
+  if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))
+    return res.status(400).json({error:"Проверьте набор разрешений роли"});
+  const normalized=Object.fromEntries([...allowedPermissionKeys].map(key=>[key,parsed.data.permissions[key]===true]));
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query(
+      "INSERT INTO role_permissions(organization_id,role,permissions,updated_at) VALUES($1,$2,$3::jsonb,now()) ON CONFLICT(organization_id,role) DO UPDATE SET permissions=EXCLUDED.permissions,updated_at=now()",
+      [req.user.organization_id,parsed.data.role,JSON.stringify(normalized)]
+    );
+    await client.query(
+      "UPDATE memberships SET permissions=$1::jsonb WHERE organization_id=$2 AND role=$3 AND permissions_customized=false",
+      [JSON.stringify(normalized),req.user.organization_id,parsed.data.role]
+    );
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'role.permissions_updated','organization',$1,$3)",
+      [req.user.organization_id,req.user.id,JSON.stringify({role:parsed.data.role,permissions:normalized})]
+    );
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+  res.json({role:parsed.data.role,permissions:normalized});
+});
+
 app.get("/api/settings/role-object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
   const role=z.enum(["manager","dispatcher","employee"]).safeParse(req.query.role);
   if(!role.success)return res.status(400).json({error:"Укажите корректную роль"});
@@ -882,7 +915,7 @@ app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.ma
   if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять права другого администратора"});
   if(target.rows[0].role==="admin"&&parsed.data.role)return res.status(400).json({error:"Нельзя изменить роль администратора через управление сотрудниками"});
   const result=await query(
-    `UPDATE memberships SET permissions=$1,role=COALESCE($2,role)
+    `UPDATE memberships SET permissions=$1,role=COALESCE($2,role),permissions_customized=true
      WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions`,
     [JSON.stringify(parsed.data.permissions),parsed.data.role||null,req.params.id,req.user.organization_id]
   );
@@ -953,7 +986,7 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
     }
     const membership=await client.query(
       `INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4)
-       ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,is_active=true RETURNING organization_id,role`,
+       ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=false,is_active=true RETURNING organization_id,role`,
       [i.organization_id,userId,i.role,JSON.stringify(i.permissions)]
     );
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
