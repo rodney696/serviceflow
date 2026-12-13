@@ -49,8 +49,7 @@ async function requireTicketVisibility(req,res,next){
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
      AND ($3='admin' OR t.object_id IS NULL
-       OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=t.object_id))`,
+       OR serviceflow_can_access_object($2,$4,t.object_id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
@@ -70,8 +69,7 @@ function requireModule(moduleName){
 async function requireObjectInOrganization(req,res,next){
   const found=await query(
     `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
-     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+     AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!found.rowCount)return res.status(404).json({error:"Объект не найден"});
@@ -189,8 +187,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      LEFT JOIN users u ON u.id=t.assignee_id
      WHERE t.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL
-         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))
+         OR serviceflow_can_access_object($1,$2,t.object_id))
      ORDER BY t.created_at DESC LIMIT 200`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -211,8 +208,7 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   if(v.objectId){
     const object=await query(
       `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
-       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
       [v.objectId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!object.rowCount) return res.status(400).json({error:"Объект недоступен или не найден"});
@@ -235,8 +231,7 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
   const result=await query(
     `SELECT id,name,address,contact_name,contact_phone,notes,created_at
      FROM objects o WHERE organization_id=$1 AND is_archived=false
-       AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))
+       AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
      ORDER BY name LIMIT 500`,
     [req.user.organization_id,req.user.role,req.user.id]
   );
@@ -248,8 +243,7 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
   const result=await query(
     `SELECT id,name,address,contact_name,contact_phone,notes,created_at,updated_at
      FROM objects o WHERE id=$1 AND organization_id=$2 AND is_archived=false
-       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount) return res.status(404).json({error:"Объект не найден"});
@@ -266,8 +260,7 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
 app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const owns=await query(
     `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
-     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+     AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
@@ -292,8 +285,7 @@ app.post("/api/objects/:id/comments", requireAuth, requireModule("feedback"), re
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
   const owns=await query(
     `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
-     AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-       OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+     AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
@@ -350,8 +342,7 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
        LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1
          AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($3='admin' OR t.object_id IS NULL
-           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id))`,
+           OR serviceflow_can_access_object($1,$2,t.object_id))`,
       [req.user.organization_id,req.user.id,req.user.role]
     );
     items.push(...tickets.rows);
@@ -362,8 +353,7 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
         ('Объект · '||o.name) AS subject,o.name AS object_name
        FROM object_comments c JOIN objects o ON o.id=c.object_id AND o.organization_id=c.organization_id
        LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1 AND o.is_archived=false
-         AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
-           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))`,
+         AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))`,
       [req.user.organization_id,req.user.role,req.user.id]
     );
     items.push(...objects.rows);
@@ -378,8 +368,7 @@ app.get("/api/documents",requireAuth,requireModule("documents"),requirePermissio
      FROM object_documents d JOIN objects o ON o.id=d.object_id AND o.organization_id=d.organization_id
      LEFT JOIN users u ON u.id=d.uploaded_by
      WHERE d.organization_id=$1 AND o.is_archived=false
-       AND ($2='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$3 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$3 AND a.object_id=o.id))
+       AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
      ORDER BY d.created_at DESC LIMIT 500`,
     [req.user.organization_id,req.user.role,req.user.id]
   );
@@ -644,14 +633,14 @@ app.get("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
   const member=await query("SELECT role FROM memberships WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
   if(!member.rowCount)return res.status(404).json({error:"Пользователь не найден"});
   const [settings,assigned]=await Promise.all([
-    query("SELECT restricted FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]),
+    query("SELECT restricted,override_enabled FROM user_object_access_settings WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]),
     query("SELECT object_id FROM user_object_access WHERE organization_id=$1 AND user_id=$2 ORDER BY object_id",[req.user.organization_id,req.params.id])
   ]);
-  res.json({restricted:settings.rows[0]?.restricted===true,objectIds:assigned.rows.map(row=>row.object_id)});
+  res.json({restricted:settings.rows[0]?.restricted===true,overrideEnabled:settings.rows[0]?.override_enabled!==false,objectIds:assigned.rows.map(row=>row.object_id)});
 });
 
 app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
-  const parsed=z.object({restricted:z.boolean(),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
+  const parsed=z.object({restricted:z.boolean(),overrideEnabled:z.boolean().optional().default(true),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте список доступных объектов"});
   const member=await query("SELECT role FROM memberships WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
   if(!member.rowCount)return res.status(404).json({error:"Пользователь не найден"});
@@ -662,9 +651,9 @@ app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    await client.query(`INSERT INTO user_object_access_settings(organization_id,user_id,restricted,updated_at)
-      VALUES($1,$2,$3,now()) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=EXCLUDED.restricted,updated_at=now()`,
-      [req.user.organization_id,req.params.id,parsed.data.restricted]);
+    await client.query(`INSERT INTO user_object_access_settings(organization_id,user_id,restricted,override_enabled,updated_at)
+      VALUES($1,$2,$3,$4,now()) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=EXCLUDED.restricted,override_enabled=EXCLUDED.override_enabled,updated_at=now()`,
+      [req.user.organization_id,req.params.id,parsed.data.restricted,parsed.data.overrideEnabled]);
     await client.query("DELETE FROM user_object_access WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
     if(uniqueIds.length)await client.query("INSERT INTO user_object_access(organization_id,user_id,object_id) SELECT $1,$2,unnest($3::uuid[])",[req.user.organization_id,req.params.id,uniqueIds]);
     await client.query("COMMIT");
@@ -672,7 +661,39 @@ app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
   finally{client.release();}
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.object_access_changed','user',$3,$4)",
     [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({restricted:parsed.data.restricted,objectIds:uniqueIds})]);
-  res.json({restricted:parsed.data.restricted,objectIds:uniqueIds});
+  res.json({restricted:parsed.data.restricted,overrideEnabled:parsed.data.overrideEnabled,objectIds:uniqueIds});
+});
+
+app.get("/api/settings/role-object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const role=z.enum(["manager","dispatcher","employee"]).safeParse(req.query.role);
+  if(!role.success)return res.status(400).json({error:"Укажите корректную роль"});
+  const [settings,assigned]=await Promise.all([
+    query("SELECT restricted FROM role_object_access_settings WHERE organization_id=$1 AND role=$2",[req.user.organization_id,role.data]),
+    query("SELECT object_id FROM role_object_access WHERE organization_id=$1 AND role=$2 ORDER BY object_id",[req.user.organization_id,role.data])
+  ]);
+  res.json({role:role.data,restricted:settings.rows[0]?.restricted===true,objectIds:assigned.rows.map(row=>row.object_id)});
+});
+
+app.put("/api/settings/role-object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),restricted:z.boolean(),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте настройки доступа роли"});
+  const uniqueIds=[...new Set(parsed.data.objectIds)];
+  const owned=uniqueIds.length?await query("SELECT id FROM objects WHERE organization_id=$1 AND id=ANY($2::uuid[]) AND is_archived=false",[req.user.organization_id,uniqueIds]):{rows:[]};
+  if(owned.rows.length!==uniqueIds.length)return res.status(400).json({error:"Список содержит объект из другой организации или архивный объект"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO role_object_access_settings(organization_id,role,restricted,updated_at)
+      VALUES($1,$2,$3,now()) ON CONFLICT(organization_id,role) DO UPDATE SET restricted=EXCLUDED.restricted,updated_at=now()`,
+      [req.user.organization_id,parsed.data.role,parsed.data.restricted]);
+    await client.query("DELETE FROM role_object_access WHERE organization_id=$1 AND role=$2",[req.user.organization_id,parsed.data.role]);
+    if(uniqueIds.length)await client.query("INSERT INTO role_object_access(organization_id,role,object_id) SELECT $1,$2,unnest($3::uuid[])",[req.user.organization_id,parsed.data.role,uniqueIds]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'role.object_access_changed','organization',$1,$3)",
+    [req.user.organization_id,req.user.id,JSON.stringify({role:parsed.data.role,restricted:parsed.data.restricted,objectIds:uniqueIds})]);
+  res.json({role:parsed.data.role,restricted:parsed.data.restricted,objectIds:uniqueIds});
 });
 
 app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
@@ -783,8 +804,7 @@ app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePe
      LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
      WHERE p.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR p.requested_by=$2)
        AND (p.object_id IS NULL OR $3='admin'
-         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=p.object_id))
+         OR serviceflow_can_access_object($1,$2,p.object_id))
      ORDER BY p.created_at DESC LIMIT 300`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -806,8 +826,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   if(v.objectId){
     const object=await query(
       `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
-       AND ($3='admin' OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=o.id))`,
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
       [v.objectId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!object.rowCount)return res.status(400).json({error:"Объект недоступен или не найден"});
@@ -817,8 +836,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
       `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
        AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL
-         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$4 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$4 AND a.object_id=t.object_id))`,
+         OR serviceflow_can_access_object($2,$4,t.object_id))`,
       [v.ticketId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
@@ -881,13 +899,11 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
      WHERE n.organization_id=$1 AND (n.user_id=$2 OR n.user_id IS NULL)
        AND (n.entity_type NOT IN ('object','ticket') OR n.entity_id IS NULL
          OR (n.entity_type='object' AND ($3='admin'
-           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=n.entity_id)))
+           OR serviceflow_can_access_object($1,$2,n.entity_id)))
          OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1
            AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
            AND ($3='admin' OR t.object_id IS NULL
-             OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$1 AND s.user_id=$2 AND s.restricted=true)
-             OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$1 AND a.user_id=$2 AND a.object_id=t.object_id)))))
+             OR serviceflow_can_access_object($1,$2,t.object_id)))))
      ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id,req.user.role]
   );
@@ -899,13 +915,11 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
     `SELECT n.id,n.user_id FROM notifications n WHERE n.id=$1 AND n.organization_id=$2 AND (n.user_id=$3 OR n.user_id IS NULL)
      AND (n.entity_type NOT IN ('object','ticket') OR n.entity_id IS NULL
        OR (n.entity_type='object' AND ($4='admin'
-         OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$3 AND s.restricted=true)
-         OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=n.entity_id)))
+         OR serviceflow_can_access_object($2,$3,n.entity_id)))
        OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
          AND ($4 IN ('admin','manager','dispatcher') OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($4='admin' OR t.object_id IS NULL
-           OR NOT EXISTS(SELECT 1 FROM user_object_access_settings s WHERE s.organization_id=$2 AND s.user_id=$3 AND s.restricted=true)
-           OR EXISTS(SELECT 1 FROM user_object_access a WHERE a.organization_id=$2 AND a.user_id=$3 AND a.object_id=t.object_id)))))`,
+           OR serviceflow_can_access_object($2,$3,t.object_id)))))`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
