@@ -122,7 +122,7 @@ export default function App(){
     try{
       const results=await Promise.all([request("/objects/"+object.id,token),request("/objects/"+object.id+"/activity",token)]);
       setSelectedObject(results[0]);setObjectTickets(results[0].tickets||[]);setObjectTimeline(modules.feedback?(results[1].items||[]):(results[1].items||[]).filter((event:any)=>event.event_type!=="comment"));
-      if(user?.role==="admin"||user?.permissions?.["documents.view"]){const docs=await request("/objects/"+object.id+"/documents",token);setObjectDocuments(docs.items||[]);}
+      if(modules.documents&&(user?.role==="admin"||user?.permissions?.["documents.view"])){const docs=await request("/objects/"+object.id+"/documents",token);setObjectDocuments(docs.items||[]);}
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось открыть карточку объекта");}
   }
   async function uploadObjectDocument(file?:File){
@@ -155,11 +155,13 @@ export default function App(){
   async function openTicket(ticket:Ticket){
     setSelectedTicket(ticket);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);
     try{
-      const [reports,comments]=await Promise.all([
+      const [reports,comments]=await Promise.allSettled([
         request("/tickets/"+ticket.id+"/reports",token),
-        request("/tickets/"+ticket.id+"/comments",token)
+        modules.feedback?request("/tickets/"+ticket.id+"/comments",token):Promise.resolve({items:[]})
       ]);
-      setTicketReports(reports.items||[]);setTicketComments(comments.items||[]);setTicketComment("");
+      if(reports.status==="fulfilled")setTicketReports(reports.value.items||[]);
+      if(comments.status==="fulfilled")setTicketComments(comments.value.items||[]);
+      setTicketComment("");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить историю заявки");}
   }
   async function submitTicketComment(e:FormEvent){
