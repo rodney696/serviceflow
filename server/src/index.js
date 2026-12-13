@@ -265,6 +265,36 @@ app.get("/api/objects/:id/documents",requireAuth,requirePermission("documents.vi
   res.json({items:result.rows});
 });
 
+app.get("/api/feedback",requireAuth,async(req,res)=>{
+  const canTickets=req.user.role==="admin"||req.user.permissions?.["tickets.view"]===true;
+  const canObjects=req.user.role==="admin"||req.user.permissions?.["objects.view"]===true;
+  if(!canTickets&&!canObjects)return res.status(403).json({error:"Недостаточно прав"});
+  const items=[];
+  if(canTickets){
+    const tickets=await query(
+      `SELECT c.id,c.body,c.created_at,u.full_name AS author_name,'ticket' AS entity_type,t.id AS entity_id,
+        ('Заявка #'||t.number||' · '||t.title) AS subject,o.name AS object_name
+       FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id AND t.organization_id=c.organization_id
+       LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
+       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1`,
+      [req.user.organization_id]
+    );
+    items.push(...tickets.rows);
+  }
+  if(canObjects){
+    const objects=await query(
+      `SELECT c.id,c.body,c.created_at,u.full_name AS author_name,'object' AS entity_type,o.id AS entity_id,
+        ('Объект · '||o.name) AS subject,o.name AS object_name
+       FROM object_comments c JOIN objects o ON o.id=c.object_id AND o.organization_id=c.organization_id
+       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1 AND o.is_archived=false`,
+      [req.user.organization_id]
+    );
+    items.push(...objects.rows);
+  }
+  items.sort((a,b)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime());
+  res.json({items:items.slice(0,300)});
+});
+
 app.get("/api/documents",requireAuth,requirePermission("documents.view"),async(req,res)=>{
   const result=await query(
     `SELECT d.id,d.object_id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by,o.name AS object_name
