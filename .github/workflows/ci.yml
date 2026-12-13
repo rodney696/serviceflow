@@ -63,7 +63,7 @@ jobs:
       - name: Test self-host installer and backup safety
         run: |
           bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
-          bash scripts/test-installer.sh
+          sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
       - name: Test real PostgreSQL and uploads backup roundtrip
         env:
