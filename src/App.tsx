@@ -12,15 +12,17 @@ type Site = { id:string; name:string; address?:string; notes?:string; contact_na
 type Notice = { id:string; title:string; body:string; created_at:string; read_at?:string };
 type Purchase = {id:string;item_name:string;quantity:string;unit:string;reason:string;comment:string;status:string;pickup_location?:string;responsible_name?:string;requester_name?:string;object_name?:string;created_at:string};
 const API="/api";
-const nav = [
+const nav: {label:string;icon:any;module?:string}[] = [
   { label:"Главная", icon:Home },{label:"Заявки",icon:ClipboardList},
-  {label:"Объекты",icon:Building2},{label:"Календарь",icon:CalendarDays},
-  {label:"Обслуживание",icon:Activity},{label:"Закупки",icon:ShoppingBag},
-  {label:"Обратная связь",icon:LifeBuoy},{label:"Документы",icon:FileText},
-  {label:"Сотрудники",icon:Users},{label:"Отчёты",icon:ChartNoAxesColumn},
+  {label:"Объекты",icon:Building2},{label:"Календарь",icon:CalendarDays,module:"calendar"},
+  {label:"Обслуживание",icon:Activity,module:"maintenance"},{label:"Закупки",icon:ShoppingBag,module:"procurement"},
+  {label:"Обратная связь",icon:LifeBuoy,module:"feedback"},{label:"Документы",icon:FileText,module:"documents"},
+  {label:"Сотрудники",icon:Users},{label:"Отчёты",icon:ChartNoAxesColumn,module:"reports"},
   {label:"Настройки",icon:Settings}
 ];
-const permissionOptions=[{key:"tickets.view",label:"Просмотр заявок",description:"Видеть доступные заявки организации"},{key:"tickets.create",label:"Создание заявок",description:"Создавать новые заявки"},{key:"tickets.edit",label:"Изменение заявок",description:"Менять статусы и данные заявок"},{key:"tickets.assign",label:"Назначение исполнителей",description:"Назначать и переназначать сотрудников на заявки"},{key:"tickets.comment",label:"Комментарии к заявкам",description:"Отправлять обратную связь"},{key:"tickets.claim",label:"Самостоятельно принимать заявки",description:"Брать свободные заявки в работу"},{key:"objects.view",label:"Просмотр объектов",description:"Видеть карточки объектов"},{key:"objects.create",label:"Создание объектов",description:"Добавлять новые объекты"},{key:"objects.comment",label:"Обратная связь по объектам",description:"Оставлять комментарии и замечания в карточках объектов"},{key:"documents.view",label:"Просмотр документов",description:"Открывать документы объектов"},{key:"documents.upload",label:"Добавление документов",description:"Загружать документы в карточки объектов"},{key:"documents.delete",label:"Удаление документов",description:"Удалять документы объектов"},{key:"users.view",label:"Просмотр сотрудников",description:"Видеть список команды"},{key:"users.invite",label:"Приглашение сотрудников",description:"Создавать приглашения без права назначать администратора"},{key:"users.manage",label:"Блокировка учётных записей",description:"Включать и отключать доступ пользователей"},{key:"users.manage_permissions",label:"Управление правами",description:"Изменять индивидуальные разрешения пользователей"},{key:"procurement.view",label:"Просмотр запросов оборудования",description:"Видеть заявки на закупку"},{key:"procurement.create",label:"Создание запросов оборудования",description:"Запрашивать материалы и оборудование"},{key:"procurement.review",label:"Согласование закупок",description:"Менять статусы и сообщать о поступлении"},{key:"procurement.receive",label:"Подтверждение получения",description:"Подтверждать получение заказанного оборудования"}];
+const permissionOptions=[{key:"tickets.view",label:"Просмотр заявок",description:"Видеть доступные заявки организации"},{key:"tickets.create",label:"Создание заявок",description:"Создавать новые заявки"},{key:"tickets.edit",label:"Изменение заявок",description:"Менять статусы и данные заявок"},{key:"tickets.assign",label:"Назначение исполнителей",description:"Назначать и переназначать сотрудников на заявки"},{key:"tickets.comment",label:"Комментарии к заявкам",description:"Отправлять обратную связь"},{key:"tickets.claim",label:"Самостоятельно принимать заявки",description:"Брать свободные заявки в работу"},{key:"objects.view",label:"Просмотр объектов",description:"Видеть карточки объектов"},{key:"objects.create",label:"Создание объектов",description:"Добавлять новые объекты"},{key:"objects.comment",label:"Обратная связь по объектам",description:"Оставлять комментарии и замечания в карточках объектов"},{key:"documents.view",label:"Просмотр документов",description:"Открывать документы объектов"},{key:"documents.upload",label:"Добавление документов",description:"Загружать документы в карточки объектов"},{key:"documents.delete",label:"Удаление документов",description:"Удалять документы объектов"},{key:"users.view",label:"Просмотр сотрудников",description:"Видеть список команды"},{key:"users.invite",label:"Приглашение сотрудников",description:"Создавать приглашения без права назначать администратора"},{key:"users.manage",label:"Блокировка учётных записей",description:"Включать и отключать доступ пользователей"},{key:"users.manage_permissions",label:"Управление правами",description:"Изменять индивидуальные разрешения пользователей"},{key:"settings.manage",label:"Управление модулями",description:"Включать и отключать разделы организации"},{key:"procurement.view",label:"Просмотр запросов оборудования",description:"Видеть заявки на закупку"},{key:"procurement.create",label:"Создание запросов оборудования",description:"Запрашивать материалы и оборудование"},{key:"procurement.review",label:"Согласование закупок",description:"Менять статусы и сообщать о поступлении"},{key:"procurement.receive",label:"Подтверждение получения",description:"Подтверждать получение заказанного оборудования"}];
+const defaultModules:Record<string,boolean>={maintenance:false,procurement:true,documents:true,feedback:true,reports:false,calendar:true};
+const moduleLabels:Record<string,string>={maintenance:"Обслуживание",procurement:"Запросы оборудования",documents:"Документы объектов",feedback:"Обратная связь",reports:"Отчёты",calendar:"Календарь"};
 const purchaseStatus:Record<string,string>={new:"Новый",under_review:"На рассмотрении",needs_clarification:"Нужно уточнение",approved:"Согласован",rejected:"Отклонён",ordered:"Заказан",ready_for_pickup:"Готов к получению",received:"Получен"};
 const statusNames:Record<string,string>={new:"Новая",accepted:"Принята",in_progress:"В работе",waiting_equipment:"Ожидает оборудование",completed:"Выполнена",cancelled:"Отменена"};
 const statusTone:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
@@ -35,6 +37,7 @@ export default function App(){
   const [user,setUser]=useState<User|null>(null);
   const [setup,setSetup]=useState<boolean|null>(null);
   const [active,setActive]=useState("Главная");
+  const [modules,setModules]=useState<Record<string,boolean>>(defaultModules);
   const [mobileOpen,setMobileOpen]=useState(false);
   const [query,setQuery]=useState("");
   const [notice,setNotice]=useState("");
@@ -72,13 +75,14 @@ export default function App(){
     setLoading(true);
     try{
       const results=await Promise.allSettled([
-        request("/tickets",t),request("/objects",t),request("/notifications",t),request("/users",t),request("/procurement",t)
+        request("/tickets",t),request("/objects",t),request("/notifications",t),request("/users",t),request("/procurement",t),request("/settings",t)
       ]);
       if(results[0].status==="fulfilled")setTickets(results[0].value.items||[]);
       if(results[1].status==="fulfilled")setObjects(results[1].value.items||[]);
       if(results[2].status==="fulfilled")setNotifications(results[2].value.items||[]);
       if(results[3].status==="fulfilled")setEmployees(results[3].value.items||[]);
       if(results[4].status==="fulfilled")setPurchases(results[4].value.items||[]);
+      if(results[5].status==="fulfilled")setModules({...defaultModules,...results[5].value.modules});
     }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
     finally{setLoading(false);}
   }
@@ -210,6 +214,14 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось обновить запрос");}
   }
   async function confirmPickupReady(){if(!pickupTarget)return;try{await request("/procurement/"+pickupTarget.id,token,{method:"PATCH",body:JSON.stringify({status:"ready_for_pickup",pickupLocation,responsibleName:pickupResponsible})});setPickupTarget(null);setNotice("Сотрудник уведомлён: оборудование готово к получению");await loadData(token);}catch(err){setNotice(err instanceof Error?err.message:"Не удалось обновить запрос");}}
+  async function saveModuleSettings(){
+    try{
+      const data=await request("/settings/modules",token,{method:"PATCH",body:JSON.stringify({modules})});
+      setModules({...defaultModules,...data.modules});
+      if(nav.some(item=>item.label===active&&item.module&&data.modules[item.module]===false))setActive("Главная");
+      setNotice("Настройки модулей сохранены для организации");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить настройки");}
+  }
   async function toggleEmployeeActive(person:any){
     try{
       await request("/users/"+person.id+"/active",token,{method:"PATCH",body:JSON.stringify({isActive:!person.is_active})});
@@ -265,7 +277,7 @@ export default function App(){
     <aside className={mobileOpen?"sidebar open":"sidebar"}>
       <div className="brand"><div className="brand-mark"><Activity size={22}/></div><div><b>ServiceFlow</b><span>Рабочее пространство</span></div><button className="mobile-close" onClick={()=>setMobileOpen(false)}><X/></button></div>
       <div className="workspace"><span className="workspace-dot"/> {auth.organizationName||"Моя организация"} <ChevronDown size={15}/></div>
-      <nav>{nav.map(item=><button key={item.label} className={active===item.label?"nav-item active":"nav-item"} onClick={()=>{setActive(item.label);setMobileOpen(false);}}><item.icon size={18}/><span>{item.label}</span>{item.label==="Заявки"&&tickets.length>0&&<em>{tickets.length}</em>}</button>)}</nav>
+      <nav>{nav.filter(item=>!item.module||modules[item.module]!==false).map(item=><button key={item.label} className={active===item.label?"nav-item active":"nav-item"} onClick={()=>{setActive(item.label);setMobileOpen(false);}}><item.icon size={18}/><span>{item.label}</span>{item.label==="Заявки"&&tickets.length>0&&<em>{tickets.length}</em>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="status-dot"/><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div>
     </aside>
     {mobileOpen&&<button className="scrim" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"/>}
@@ -288,6 +300,7 @@ export default function App(){
         {active==="Закупки"&&<section className="panel"><div className="panel-head"><div className="panel-title"><ShoppingBag/><h2>Запросы оборудования ({purchases.length})</h2></div><button className="primary-action compact" onClick={()=>{setForm({quantity:"1",unit:"шт."});setModal("procurement");}}><Plus size={16}/> Новый запрос</button></div><div className="table-wrap"><table><thead><tr><th>Позиция</th><th>Объект</th><th>Количество</th><th>Инициатор</th><th>Статус</th><th>Получение</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td><b>{p.item_name}</b><small className="table-sub">{p.reason}</small></td><td>{p.object_name||"—"}</td><td>{p.quantity} {p.unit}</td><td>{p.requester_name||"Вы"}</td><td><span className={"status "+(p.status==="ready_for_pickup"?"green":p.status==="rejected"?"gray":p.status==="new"?"blue":"violet")}>{purchaseStatus[p.status]||p.status}</span>{user.role!=="employee"&&<select className="inline-status" value={p.status} onChange={e=>updatePurchase(p.id,e.target.value)}><option value="under_review">На рассмотрении</option><option value="needs_clarification">Нужно уточнение</option><option value="approved">Согласован</option><option value="rejected">Отклонён</option><option value="ordered">Заказан</option><option value="ready_for_pickup">Готов к получению</option></select>}</td><td>{p.pickup_location||"—"}{p.responsible_name&&<small className="table-sub">Ответственный: {p.responsible_name}</small>}{p.status==="ready_for_pickup"&&<button className="claim-button" onClick={()=>updatePurchase(p.id,"received")}>Получено</button>}</td></tr>)}</tbody></table>{purchases.length===0&&<Empty text="Запросов пока нет. Здесь появятся заявки сотрудников на оборудование."/>}</div></section>}
         {active==="Календарь"&&<section className="panel calendar-panel"><div className="panel-head"><div className="panel-title"><CalendarDays/><h2>План работ и сроки</h2></div><span className="calendar-caption">Плановые выезды и крайние сроки по доступным вам заявкам</span></div><CalendarAgenda tickets={tickets} onOpen={openTicket}/></section>}
         {active==="Уведомления"&&<section className="panel"><div className="panel-head"><div className="panel-title"><Bell/><h2>Уведомления</h2></div><button className="text-button" onClick={()=>loadData(token)}><RefreshCw size={14}/> Обновить</button></div>{notifications.map(n=><div className={"event-row notification-row "+(n.read_at?"is-read":"is-unread")} key={n.id}><div className="event-icon blue"><Bell size={17}/></div><div className="event-copy"><b>{n.title}</b><span>{n.body}</span></div><time>{new Date(n.created_at).toLocaleString("ru-RU")}</time>{!n.read_at&&<button className="notification-read" onClick={()=>markNotificationRead(n.id)}>Прочитано</button>}</div>)}{notifications.length===0&&<Empty text="Новых уведомлений пока нет."/>}</section>}
+        {active==="Настройки"&&<section className="panel settings-panel"><div className="panel-head"><div className="panel-title"><Settings/><h2>Настройки организации</h2></div></div>{(user.role==="admin"||user.permissions?.["settings.manage"])&&<div className="settings-module-list"><p>Включайте только те разделы, которые нужны вашей организации. Скрытые модули не отображаются в рабочем меню.</p>{Object.entries(moduleLabels).map(([key,label])=><label className="settings-module-option" key={key}><span><b>{label}</b><small>{key==="maintenance"?"Плановое обслуживание и регламентные работы":key==="procurement"?"Запросы на оборудование и уведомления о поступлении":key==="documents"?"Файлы и документы карточек объектов":key==="feedback"?"Обсуждения и обратная связь по заявкам и объектам":key==="reports"?"Сводная аналитика и отчётность":"Плановые выезды и сроки выполнения"}</small></span><input type="checkbox" checked={modules[key]!==false} onChange={e=>setModules(current=>({...current,[key]:e.target.checked}))}/></label>)}<button className="primary-action" onClick={saveModuleSettings}>Сохранить настройки</button></div>}{user.role!=="admin"&&!user.permissions?.["settings.manage"]&&<Empty text="У вас нет прав на изменение настроек организации."/>}</section>}
         {!["Главная","Заявки","Объекты","Уведомления","Календарь"].includes(active)&&<section className="panel placeholder-panel"><div className="hero-symbol"><Activity/></div><h2>{active}</h2><p>Раздел подготовлен в структуре ServiceFlow. Подключение функциональности выполняется поэтапно.</p><button className="secondary-action" onClick={()=>setActive("Главная")}>Вернуться на главную</button></section>}
         <footer>ServiceFlow <span>•</span> Универсальная платформа технического обслуживания <span className="demo-label">Подключено к серверу</span></footer>
       </div>
