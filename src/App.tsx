@@ -79,7 +79,7 @@ export default function App(){
       const path=firstRun?"/setup/initialize":"/auth/login";
       const body=firstRun?auth:{organizationSlug:auth.organizationSlug,email:auth.email,password:auth.password};
       const data=await request(path,"",{method:"POST",body:JSON.stringify(body)});
-      sessionStorage.setItem("sf-token",data.token);setToken(data.token);setUser(data.user);setNotice("Добро пожаловать в ServiceFlow!");
+      sessionStorage.setItem("sf-token",data.token);setToken(data.token);setUser(data.user?.fullName?data.user:null);setNotice("Добро пожаловать в ServiceFlow!");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось войти");}
   }
   function logout(){sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
