@@ -197,9 +197,20 @@ try{
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
   assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
 
+  await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"employee",restricted:true,objectIds:[object.id]}});
+  const roleScope=await call("/settings/role-object-access?role=employee",{token:login.token});
+  assert.equal(roleScope.restricted,true,"role-level object restriction is persisted");
+  assert.deepEqual(roleScope.objectIds,[object.id],"role-level object assignments are persisted");
+  await call("/settings/role-object-access",{method:"PUT",token:login.token,expected:400,body:{role:"employee",restricted:true,objectIds:[restrictedObject.id,"00000000-0000-4000-8000-000000000001"]}});
   const outsiderLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,email:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
   }});
+  const roleScopedObjects=await call("/objects",{token:outsiderLogin.token});
+  assert.deepEqual(roleScopedObjects.items.map(item=>item.id),[object.id],"role restriction applies to members without an individual override");
+  await call(`/objects/${restrictedObject.id}`,{token:outsiderLogin.token,expected:404});
+  await call("/users/"+(await call("/auth/me",{token:outsiderLogin.token})).id+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:false,objectIds:[]}});
+  const inheritedAgain=await call("/objects",{token:outsiderLogin.token});
+  assert.equal(inheritedAgain.items.length,2,"disabling individual override restores role inheritance");
   const outsiderTickets=await call("/tickets",{token:outsiderLogin.token});
   const outsiderFeedback=await call("/feedback",{token:outsiderLogin.token});
   assert.equal(outsiderTickets.items.length,0,"employee cannot list another employee's active tickets");
