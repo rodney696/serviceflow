@@ -210,9 +210,13 @@ try{
   const roleScopedObjects=await call("/objects",{token:outsiderLogin.token});
   assert.deepEqual(roleScopedObjects.items.map(item=>item.id),[object.id],"role restriction applies to members without an individual override");
   await call(`/objects/${restrictedObject.id}`,{token:outsiderLogin.token,expected:404});
-  await call("/users/"+(await call("/auth/me",{token:outsiderLogin.token})).id+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:false,objectIds:[]}});
+  const outsiderId=(await call("/auth/me",{token:outsiderLogin.token})).id;
+  await call("/users/"+outsiderId+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:true,objectIds:[]}});
+  const individualOverride=await call("/objects",{token:outsiderLogin.token});
+  assert.equal(individualOverride.items.length,2,"an unrestricted individual override takes precedence over role scope");
+  await call("/users/"+outsiderId+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:false,objectIds:[]}});
   const inheritedAgain=await call("/objects",{token:outsiderLogin.token});
-  assert.equal(inheritedAgain.items.length,2,"disabling individual override restores role inheritance");
+  assert.equal(inheritedAgain.items.length,1,"disabling individual override restores the restricted role scope");
   const outsiderTickets=await call("/tickets",{token:outsiderLogin.token});
   const outsiderFeedback=await call("/feedback",{token:outsiderLogin.token});
   assert.equal(outsiderTickets.items.length,0,"employee cannot list another employee's active tickets");
