@@ -1,0 +1,45 @@
+import jwt from "jsonwebtoken";
+import { query } from "./db.js";
+
+const secret = () => {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error("JWT_SECRET must be set to a random value of at least 32 characters");
+  }
+  return process.env.JWT_SECRET;
+};
+
+export function signToken(user, membership) {
+  return jwt.sign({
+    sub: user.id,
+    org: membership.organization_id,
+    role: membership.role
+  }, secret(), { expiresIn: process.env.JWT_TTL || "8h", issuer: "serviceflow" });
+}
+
+export async function requireAuth(req, res, next) {
+  try {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!token) return res.status(401).json({ error: "Требуется авторизация" });
+    const claims = jwt.verify(token, secret(), { issuer: "serviceflow" });
+    const result = await query(
+      `SELECT u.id, u.email, u.full_name, m.organization_id, m.role, m.permissions
+       FROM users u JOIN memberships m ON m.user_id=u.id
+       WHERE u.id=$1 AND m.organization_id=$2 AND u.is_active=true`,
+      [claims.sub, claims.org]
+    );
+    if (!result.rowCount) return res.status(401).json({ error: "Учётная запись недоступна" });
+    req.user = result.rows[0];
+    next();
+  } catch {
+    return res.status(401).json({ error: "Недействительная или просроченная сессия" });
+  }
+}
+
+export function requirePermission(permission) {
+  return (req, res, next) => {
+    const { role, permissions = {} } = req.user || {};
+    if (role === "admin" || permissions[permission] === true) return next();
+    return res.status(403).json({ error: "Недостаточно прав" });
+  };
+}
