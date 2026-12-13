@@ -315,6 +315,12 @@ try{
   await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
 
+  await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
+  await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
+  await call("/auth/me",{token:login.token,expected:401});
+  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,email,password:"ServiceFlow-New-Password-2026!"}});
+  const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
+  assert.equal(verifiedNewSession.email,email,"new password creates a valid session after old sessions are revoked");
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement.");
 }catch(error){
   console.error(error);
