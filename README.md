@@ -27,7 +27,7 @@
 curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh | sudo bash
 ```
 
-Установщик поддерживает Linux с пакетным менеджером apt, dnf, yum, zypper, apk или pacman; Ubuntu 24.04 LTS входит в целевые варианты. Он при необходимости устанавливает Git/OpenSSL и Docker Engine с Compose plugin через официальный Docker convenience installer, загружает репозиторий в `/opt/serviceflow`, генерирует отсутствующие секреты, создаёт защищённый `.env` и запускает Compose. Существующий `.env` сохраняется; существующий checkout автоматически не перезаписывается. Windows требует WSL2 с Linux. macOS и не-Linux серверы этим установщиком не поддерживаются.
+Установщик поддерживает Linux с пакетным менеджером apt, dnf, yum, zypper, apk или pacman; Ubuntu 24.04 LTS входит в целевые варианты. Он при необходимости устанавливает Git/OpenSSL и Docker Engine с Compose plugin через официальный Docker convenience installer, загружает репозиторий в `/opt/serviceflow`, генерирует отсутствующие секреты, создаёт защищённый `.env` и запускает демонстрационную конфигурацию `docker-compose.demo.yml` (без read-only; проверка API использует `/healthz`). Эта конфигурация предназначена для демо, а не для публичной production-эксплуатации. Существующий `.env` сохраняется; существующий checkout автоматически не перезаписывается. Windows требует WSL2 с Linux. macOS и не-Linux серверы этим установщиком не поддерживаются.
 
 После установки откройте `http://IP_ВАШЕГО_СЕРВЕРА:8080`. Это начальный HTTP-адрес для демонстрации в доверенной сети; для доступа через публичный интернет сначала настройте HTTPS reverse proxy и firewall.
 
