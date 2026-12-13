@@ -28,7 +28,10 @@ const purchaseStatus:Record<string,string>={new:"Новый",under_review:"На 
 const statusNames:Record<string,string>={new:"Новая",accepted:"Принята",in_progress:"В работе",waiting_equipment:"Ожидает оборудование",completed:"Выполнена",cancelled:"Отменена"};
 const statusTone:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
 async function request(path:string,token:string,options:RequestInit={}) {
-  const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),}});
+  const headers=new Headers(options.headers);
+  if(typeof options.body==="string")headers.set("Content-Type","application/json");
+  if(token)headers.set("Authorization","Bearer "+token);
+  const response=await fetch(API+path,{...options,headers});
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.error||"Не удалось выполнить запрос");
   return data;
