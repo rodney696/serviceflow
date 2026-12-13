@@ -224,6 +224,21 @@ try{
   const adminTicketNotice=(await call("/notifications",{token:login.token})).items.find(item=>item.entity_type==="procurement"&&item.entity_id===ticketLinkedRequest.id);
   assert.ok(adminTicketNotice,"admin receives ticket-linked procurement notification");
   await call("/notifications/"+adminTicketNotice.id+"/read",{method:"PATCH",token:scopedManagerLogin.token,expected:404});
+  const managerTemplate=await call("/settings/role-permissions?role=manager",{token:login.token});
+  assert.equal(managerTemplate.permissions["procurement.review"],true,"manager role template contains its default procurement permission");
+  const restrictedManagerTemplate={...managerTemplate.permissions,"procurement.review":false};
+  await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"manager",permissions:restrictedManagerTemplate}});
+  const managerAfterTemplate=await call("/auth/me",{token:scopedManagerLogin.token});
+  assert.equal(managerAfterTemplate.permissions["procurement.review"],false,"role template changes propagate to users without individual overrides");
+  const managerIndividualPermissions={...restrictedManagerTemplate,"procurement.review":true};
+  await call("/users/"+scopedManagerId+"/permissions",{method:"PATCH",token:login.token,body:{role:"manager",permissions:managerIndividualPermissions}});
+  const managerAfterIndividual=await call("/auth/me",{token:scopedManagerLogin.token});
+  assert.equal(managerAfterIndividual.permissions["procurement.review"],true,"individual permission override is applied");
+  const stricterManagerTemplate={...restrictedManagerTemplate,"tickets.create":false};
+  await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"manager",permissions:stricterManagerTemplate}});
+  const managerAfterSecondTemplate=await call("/auth/me",{token:scopedManagerLogin.token});
+  assert.equal(managerAfterSecondTemplate.permissions["procurement.review"],true,"later role template changes do not overwrite individual overrides");
+  assert.equal(managerAfterSecondTemplate.permissions["tickets.create"],true,"individual permission map remains intact after role template update");
   const claimableTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI self-claim ticket",description:"Verify employee self-assignment",objectId:object.id,priority:"normal"
   }});
