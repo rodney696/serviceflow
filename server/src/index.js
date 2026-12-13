@@ -308,6 +308,35 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
 });
 
 
+
+app.get("/api/customers", requireAuth, requirePermission("objects.view"), async (req,res) => {
+  const result=await query("SELECT c.id,c.name,c.legal_name,c.inn,c.phone,c.email,c.address,c.notes,c.created_at, (SELECT count(*)::int FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false) AS objects_count, COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'position',cc.position,'phone',cc.phone,'email',cc.email,'notes',cc.notes,'is_active',cc.is_active) ORDER BY cc.full_name) FROM customer_contacts cc WHERE cc.organization_id=c.organization_id AND cc.customer_id=c.id), '[]'::jsonb) AS contacts, COALESCE((SELECT jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'address',o.address) ORDER BY o.name) FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false), '[]'::jsonb) AS objects FROM customers c WHERE c.organization_id=$1 AND c.is_archived=false ORDER BY c.name LIMIT 500",[req.user.organization_id]);
+  res.json({items:result.rows});
+});
+
+app.post("/api/customers", requireAuth, requirePermission("objects.create"), async (req,res) => {
+  const parsed=z.object({name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(240).optional(),inn:z.string().trim().max(20).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),address:z.string().trim().max(500).optional(),notes:z.string().max(10000).optional()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
+  const v=parsed.data;
+  try {
+    const result=await query("INSERT INTO customers(organization_id,name,legal_name,inn,phone,email,address,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at",[req.user.organization_id,v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null]);
+    res.status(201).json({...result.rows[0],contacts:[],objects:[]});
+  } catch(error) {
+    if(error.code==="23505")return res.status(409).json({error:"Заказчик с таким ИНН уже существует"});
+    throw error;
+  }
+});
+
+app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.create"), async (req,res) => {
+  const parsed=z.object({fullName:z.string().trim().min(2).max(120),position:z.string().trim().max(120).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),notes:z.string().max(2000).optional()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные ответственного"});
+  const customer=await query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND is_archived=false",[req.params.id,req.user.organization_id]);
+  if(!customer.rowCount)return res.status(404).json({error:"Заказчик не найден"});
+  const v=parsed.data;
+  const result=await query("INSERT INTO customer_contacts(organization_id,customer_id,full_name,position,phone,email,notes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,full_name,position,phone,email,notes,is_active,created_at",[req.user.organization_id,req.params.id,v.fullName,v.position||null,v.phone||null,v.email||null,v.notes||null]);
+  res.status(201).json(result.rows[0]);
+});
+
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
     `SELECT id,name,address,contact_name,contact_phone,notes,created_at
