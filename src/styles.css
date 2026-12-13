@@ -38,3 +38,26 @@
 .table-sub{display:block;color:#8b97aa;font-size:9px;margin-top:4px;max-width:230px}.inline-status{display:block;max-width:145px;margin-top:6px;border:1px solid #e8edf6;border-radius:7px;background:#fbfcff;padding:5px;color:#65728c;font-size:9px}.table-wrap td{vertical-align:middle}
 
 .permissions-modal{max-width:620px}.permissions-modal>p{line-height:1.55}.permission-option{display:flex!important;grid-template-columns:auto 1fr;align-items:flex-start;gap:11px!important;padding:10px 11px;border:1px solid #edf0f6;border-radius:10px;background:#fcfdff;cursor:pointer}.permission-option input{width:16px!important;height:16px;margin:2px 0 0;accent-color:#477be5;flex-shrink:0}.permission-option span{display:grid;gap:4px}.permission-option b{font-size:11px;color:#42516d}.permission-option small{font-size:9px;color:#8b97aa;font-weight:400}
+
+
+.ticket-open{border:0;background:transparent;color:#365fae;text-align:left;font:inherit;font-weight:700;padding:0;cursor:pointer}
+.ticket-open:hover{text-decoration:underline}
+.ticket-detail-modal{width:min(100%,680px);gap:15px}
+.ticket-detail-summary{display:grid;gap:8px;padding:14px;border:1px solid #e8edf6;border-radius:12px;background:#fbfcff}
+.ticket-detail-summary>b{font-size:15px;color:#2c3c59}
+.ticket-detail-summary p{line-height:1.55;color:#6e7c94}
+.ticket-detail-summary small{color:#8a96aa;font-size:10px}
+.ticket-work-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ticket-work-actions button{width:auto;margin:0}
+.ticket-reports h3,.ticket-report-form h3{font-size:13px;margin:0 0 10px;color:#33435f}
+.ticket-reports article{padding:12px 0;border-bottom:1px solid #eef1f6;display:grid;gap:7px}
+.ticket-reports article>b{font-size:11px}
+.ticket-reports article>small{font-size:9px;color:#929db0}
+.ticket-reports article>p{font-size:11px;line-height:1.5;color:#687791}
+.ticket-reports article strong{color:#4d5c77}
+.ticket-report-form{display:grid;gap:11px;padding-top:14px;border-top:1px solid #edf0f6}
+.ticket-report-form label{display:grid;gap:6px;color:#52617c;font-size:10px;font-weight:700}
+.ticket-report-form textarea,.ticket-report-form select{width:100%;border:1px solid #e4e9f2;border-radius:9px;padding:10px;background:#fbfcff;color:#34435e;font:inherit;font-size:11px}
+.ticket-report-form textarea{min-height:64px;resize:vertical}
+.ticket-report-form button{width:100%;margin:0}
+@media(max-width:600px){.ticket-detail-modal{padding:17px}.ticket-work-actions{display:grid;grid-template-columns:1fr}.ticket-work-actions button{width:100%}}
