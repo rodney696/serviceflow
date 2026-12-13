@@ -223,6 +223,36 @@ app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,r
   res.json({items:result.rows});
 });
 
+app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
+  const parsed=z.object({
+    role:z.enum(["manager","dispatcher","employee"]).optional(),
+    permissions:z.record(z.boolean())
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте набор прав"});
+  const result=await query(
+    `UPDATE memberships SET permissions=$1,role=COALESCE($2,role)
+     WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions`,
+    [JSON.stringify(parsed.data.permissions),parsed.data.role||null,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.permissions_changed','user',$3,$4)",
+    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({role:result.rows[0].role,permissions:result.rows[0].permissions})]);
+  res.json(result.rows[0]);
+});
+
+app.patch("/api/users/:id/active", requireAuth, requirePermission("users.manage"), async (req,res) => {
+  const parsed=z.object({isActive:z.boolean()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите состояние учётной записи"});
+  if(req.params.id===req.user.id&&!parsed.data.isActive)return res.status(400).json({error:"Нельзя заблокировать собственную учётную запись"});
+  const result=await query(
+    `UPDATE users u SET is_active=$1 FROM memberships m
+     WHERE u.id=$2 AND m.user_id=u.id AND m.organization_id=$3 RETURNING u.id,u.is_active`,
+    [parsed.data.isActive,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Пользователь не найден"});
+  res.json(result.rows[0]);
+});
+
 app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"), async (req,res) => {
   const parsed=z.object({
     email:z.string().email().max(254).transform(v=>v.toLowerCase()),
