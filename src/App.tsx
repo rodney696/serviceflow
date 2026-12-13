@@ -8,7 +8,7 @@ import {
 
 type User = { id:string; email:string; fullName:string; role:string; organizationId:string; permissions?:Record<string,boolean> };
 type Ticket = { id:string; number:string|number; title:string; description:string; status:string; priority:string; planned_at?:string; deadline_at?:string; object_name?:string; assignee_name?:string; assignee_id?:string; created_at:string };
-type Site = { id:string; name:string; address?:string; notes?:string };
+type Site = { id:string; name:string; address?:string; notes?:string; contact_name?:string; contact_phone?:string; created_at?:string };
 type Notice = { id:string; title:string; body:string; created_at:string; read_at?:string };
 type Purchase = {id:string;item_name:string;quantity:string;unit:string;reason:string;comment:string;status:string;pickup_location?:string;responsible_name?:string;requester_name?:string;object_name?:string;created_at:string};
 const API="/api";
