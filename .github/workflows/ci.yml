@@ -66,5 +66,7 @@ jobs:
         run: docker compose config --quiet
       - name: Build frontend container
         run: docker build --tag serviceflow-web:ci .
+      - name: Validate Nginx configuration
+        run: docker run --rm serviceflow-web:ci nginx -t
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
