@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity, Bell, Building2, CalendarDays, CheckCircle2, ChevronDown,
   ClipboardList, FileText, Home, LifeBuoy, Plus, Search, Settings,
@@ -65,12 +65,12 @@ export default function App(){
     if(!token)return;
     request("/auth/me",token).then((u)=>{setUser(u);loadData(token);}).catch(()=>{sessionStorage.removeItem("sf-token");setToken("");setUser(null);});
   },[token]);
-  async function acceptInvite(e:React.FormEvent){
+  async function acceptInvite(e:FormEvent){
     e.preventDefault();
     try{const data=await request("/users/accept-invitation","",{method:"POST",body:JSON.stringify({token:inviteToken,password:invitePassword})});sessionStorage.setItem("sf-token",data.token);window.history.replaceState({},"",window.location.pathname);setInviteToken("");setToken(data.token);setUser(data.user);setNotice("Приглашение принято. Добро пожаловать!");}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось принять приглашение");}
   }
-  async function authenticate(e:React.FormEvent){
+  async function authenticate(e:FormEvent){
     e.preventDefault();setNotice("");
     try{
       const path=firstRun?"/setup/initialize":"/auth/login";
@@ -80,12 +80,12 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось войти");}
   }
   function logout(){sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
-  async function sendInvite(e:React.FormEvent){
+  async function sendInvite(e:FormEvent){
     e.preventDefault();
     try{const data=await request("/users/invitations",token,{method:"POST",body:JSON.stringify({email:form.email,fullName:form.fullName,role:form.role||"employee"})});setInviteUrl(window.location.origin+data.invitePath);setModal(null);setForm({});setNotice("Приглашение создано. Скопируйте ссылку и отправьте сотруднику.");await loadData(token);}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось создать приглашение");}
   }
-  async function saveRecord(e:React.FormEvent){
+  async function saveRecord(e:FormEvent){
     e.preventDefault();
     try{
       if(modal==="employee"){await sendInvite(e);return;}
