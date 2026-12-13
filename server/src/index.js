@@ -333,6 +333,33 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   res.json(result.rows[0]);
 });
 
+app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), async (req,res) => {
+  const parsed=z.object({
+    plannedAt:z.string().datetime().nullable(),
+    deadlineAt:z.string().datetime().nullable()
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Укажите корректные дату и время"});
+  const {plannedAt,deadlineAt}=parsed.data;
+  if(plannedAt&&deadlineAt&&new Date(deadlineAt)<new Date(plannedAt))
+    return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
+  const result=await query(
+    `UPDATE tickets SET planned_at=$1,deadline_at=$2,updated_at=now()
+     WHERE id=$3 AND organization_id=$4
+     RETURNING id,planned_at,deadline_at`,
+    [plannedAt,deadlineAt,req.params.id,req.user.organization_id]
+  );
+  if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  await query(
+    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.schedule_changed','ticket',$3,$4)",
+    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({planned_at:plannedAt,deadline_at:deadlineAt})]
+  );
+  await query(
+    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Обновлён план заявки',$2,'ticket',$3)",
+    [req.user.organization_id,"Изменены плановый выезд или срок выполнения",result.rows[0].id]
+  );
+  res.json(result.rows[0]);
+});
+
 app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
   const parsed=z.object({status:z.enum(["in_progress","completed"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
