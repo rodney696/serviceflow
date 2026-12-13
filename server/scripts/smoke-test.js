@@ -42,6 +42,11 @@ try{
     await new Promise(resolve=>setTimeout(resolve,500));
   }
   assert.equal(ready,true,`API did not become ready: ${childOutput}`);
+  const malformedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:"{"});
+  assert.equal(malformedJson.status,400,"malformed JSON receives a client error instead of an internal server error");
+  assert.equal((await malformedJson.json()).error,"Некорректный формат JSON");
+  const oversizedJson=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({padding:"x".repeat(270*1024)})});
+  assert.equal(oversizedJson.status,413,"oversized JSON requests are rejected with HTTP 413");
 
   const slug="serviceflow-ci";
   const email="ci-admin@example.invalid";
