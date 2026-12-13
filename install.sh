@@ -30,11 +30,19 @@ ensure_secret() {
   current="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
   if [[ -z "$current" || ${#current} -lt "$minimum_length" || "$current" == replace-with-* ]]; then
     generated="$(openssl rand -hex "$random_bytes")"
-    if grep -q "^${key}=" .env; then
-      sed -i "s|^${key}=.*|${key}=${generated}|" .env
-    else
-      printf '%s=%s\n' "$key" "$generated" >> .env
+    local tmp_env
+    tmp_env="$(mktemp "${ROOT}/.env.XXXXXX")"
+    if ! awk -v key="$key" -v value="$generated" '
+      BEGIN { prefix=key "="; found=0 }
+      index($0,prefix)==1 { print prefix value; found=1; next }
+      { print }
+      END { if (!found) print prefix value }
+    ' .env > "$tmp_env"; then
+      rm -f -- "$tmp_env"
+      return 1
     fi
+    chmod 600 "$tmp_env"
+    mv -f -- "$tmp_env" .env
     echo "Сгенерирован новый секрет: ${key}."
   fi
 }
