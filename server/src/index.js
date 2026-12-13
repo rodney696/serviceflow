@@ -732,9 +732,9 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
 app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("procurement"), requirePermission("procurement.receive"), async (req,res) => {
   const result=await query(
     `UPDATE procurement_requests SET status='received',updated_at=now()
-     WHERE id=$1 AND organization_id=$2 AND requested_by=$3 AND status='ready_for_pickup'
+     WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
      RETURNING id,status`,
-    [req.params.id,req.user.organization_id,req.user.id]
+    [req.params.id,req.user.organization_id]
   );
   if(!result.rowCount)return res.status(409).json({error:"Запрос не найден или оборудование ещё не готово к получению"});
   res.json(result.rows[0]);
