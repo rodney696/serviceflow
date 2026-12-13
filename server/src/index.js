@@ -196,7 +196,7 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
 });
 
 app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), async (req,res) => {
-  const parsed=z.object({status:z.enum(["in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
+  const parsed=z.object({status:z.enum(["in_progress","completed"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
   const found=await query(
     "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2",
@@ -205,7 +205,7 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
   if(!found.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const ticket=found.rows[0];
   if(ticket.assignee_id!==req.user.id) return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
-  if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status))
+  if(!["accepted","in_progress"].includes(ticket.status))
     return res.status(409).json({error:"Эта заявка уже закрыта или недоступна для изменения"});
   if(parsed.data.status==="completed"){
     const report=await query("SELECT 1 FROM ticket_reports WHERE organization_id=$1 AND ticket_id=$2 LIMIT 1",[req.user.organization_id,ticket.id]);
