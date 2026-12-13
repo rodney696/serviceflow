@@ -92,6 +92,9 @@ try{
   assert.equal(String(maintenanceCompletion.nextDueAt).slice(0,10),"2027-04-15");
   const maintenanceVisits=await call("/maintenance/plans/"+maintenancePlan.id+"/visits",{token:login.token});
   assert.equal(maintenanceVisits.items.length,1,"completed maintenance visit is recorded");
+  await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,body:{isActive:false}});
+  await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:404,body:{workDone:"Should not be accepted"}});
+  await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,body:{isActive:true}});
 
   const uploadForm=new FormData();
   uploadForm.append("file",new Blob(["ServiceFlow document upload smoke test"],{type:"text/plain"}),"service-notes.txt");
