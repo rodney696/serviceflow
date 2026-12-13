@@ -148,7 +148,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"objects.view":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"procurement.create":true,"objects.view":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -187,6 +187,9 @@ try{
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
   await call(`/objects/${restrictedObject.id}`,{token:assignedLogin.token,expected:404});
   await call(`/objects/${restrictedObject.id}/documents`,{token:assignedLogin.token,expected:404});
+  await call("/tickets",{method:"POST",token:assignedLogin.token,expected:400,body:{title:"Unauthorized object ticket",objectId:restrictedObject.id}});
+  await call("/procurement",{method:"POST",token:assignedLogin.token,expected:400,body:{itemName:"Unauthorized equipment",quantity:1,objectId:restrictedObject.id,reason:"Access scope test"}});
+  await call("/procurement",{method:"POST",token:assignedLogin.token,expected:400,body:{itemName:"Unauthorized ticket equipment",quantity:1,ticketId:restrictedTicket.id,reason:"Access scope test"}});
   const scopedNotifications=await call("/notifications",{token:assignedLogin.token});
   assert.equal(scopedNotifications.items.some(item=>item.entity_id===restrictedObject.id),false,"notifications for unassigned objects are hidden");
   const scopedTickets=await call("/tickets",{token:assignedLogin.token});
