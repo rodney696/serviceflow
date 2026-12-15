@@ -59,7 +59,6 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
        count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
        count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int AS overdue,
        count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int AS completed_in_period,
-       count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available' ELSE COALESCE(sa.status,'available') END AS availability_status,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN '' ELSE COALESCE(sa.reason,'') END AS availability_reason,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
