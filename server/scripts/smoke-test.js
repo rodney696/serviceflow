@@ -596,6 +596,19 @@ try{
   const healthAfterRateLimit=await fetch(base+"/health");
   assert.equal(healthAfterRateLimit.status,200,"health endpoint remains available when API rate limit is reached");
 
+  const selfAvailabilityDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await selfAvailabilityDb.query(
+      "UPDATE memberships SET permissions=permissions-'tickets.view',permissions_customized=true WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,workerOne.user.id]
+    );
+  }finally{await selfAvailabilityDb.end();}
+  await call("/team/availability",{method:"POST",token:workerOne.token,body:{status:"unavailable",reason:"Временная недоступность"}});
+  const ownAvailabilityWithoutTicketView=await call("/team/workload",{token:workerOne.token});
+  assert.deepEqual(ownAvailabilityWithoutTicketView.items.map(person=>person.id),[workerOne.user.id],"employee can read their own availability without ticket viewing permission");
+  assert.equal(ownAvailabilityWithoutTicketView.items[0].availability_status,"unavailable","employee can update their own availability without ticket viewing permission");
+  assert.equal(ownAvailabilityWithoutTicketView.items[0].active,0,"ticket workload counts are hidden when ticket viewing permission is absent");
+
   const availabilityOnlyPermissions={"tickets.view":true,"tickets.transfer":true,"team.availability.manage":true};
   const availabilityOnlyDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
