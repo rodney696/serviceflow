@@ -229,9 +229,9 @@ try{
     title:"CI team transfer ticket",description:"Verify employee handoff",objectId:object.id,priority:"normal"
   }});
   await call(`/tickets/${transferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
-  const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI restricted workload object",address:"Test street 2"}});
-  const restrictedTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI restricted workload ticket",description:"Must not be counted for a manager without object access",objectId:restrictedObject.id,priority:"normal"}});
-  await call(`/tickets/${restrictedTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const workloadPrivateObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI restricted workload object",address:"Test street 2"}});
+  const workloadPrivateTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI restricted workload ticket",description:"Must not be counted for a manager without object access",objectId:workloadPrivateObject.id,priority:"normal"}});
+  await call(`/tickets/${workloadPrivateTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
   const accessDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     await accessDb.query(
