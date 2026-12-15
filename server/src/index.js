@@ -188,7 +188,7 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
       [parsed.data.login.toLowerCase(), "Администратор", hash]
     );
     const membership = await client.query(
-      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'admin','{}') RETURNING organization_id,role",
+      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'admin','{}') RETURNING organization_id,role,session_version",
       [org.rows[0].id, user.rows[0].id]
     );
     await client.query("COMMIT");
@@ -210,7 +210,7 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Укажите организацию, логин и пароль" });
   const login = parsed.data.login.toLowerCase();
   const result = await query(
-    `SELECT u.id,u.username,u.email,u.full_name,u.password_hash,m.organization_id,m.role
+    `SELECT u.id,u.username,u.email,u.full_name,u.password_hash,m.organization_id,m.role,m.session_version
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
      WHERE (lower(u.username)=$1 OR lower(u.email)=$1) AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
@@ -1174,7 +1174,8 @@ app.patch("/api/users/:id/active", requireAuth, requirePermission("users.manage"
   if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден"});
   if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя блокировать учётную запись администратора"});
   const result=await query(
-    `UPDATE memberships SET is_active=$1
+    `UPDATE memberships SET is_active=$1,
+       session_version=session_version+CASE WHEN is_active AND $1=false THEN 1 ELSE 0 END
      WHERE user_id=$2 AND organization_id=$3 RETURNING user_id,is_active`,
     [parsed.data.isActive,req.params.id,req.user.organization_id]
   );
@@ -1209,7 +1210,7 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
     const hash=await bcrypt.hash(parsed.data.password,12);
     const created=await client.query("INSERT INTO users(username,email,full_name,password_hash) VALUES($1,NULL,$2,$3) RETURNING id,username,email,full_name",[parsed.data.login,i.full_name,hash]);
     const membership=await client.query(`INSERT INTO memberships(organization_id,user_id,role,permissions,permissions_customized) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=EXCLUDED.permissions_customized,is_active=true RETURNING organization_id,role`,
+      ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=EXCLUDED.permissions_customized,is_active=true RETURNING organization_id,role,session_version`,
       [i.organization_id,created.rows[0].id,i.role,JSON.stringify(i.permissions),i.permissions_customized===true]);
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
     await client.query("COMMIT");
