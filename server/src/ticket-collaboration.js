@@ -73,7 +73,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
-     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.name,updater.full_name
+     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
     [req.user.organization_id, from, to, req.user.role, req.user.id]
   );
