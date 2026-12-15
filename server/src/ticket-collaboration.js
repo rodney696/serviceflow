@@ -185,10 +185,11 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
     const target = await client.query(
       `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
        WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true
-         AND ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3))`,
+         AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
+         AND serviceflow_can_access_object($1,$2,$3)`,
       [req.user.organization_id, parsed.data.targetUserId, t.object_id]
     );
-    if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не состоит в организации или не имеет доступа к объекту" }); }
+    if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не может принимать заявки или не имеет доступа к объекту" }); }
 
     const offer = await client.query(
       `INSERT INTO ticket_transfer_offers(organization_id,ticket_id,from_user_id,to_user_id,message)
