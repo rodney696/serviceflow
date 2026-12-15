@@ -26,8 +26,8 @@ router.post("/team/availability", requireAuth, async (req, res) => {
   const objectId = parsed.data.status === "busy" ? (parsed.data.objectId || null) : null;
   if (objectId) {
     const object = await query(
-      "SELECT 1 FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))",
-      [objectId, req.user.organization_id, req.user.role, req.user.id]
+      "SELECT 1 FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id)) AND serviceflow_can_access_object($2,$5,o.id)",
+      [objectId, req.user.organization_id, req.user.role, req.user.id, targetUserId]
     );
     if (!object.rowCount) return res.status(400).json({ error: "Выбранный объект недоступен" });
   }
@@ -62,9 +62,9 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
        count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available' ELSE COALESCE(sa.status,'available') END AS availability_status,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN '' ELSE COALESCE(sa.reason,'') END AS availability_reason,
-       sa.object_id AS availability_object_id,
+       CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE sa.available_until END AS availability_until,
-       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE o.name END AS availability_object_name,
+       CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN o.name ELSE NULL END AS availability_object_name,
        updater.full_name AS availability_updated_by
      FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
@@ -75,7 +75,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
      WHERE m.organization_id=$1 AND m.is_active=true
      GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
-    [req.user.organization_id, from, to]
+    [req.user.organization_id, from, to, req.user.role, req.user.id]
   );
   res.json({ from, to, items: result.rows });
 });
