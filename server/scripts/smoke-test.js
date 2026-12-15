@@ -390,9 +390,10 @@ try{
   const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
   const customInvitationToken=new URL("http://serviceflow.local"+customPermissionInvite.invitePath).searchParams.get("token");
   assert.ok(customInvitationToken,"custom invitation includes a one-time token");
-  const customInviteAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:customInvitationToken,password:"Custom-Invite-Password-2026!"}});
+  const customInviteAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:customInvitationToken,login:"custominvite",password:"x"}});
   const customInviteUser=await call("/auth/me",{token:customInviteAccepted.token});
   assert.equal(customInviteUser.permissions["tickets.assign"],true,"custom invitation permissions are applied");
+  assert.equal(customInviteUser.login,"custominvite","invitee chooses their own username");
   const employeeTemplateBeforeInviteTest=await call("/settings/role-permissions?role=employee",{token:login.token});
   const employeeTemplateChanged={...employeeTemplateBeforeInviteTest.permissions,"tickets.assign":false};
   await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"employee",permissions:employeeTemplateChanged}});
