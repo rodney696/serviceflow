@@ -398,7 +398,7 @@ try{
     );
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
-      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true,"documents.view":true,"documents.upload":true,"documents.delete":true,"users.manage_permissions":true})]
+      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true,"documents.view":true,"documents.upload":true,"documents.delete":true,"users.view":true,"users.manage":true,"users.manage_permissions":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true})]
     );
   }finally{await database.end();}
 
@@ -596,6 +596,21 @@ try{
   });
   assert.equal(crossOrganizationUpload.status,404,"document upload is denied across organizations");
   await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:isolatedLogin.token,expected:404,body:{restricted:true,objectIds:[]}});
+  await call("/procurement",{token:isolatedLogin.token,expected:200});
+  const isolatedNotifications=await call("/notifications",{token:isolatedLogin.token});
+  assert.equal(isolatedNotifications.items.length,0,"notifications from another organization are not visible");
+  const isolatedUsers=await call("/users",{token:isolatedLogin.token});
+  assert.deepEqual(isolatedUsers.items.map(item=>item.id),[isolatedLogin.user.id],"user directory is restricted to the authenticated organization");
+  const isolatedManagerTemplate=await call("/settings/role-permissions?role=manager",{token:isolatedLogin.token});
+  assert.equal(isolatedManagerTemplate.permissions["procurement.review"],true,"role permission templates are isolated by organization");
+  const isolatedManagerObjectScope=await call("/settings/role-object-access?role=manager",{token:isolatedLogin.token});
+  assert.equal(isolatedManagerObjectScope.restricted,false,"role object restrictions are isolated by organization");
+  await call("/settings/role-permissions",{method:"PUT",token:isolatedLogin.token,expected:404,body:{role:"manager",permissions:{"tickets.view":true}}});
+  await call("/users/"+assignedEmployeeId+"/permissions",{method:"PATCH",token:isolatedLogin.token,expected:404,body:{permissions:{"tickets.view":true}}});
+  await call("/users/"+assignedEmployeeId+"/active",{method:"PATCH",token:isolatedLogin.token,expected:404,body:{isActive:false}});
+  await call("/procurement/"+ticketLinkedRequest.id,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{status:"under_review"}});
+  await call("/procurement/"+ticketLinkedRequest.id+"/confirm-received",{method:"POST",token:isolatedLogin.token,expected:409});
+  await call("/notifications/"+adminTicketNotice.id+"/read",{method:"PATCH",token:isolatedLogin.token,expected:404});
 
   const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
   const customInvitationToken=new URL("http://serviceflow.local"+customPermissionInvite.invitePath).searchParams.get("token");
