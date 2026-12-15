@@ -221,7 +221,9 @@ try{
   await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:false}});
   await call("/auth/me",{token:workerOne.token,expected:401});
   await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:true}});
-  await call("/auth/me",{token:workerOne.token});
+  await call("/auth/me",{token:workerOne.token,expected:401});
+  const workerOneReauthenticated=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"ci-worker-one",password:"x"}});
+  await call("/auth/me",{token:workerOneReauthenticated.token});
 
   await call("/team/availability",{method:"POST",token:workerOne.token,body:{
     status:"busy",reason:"Работа на другом объекте",availableUntil:new Date(Date.now()+60*60*1000).toISOString()
