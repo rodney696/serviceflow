@@ -393,7 +393,7 @@ try{
     );
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
-      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true})]
+      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true,"documents.view":true,"documents.upload":true,"documents.delete":true,"users.manage_permissions":true})]
     );
   }finally{await database.end();}
 
@@ -581,6 +581,10 @@ try{
   assert.equal(isolatedObjects.items.length,0,"objects must be isolated by organization");
   await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
+  await call(`/objects/${object.id}/documents`,{token:isolatedLogin.token,expected:404});
+  await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:isolatedLogin.token,expected:404});
+  await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:isolatedLogin.token,expected:404});
+  await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:isolatedLogin.token,expected:404,body:{restricted:true,objectIds:[]}});
 
   const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
   const customInvitationToken=new URL("http://serviceflow.local"+customPermissionInvite.invitePath).searchParams.get("token");
