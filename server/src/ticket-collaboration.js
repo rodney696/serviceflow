@@ -5,6 +5,45 @@ import { requireAuth, requirePermission } from "./auth.js";
 
 const router = Router();
 
+router.post("/team/availability", requireAuth, async (req, res) => {
+  const parsed = z.object({
+    targetUserId: z.string().uuid().optional(),
+    status: z.enum(["available", "busy", "unavailable"]),
+    reason: z.string().trim().max(300).optional().default(""),
+    objectId: z.string().uuid().nullable().optional(),
+    availableUntil: z.string().datetime().nullable().optional()
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте статус, причину и время освобождения" });
+  const targetUserId = parsed.data.targetUserId || req.user.id;
+  const managesOthers = req.user.role === "admin" || req.user.permissions?.["team.availability.manage"] === true;
+  if (targetUserId !== req.user.id && !managesOthers) return res.status(403).json({ error: "Изменять занятость других сотрудников может только руководитель с соответствующим правом" });
+  if (parsed.data.status === "busy" && !parsed.data.reason) return res.status(400).json({ error: "Укажите, какой работой занят сотрудник" });
+  const member = await query(
+    "SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true",
+    [req.user.organization_id, targetUserId]
+  );
+  if (!member.rowCount) return res.status(404).json({ error: "Сотрудник не найден или заблокирован" });
+  const objectId = parsed.data.status === "busy" ? (parsed.data.objectId || null) : null;
+  if (objectId) {
+    const object = await query(
+      "SELECT 1 FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))",
+      [objectId, req.user.organization_id, req.user.role, req.user.id]
+    );
+    if (!object.rowCount) return res.status(400).json({ error: "Выбранный объект недоступен" });
+  }
+  const status = parsed.data.availableUntil && new Date(parsed.data.availableUntil) <= new Date() ? "available" : parsed.data.status;
+  const result = await query(
+    `INSERT INTO staff_availability(organization_id,user_id,status,reason,object_id,available_until,updated_by)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT(organization_id,user_id) DO UPDATE SET
+       status=EXCLUDED.status,reason=EXCLUDED.reason,object_id=EXCLUDED.object_id,
+       available_until=EXCLUDED.available_until,updated_by=EXCLUDED.updated_by,updated_at=now()
+     RETURNING user_id,status,reason,object_id,available_until,updated_at`,
+    [req.user.organization_id, targetUserId, status, status === "available" ? "" : parsed.data.reason, objectId, parsed.data.availableUntil || null, req.user.id]
+  );
+  res.json(result.rows[0]);
+});
+
 router.get("/team/workload", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const parsed = z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -20,12 +59,21 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
        count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
        count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int AS overdue,
        count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int AS completed_in_period,
-       count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available
+       count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available,
+       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available' ELSE COALESCE(sa.status,'available') END AS availability_status,
+       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN '' ELSE COALESCE(sa.reason,'') END AS availability_reason,
+       sa.object_id AS availability_object_id,
+       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE sa.available_until END AS availability_until,
+       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE o.name END AS availability_object_name,
+       updater.full_name AS availability_updated_by
      FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
      LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+     LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
+     LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
+     LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
-     GROUP BY u.id,u.full_name,m.role
+     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
     [req.user.organization_id, from, to]
   );
