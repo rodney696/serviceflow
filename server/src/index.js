@@ -205,7 +205,7 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
 app.post("/api/auth/login", authLimiter, async (req, res) => {
   const parsed = z.object({
     login: z.string().trim().min(1).max(254),
-    password: z.string().min(1),
+    password: z.string().min(1).max(200),
     organizationSlug: z.string().trim().min(1).max(80).optional().default("serviceflow")
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите организацию, логин и пароль" });
