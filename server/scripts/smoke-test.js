@@ -529,6 +529,13 @@ try{
   assert.ok(assignmentNotice,"assigned employee receives a scoped maintenance notification");
   await call("/notifications/"+assignmentNotice.id+"/read",{method:"PATCH",token:assignedLogin.token});
   await call("/maintenance/plans/"+assignedMaintenance.id+"/complete",{method:"POST",token:assignedLogin.token,expected:201,body:{workDone:"Employee completed inspection"}});
+  const maintenanceObjectAccessDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await maintenanceObjectAccessDb.query(
+      "INSERT INTO user_object_access(organization_id,user_id,object_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+      [initialized.organization.id,workerTwo.user.id,object.id]
+    );
+  }finally{await maintenanceObjectAccessDb.end();}
   const privateMaintenance=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
     objectId:object.id,title:"Private colleague maintenance",intervalDays:30,nextDueAt:"2027-03-01",assignedTo:workerTwo.user.id
   }});
