@@ -559,14 +559,6 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        SELECT * FROM tickets WHERE organization_id=$1 AND created_at >= $2::date AND created_at < $3::date + interval '1 day'
          AND ($4 IN ('admin','manager','dispatcher') OR assignee_id=$5 OR (status='new' AND assignee_id IS NULL))
          AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($1,$5,object_id))
-     ), completed AS (
-       SELECT * FROM tickets WHERE organization_id=$1 AND status='completed' AND updated_at >= $2::date AND updated_at < $3::date + interval '1 day'
-         AND ($4 IN ('admin','manager','dispatcher') OR assignee_id=$5)
-         AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($1,$5,object_id))
-     ), cancelled AS (
-       SELECT * FROM tickets WHERE organization_id=$1 AND status='cancelled' AND updated_at >= $2::date AND updated_at < $3::date + interval '1 day'
-         AND ($4 IN ('admin','manager','dispatcher') OR assignee_id=$5)
-         AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($1,$5,object_id))
      )
      SELECT
        (SELECT count(*)::int FROM created) AS total,
@@ -574,13 +566,13 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        (SELECT count(*)::int FROM created WHERE status='accepted') AS accepted,
        (SELECT count(*)::int FROM created WHERE status='in_progress') AS in_progress,
        (SELECT count(*)::int FROM created WHERE status='waiting_equipment') AS waiting_equipment,
-       (SELECT count(*)::int FROM completed) AS completed,
+       (SELECT count(*)::int FROM created WHERE status='completed') AS completed,
        (SELECT count(*)::int FROM created WHERE status='cancelled') AS cancelled,
        (SELECT count(*)::int FROM created WHERE deadline_at<now() AND status NOT IN ('completed','cancelled')) AS overdue,
        (SELECT count(*)::int FROM created WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day') AS planned_today,
        (SELECT COALESCE(jsonb_agg(jsonb_build_object('reason',reason,'count',amount) ORDER BY amount DESC),'[]'::jsonb)
         FROM (SELECT COALESCE(NULLIF(btrim(non_completion_reason),''),'Причина не указана') AS reason,count(*)::int AS amount
-              FROM cancelled GROUP BY 1) reasons) AS non_completion_reasons`,
+              FROM created WHERE status='cancelled' GROUP BY 1) reasons) AS non_completion_reasons`,
     [req.user.organization_id,from,to,req.user.role,req.user.id]
   );
   res.json({...result.rows[0],from,to});
