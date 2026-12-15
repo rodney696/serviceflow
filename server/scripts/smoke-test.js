@@ -92,6 +92,20 @@ try{
   }});
   assert.ok(object.id);
 
+  const availabilityManagerInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"availability-manager@example.invalid",fullName:"Availability Manager",role:"manager"}});
+  const availabilityManagerToken=new URL("http://serviceflow.local"+availabilityManagerInvite.invitePath).searchParams.get("token");
+  const availabilityManagerAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:availabilityManagerToken,login:"availabilitymanager",password:"x"}});
+  const availabilityManager=await call("/auth/me",{token:availabilityManagerAccepted.token});
+  assert.equal(availabilityManager.permissions["team.availability.manage"],true,"manager receives permission to manage team availability");
+  await call("/team/availability",{method:"POST",token:availabilityManagerAccepted.token,body:{targetUserId:initialized.user.id,status:"busy",reason:"Работа на другом объекте",objectId:object.id,availableUntil:new Date(Date.now()+60*60*1000).toISOString()}});
+  const workloadWithAvailability=await call("/team/workload",{token:login.token});
+  const adminWorkload=workloadWithAvailability.items.find(person=>person.id===initialized.user.id);
+  assert.equal(adminWorkload.availability_status,"busy","manager can mark another employee as busy");
+  assert.equal(adminWorkload.availability_object_name,"CI test object","availability can be associated with an organization object");
+  await call("/team/availability",{method:"POST",token:login.token,body:{status:"available"}});
+  const workloadAfterAvailabilityReset=await call("/team/workload",{token:login.token});
+  assert.equal(workloadAfterAvailabilityReset.items.find(person=>person.id===initialized.user.id).availability_status,"available","employee can clear their own availability status");
+
   const maintenancePlan=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
     objectId:object.id,title:"Quarterly alarm inspection",description:"Inspect alarm system and test sensors",intervalDays:90,
     nextDueAt:"2027-01-15"
