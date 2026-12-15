@@ -13,11 +13,20 @@ CREATE TABLE IF NOT EXISTS staff_availability (
 CREATE INDEX IF NOT EXISTS staff_availability_status_idx
   ON staff_availability(organization_id,status,available_until);
 
+-- Add the new permission only to the untouched default manager template.
+-- Customized role templates must retain the administrator's explicit choices.
 UPDATE role_permissions
 SET permissions = permissions || '{"team.availability.manage":true}'::jsonb,
     updated_at = now()
-WHERE role = 'manager';
+WHERE role = 'manager' AND permissions = '{"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true,"tickets.transfer":true}'::jsonb;
 
-UPDATE memberships
-SET permissions = permissions || '{"team.availability.manage":true}'::jsonb
-WHERE role = 'manager' AND permissions_customized = false;
+-- Existing members inherit the new permission only when their role template does.
+UPDATE memberships m
+SET permissions = m.permissions || '{"team.availability.manage":true}'::jsonb
+WHERE m.role = 'manager' AND m.permissions_customized = false
+  AND EXISTS (
+    SELECT 1 FROM role_permissions rp
+    WHERE rp.organization_id = m.organization_id
+      AND rp.role = 'manager'
+      AND rp.permissions->>'team.availability.manage' = 'true'
+  );
