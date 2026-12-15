@@ -1136,3 +1136,22 @@ table,table th,table td,.table-wrap th,.table-wrap td{
 button.claim-button + button.claim-button{
   margin-left:12px!important;
 }
+
+.team-workload-list{padding:14px 16px;border-bottom:1px solid #eef1f6}
+.team-workload-list h3{margin:0 0 6px;font-size:12px;color:#34435e}
+.team-workload-list>.calendar-caption{margin-bottom:8px}
+.team-workload-list .object-row{padding:10px 0}
+.team-workload-list .object-copy span{display:block;white-space:normal;line-height:1.45}
+.ticket-assignment input{width:100%;height:38px;border:1px solid #dfe7f2;border-radius:8px;padding:0 10px;background:#fff;color:#34435e;font:inherit;min-width:0}
+.ticket-assignment .secondary-action{width:100%;margin:2px 0 0}
+.team-workload-list .claim-button{flex-shrink:0}
+@media(max-width:640px){.team-workload-list .object-row{flex-wrap:wrap}.team-workload-list .object-row .status{margin-left:45px}.team-workload-list .object-row .claim-button{margin-left:45px}}
+
+.report-period-panel{margin-bottom:15px}
+.report-period-fields{padding:14px 16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.report-period-fields label{display:grid;gap:6px;color:#65728c;font-size:11px;font-weight:700}
+.report-period-fields input{height:38px;min-width:0;border:1px solid #dfe7f2;border-radius:8px;padding:0 10px;background:#fff;color:#34435e;font:inherit}
+.ticket-noncompletion-reason{padding:10px 12px;margin:10px 0;background:#fff5f1;border:1px solid #f5ded5;border-radius:9px;color:#8f5745;font-size:11px}
+.ticket-cancel-section{background:#fff8f5;border-color:#f5e1d9}
+.ticket-cancel-section h3{margin:0;font-size:12px;color:#8f5745}
+@media(max-width:640px){.report-period-fields{grid-template-columns:1fr}}

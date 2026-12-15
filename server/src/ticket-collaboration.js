@@ -1,0 +1,176 @@
+import { Router } from "express";
+import { z } from "zod";
+import { pool, query } from "./db.js";
+import { requireAuth, requirePermission } from "./auth.js";
+
+const router = Router();
+
+router.get("/team/workload", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const parsed = z.object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Некорректный период статистики" });
+  const from = parsed.data.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+  const to = parsed.data.to || new Date().toISOString().slice(0, 10);
+  if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
+
+  const result = await query(
+    `SELECT u.id,u.full_name,m.role,
+       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
+       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int AS overdue,
+       count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int AS completed_in_period,
+       count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available
+     FROM memberships m
+     JOIN users u ON u.id=m.user_id AND u.is_active=true
+     LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+     WHERE m.organization_id=$1 AND m.is_active=true
+     GROUP BY u.id,u.full_name,m.role
+     ORDER BY active DESC,overdue DESC,u.full_name`,
+    [req.user.organization_id, from, to]
+  );
+  res.json({ from, to, items: result.rows });
+});
+
+router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const result = await query(
+    `SELECT a.id,a.action,a.created_at,a.details,actor.full_name AS actor_name,
+       from_user.full_name AS from_name,
+       COALESCE(to_user.full_name,claimed_user.full_name) AS to_name
+     FROM activity_log a
+     JOIN tickets t ON t.id=a.entity_id AND t.organization_id=a.organization_id
+     LEFT JOIN users actor ON actor.id=a.actor_id
+     LEFT JOIN users from_user ON from_user.id=NULLIF(a.details->>'fromAssigneeId','')::uuid
+     LEFT JOIN users to_user ON to_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
+     LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
+     WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
+       AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
+       AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$4,t.object_id))
+     ORDER BY a.created_at DESC LIMIT 100`,
+    [req.user.organization_id, req.params.id, req.user.role, req.user.id]
+  );
+  res.json({ items: result.rows });
+});
+
+router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
+  const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
+  const result = await query(
+    `SELECT o.id,o.ticket_id,o.from_user_id,o.to_user_id,o.message,o.status,o.created_at,o.responded_at,
+       t.number AS ticket_number,t.title AS ticket_title,t.status AS ticket_status,
+       f.full_name AS from_name,to_user.full_name AS to_name
+     FROM ticket_transfer_offers o
+     JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
+     JOIN users f ON f.id=o.from_user_id
+     JOIN users to_user ON to_user.id=o.to_user_id
+     WHERE o.organization_id=$1 AND ${userColumn}=$2
+     ORDER BY o.created_at DESC LIMIT 100`,
+    [req.user.organization_id, req.user.id]
+  );
+  res.json({ items: result.rows });
+});
+
+router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+  const parsed = z.object({
+    targetUserId: z.string().uuid(),
+    message: z.string().trim().max(500).optional().default("")
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите коллегу для передачи заявки" });
+  if (parsed.data.targetUserId === req.user.id) return res.status(400).json({ error: "Нельзя передать заявку самому себе" });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const ticket = await client.query(
+      "SELECT id,number,title,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id, req.user.organization_id]
+    );
+    if (!ticket.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Заявка не найдена" }); }
+    const t = ticket.rows[0];
+    if (["completed", "cancelled"].includes(t.status)) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Завершённую заявку нельзя передать" }); }
+    if (t.assignee_id !== req.user.id) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Передать заявку может только её текущий исполнитель" }); }
+
+    const target = await client.query(
+      `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
+       WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true
+         AND ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3))`,
+      [req.user.organization_id, parsed.data.targetUserId, t.object_id]
+    );
+    if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не состоит в организации или не имеет доступа к объекту" }); }
+
+    const offer = await client.query(
+      `INSERT INTO ticket_transfer_offers(organization_id,ticket_id,from_user_id,to_user_id,message)
+       VALUES($1,$2,$3,$4,$5) RETURNING id,status,created_at`,
+      [req.user.organization_id, t.id, req.user.id, parsed.data.targetUserId, parsed.data.message]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Предложение принять заявку',$3,'ticket',$4)",
+      [req.user.organization_id, parsed.data.targetUserId, `Коллега предлагает принять заявку #${t.number}: ${t.title}`, t.id]
+    );
+    await client.query("COMMIT");
+    res.status(201).json({ ...offer.rows[0], ticketId: t.id, targetUserId: parsed.data.targetUserId });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    if (error.code === "23505") return res.status(409).json({ error: "По этой заявке уже ожидается ответ на другое предложение" });
+    throw error;
+  } finally { client.release(); }
+});
+
+router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+  const parsed = z.object({ decision: z.enum(["accept", "reject"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите принять или отклонить предложение" });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const offerResult = await client.query(
+      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id
+       FROM ticket_transfer_offers o JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
+       WHERE o.id=$1 AND o.ticket_id=$2 AND o.organization_id=$3 FOR UPDATE OF o,t`,
+      [req.params.offerId, req.params.id, req.user.organization_id]
+    );
+    if (!offerResult.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Предложение не найдено" }); }
+    const offer = offerResult.rows[0];
+    if (offer.to_user_id !== req.user.id) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Ответить на предложение может только выбранный коллега" }); }
+    if (offer.status !== "pending") { await client.query("ROLLBACK"); return res.status(409).json({ error: "Предложение уже обработано" }); }
+    if (offer.assignee_id !== offer.from_user_id || ["completed", "cancelled"].includes(offer.ticket_status)) {
+      await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1", [offer.id]);
+      await client.query("COMMIT");
+      return res.status(409).json({ error: "Заявка уже изменила исполнителя или статус. Предложение отменено." });
+    }
+    const scope = await client.query(
+      "SELECT ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3)) AS allowed",
+      [req.user.organization_id, req.user.id, offer.object_id]
+    );
+    if (!scope.rows[0].allowed) { await client.query("ROLLBACK"); return res.status(403).json({ error: "У вас нет доступа к объекту этой заявки" }); }
+
+    if (parsed.data.decision === "accept") {
+      await client.query(
+        "UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now() WHERE id=$2 AND organization_id=$3",
+        [req.user.id, offer.ticket_id, req.user.organization_id]
+      );
+      await client.query(
+        "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.transferred','ticket',$3,$4)",
+        [req.user.organization_id, req.user.id, offer.ticket_id, JSON.stringify({ fromAssigneeId: offer.from_user_id, toAssigneeId: req.user.id, offerId: offer.id })]
+      );
+    }
+    await client.query(
+      "UPDATE ticket_transfer_offers SET status=$2,responded_at=now() WHERE id=$1",
+      [offer.id, parsed.data.decision === "accept" ? "accepted" : "rejected"]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'ticket',$5)",
+      [req.user.organization_id, offer.from_user_id,
+        parsed.data.decision === "accept" ? "Коллега принял заявку" : "Коллега отклонил передачу заявки",
+        `Заявка #${offer.number}: ${offer.title}`, offer.ticket_id]
+    );
+    await client.query("COMMIT");
+    res.json({ decision: parsed.data.decision, ticketId: offer.ticket_id, assigneeId: parsed.data.decision === "accept" ? req.user.id : offer.from_user_id });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+});
+
+export default router;

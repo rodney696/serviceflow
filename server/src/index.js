@@ -13,16 +13,17 @@ import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
 import { validateEnvironment } from "./config.js";
+import ticketCollaborationRouter from "./ticket-collaboration.js";
 
 const runtimeConfig = validateEnvironment();
 
 const defaultRolePermissions = {
-  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
-  dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
+  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+  dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
+  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
 };
 const allowedPermissionKeys = new Set([
-  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim",
+  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer",
   "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.create","procurement.review","procurement.receive",
@@ -49,6 +50,7 @@ const apiLimiter=rateLimit({
 });
 app.use("/api",apiLimiter);
 app.use(express.json({ limit: "256kb" }));
+app.use("/api", ticketCollaborationRouter);
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
 const allowedDocuments=new Map([
@@ -251,7 +253,7 @@ app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage
 
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
-    `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
+    `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       o.name AS object_name,u.full_name AS assignee_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
@@ -544,21 +546,36 @@ app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requ
 });
 
 app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
+  const parsed=z.object({
+    from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  }).safeParse(req.query);
+  if(!parsed.success)return res.status(400).json({error:"Некорректный период отчёта"});
+  const from=parsed.data.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10);
+  const to=parsed.data.to||new Date().toISOString().slice(0,10);
+  if(from>to)return res.status(400).json({error:"Начало периода не может быть позже окончания"});
   const result=await query(
-    `SELECT count(*)::int AS total,
-      count(*) FILTER(WHERE status='new')::int AS new,
-      count(*) FILTER(WHERE status='accepted')::int AS accepted,
-      count(*) FILTER(WHERE status='in_progress')::int AS in_progress,
-      count(*) FILTER(WHERE status='waiting_equipment')::int AS waiting_equipment,
-      count(*) FILTER(WHERE status='completed')::int AS completed,
-      count(*) FILTER(WHERE status='cancelled')::int AS cancelled,
-      count(*) FILTER(WHERE deadline_at<now() AND status NOT IN ('completed','cancelled'))::int AS overdue,
-      count(*) FILTER(WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day')::int AS planned_today
-     FROM tickets t WHERE organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
-       AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))`,
-    [req.user.organization_id,req.user.id,req.user.role]
+    `WITH created AS (
+       SELECT * FROM tickets WHERE organization_id=$1 AND created_at >= $2::date AND created_at < $3::date + interval '1 day'
+         AND ($4 IN ('admin','manager','dispatcher') OR assignee_id=$5 OR (status='new' AND assignee_id IS NULL))
+         AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($1,$5,object_id))
+     )
+     SELECT
+       (SELECT count(*)::int FROM created) AS total,
+       (SELECT count(*)::int FROM created WHERE status='new') AS new,
+       (SELECT count(*)::int FROM created WHERE status='accepted') AS accepted,
+       (SELECT count(*)::int FROM created WHERE status='in_progress') AS in_progress,
+       (SELECT count(*)::int FROM created WHERE status='waiting_equipment') AS waiting_equipment,
+       (SELECT count(*)::int FROM created WHERE status='completed') AS completed,
+       (SELECT count(*)::int FROM created WHERE status='cancelled') AS cancelled,
+       (SELECT count(*)::int FROM created WHERE deadline_at<now() AND status NOT IN ('completed','cancelled')) AS overdue,
+       (SELECT count(*)::int FROM created WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day') AS planned_today,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object('reason',reason,'count',amount) ORDER BY amount DESC),'[]'::jsonb)
+        FROM (SELECT COALESCE(NULLIF(btrim(non_completion_reason),''),'Причина не указана') AS reason,count(*)::int AS amount
+              FROM created WHERE status='cancelled' GROUP BY 1) reasons) AS non_completion_reasons`,
+    [req.user.organization_id,from,to,req.user.role,req.user.id]
   );
-  res.json(result.rows[0]);
+  res.json({...result.rows[0],from,to});
 });
 
 app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
@@ -752,7 +769,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
     if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден или заблокирован"});
   }
   const result=await query(
-    `UPDATE tickets SET assignee_id=$1,status=CASE WHEN $1 IS NULL AND status='accepted' THEN 'new' WHEN $1 IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
+    `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
      WHERE id=$2 AND organization_id=$3 RETURNING id,status,assignee_id`,
     [parsed.data.assigneeId,req.params.id,req.user.organization_id]
   );
@@ -764,17 +781,23 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
 });
 
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
-  const parsed=z.object({status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"])}).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Недопустимый статус"});
+  const parsed=z.object({
+    status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"]),
+    nonCompletionReason:z.string().trim().min(2).max(1000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:"Проверьте статус и причину невыполнения"});
+  if(parsed.data.status==="cancelled"&&!parsed.data.nonCompletionReason)
+    return res.status(400).json({error:"Укажите причину невыполнения заявки"});
   const current=await query("SELECT status FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!current.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  const reason=parsed.data.status==="cancelled"?parsed.data.nonCompletionReason:null;
   const result=await query(
-    "UPDATE tickets SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,status",
-    [parsed.data.status,req.params.id,req.user.organization_id]
+    "UPDATE tickets SET status=$1,non_completion_reason=$2,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,status,non_completion_reason",
+    [parsed.data.status,reason,req.params.id,req.user.organization_id]
   );
   if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status})]);
+    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status,nonCompletionReason:reason})]);
   res.json(result.rows[0]);
 });
 
