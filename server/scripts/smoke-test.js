@@ -236,11 +236,11 @@ try{
   try{
     await accessDb.query(
       "INSERT INTO user_object_access_settings(organization_id,user_id,restricted,override_enabled) VALUES($1,$2,true,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=true,override_enabled=true",
-      [initialized.organization.id,availabilityManager.user.id]
+      [initialized.organization.id,availabilityManager.id]
     );
     await accessDb.query(
       "INSERT INTO user_object_access(organization_id,user_id,object_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-      [initialized.organization.id,availabilityManager.user.id,object.id]
+      [initialized.organization.id,availabilityManager.id,object.id]
     );
   }finally{await accessDb.end();}
   const workload=await call("/team/workload",{token:login.token});
@@ -567,7 +567,7 @@ try{
     );
     await migrationDb.query(
       "UPDATE memberships SET permissions=$1::jsonb,permissions_customized=false WHERE organization_id=$2 AND user_id=$3",
-      [JSON.stringify(customManagerPermissions),initialized.organization.id,availabilityManager.user.id]
+      [JSON.stringify(customManagerPermissions),initialized.organization.id,availabilityManager.id]
     );
     const availabilityMigration=await fs.readFile(new URL("../migrations/022_staff_availability.sql",import.meta.url),"utf8");
     await migrationDb.query(availabilityMigration);
@@ -577,7 +577,7 @@ try{
     );
     const preservedMember=await migrationDb.query(
       "SELECT permissions FROM memberships WHERE organization_id=$1 AND user_id=$2",
-      [initialized.organization.id,availabilityManager.user.id]
+      [initialized.organization.id,availabilityManager.id]
     );
     assert.deepEqual(preservedTemplate.rows[0].permissions,customManagerPermissions,"availability migration preserves customized role permissions");
     assert.deepEqual(preservedMember.rows[0].permissions,customManagerPermissions,"availability migration preserves members inheriting a customized role template");
