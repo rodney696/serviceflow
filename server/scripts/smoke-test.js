@@ -214,6 +214,9 @@ try{
   }});
   const employeeOwnAvailability=await call("/team/workload",{token:workerOne.token});
   assert.equal(employeeOwnAvailability.items.find(person=>person.id===workerOne.user.id).availability_status,"busy","employee can set their own external availability");
+  assert.deepEqual(employeeOwnAvailability.items.map(person=>person.id),[workerOne.user.id],"employee workload response is restricted to their own data");
+  const managerWorkload=await call("/team/workload",{token:availabilityManagerAccepted.token});
+  assert.ok(managerWorkload.items.some(person=>person.id===workerOne.user.id),"manager with users.view can inspect team workload");
   await call("/team/availability",{method:"POST",token:workerOne.token,expected:403,body:{
     targetUserId:initialized.user.id,status:"busy",reason:"Unauthorized change"
   }});
