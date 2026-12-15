@@ -444,6 +444,7 @@ try{
       [JSON.stringify({"users.manage_permissions":true}),initialized.organization.id,scopedManagerId]
     );
   }finally{await delegatedPermissionsDb.end();}
+  await call("/users/"+initialized.user.id+"/active",{method:"PATCH",token:scopedManagerLogin.token,expected:403,body:{isActive:false}});
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:scopedManagerLogin.token,expected:403,body:{role:"manager",permissions:{"tickets.view":true}}});
   await call("/users/"+initialized.user.id+"/object-access",{method:"PUT",token:scopedManagerLogin.token,expected:400,body:{restricted:true,overrideEnabled:true,objectIds:[]}});
   await call("/settings/role-permissions",{method:"PUT",token:scopedManagerLogin.token,expected:403,body:{role:"manager",permissions:{"tickets.view":true}}});
