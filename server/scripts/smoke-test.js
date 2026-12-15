@@ -385,6 +385,32 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  // Object-scoped document endpoints must reject users who have document permissions
+  // but do not have access to the target object.
+  const scopePermissionsDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await scopePermissionsDb.query(
+      `UPDATE memberships SET permissions=permissions || $1::jsonb
+       WHERE organization_id=$2 AND user_id=$3`,
+      [JSON.stringify({"documents.view":true,"documents.upload":true,"documents.delete":true}),initialized.organization.id,assignedEmployeeId]
+    );
+  }finally{await scopePermissionsDb.end();}
+  const restrictedDocumentForm=new FormData();
+  restrictedDocumentForm.append("file",new Blob(["restricted object document"],{type:"text/plain"}),"restricted-object.txt");
+  const restrictedDocumentUpload=await fetch(base+`/objects/${restrictedObject.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:restrictedDocumentForm
+  });
+  const restrictedDocument=await restrictedDocumentUpload.json();
+  assert.equal(restrictedDocumentUpload.status,201,"admin can upload a document to the restricted object");
+  await call(`/objects/${restrictedObject.id}/documents`,{token:assignedLogin.token,expected:404});
+  await call(`/objects/${restrictedObject.id}/documents/${restrictedDocument.id}/download`,{token:assignedLogin.token,expected:404});
+  await call(`/objects/${restrictedObject.id}/documents/${restrictedDocument.id}`,{method:"DELETE",token:assignedLogin.token,expected:404});
+  const unauthorizedDocumentForm=new FormData();
+  unauthorizedDocumentForm.append("file",new Blob(["must not be stored"],{type:"text/plain"}),"unauthorized.txt");
+  const unauthorizedDocumentUpload=await fetch(base+`/objects/${restrictedObject.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${assignedLogin.token}`},body:unauthorizedDocumentForm
+  });
+  assert.equal(unauthorizedDocumentUpload.status,404,"document upload is denied without object access");
   await call(`/tickets/${restrictedTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:400,body:{assigneeId:assignedEmployeeId}});
   await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
   const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC"}});
