@@ -4,7 +4,7 @@ import { ObjectRow } from "./components/objects/ObjectRow";
 import { TicketTable } from "./components/tickets/TicketTable";
 import { EmptyState } from "./components/ui/EmptyState";
 import type { Ticket } from "./types/ticket";
-import { statusNames } from "./constants/ticketStatus";
+import { statusNames, statusTone } from "./constants/ticketStatus";
 import {
   Activity, Bell, Building2, CalendarDays, CheckCircle2,
   ClipboardList, FileText, Home, LifeBuoy, Plus, Search, Settings,
