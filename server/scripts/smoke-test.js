@@ -117,11 +117,16 @@ try{
   const workloadAfterAvailabilityReset=await call("/team/workload",{token:login.token});
   assert.equal(workloadAfterAvailabilityReset.items.find(person=>person.id===initialized.user.id).availability_status,"available","employee can clear their own availability status");
 
+  await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{
+    objectId:object.id,title:"Invalid calendar date",intervalDays:30,nextDueAt:"2027-02-30"
+  }});
   const maintenancePlan=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
     objectId:object.id,title:"Quarterly alarm inspection",description:"Inspect alarm system and test sensors",intervalDays:90,
     nextDueAt:"2027-01-15"
   }});
   assert.equal(maintenancePlan.interval_days,90);
+  await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,expected:400,body:{nextDueAt:"2027-02-30"}});
+  await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:400,body:{workDone:"Invalid date regression",nextDueAt:"2027-02-30"}});
   const maintenanceList=await call("/maintenance/plans",{token:login.token});
   assert.ok(maintenanceList.items.some(item=>item.id===maintenancePlan.id),"maintenance plan appears in schedule");
   const maintenanceCompletion=await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:201,body:{
