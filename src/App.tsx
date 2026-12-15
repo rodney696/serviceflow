@@ -113,7 +113,7 @@ export default function App(){
   const [passwordDraft,setPasswordDraft]=useState({currentPassword:"",newPassword:"",confirmPassword:""});
   const [modal,setModal]=useState<"ticket"|"object"|"employee"|"procurement"|"customer"|null>(null);
   const [form,setForm]=useState<Record<string,any>>({});
-  const [auth,setAuth]=useState({organizationSlug:"serviceflow",organizationName:"ServiceFlow",login:"",password:""});
+  const [auth,setAuth]=useState({login:"",password:"",setupToken:""});
   const [firstRun,setFirstRun]=useState(false);
   const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl||maintenanceHistoryTarget||maintenanceTarget);
   const modalReturnFocus=useRef<HTMLElement|null>(null);
@@ -152,7 +152,7 @@ export default function App(){
       if(results[3].status==="fulfilled")setNotifications(results[3].value.items||[]);
       if(results[4].status==="fulfilled")setEmployees(results[4].value.items||[]);
       if(results[5].status==="fulfilled")setPurchases(results[5].value.items||[]);
-      if(results[6].status==="fulfilled"){const settingsData=results[6].value;setModules({...defaultModules,...settingsData.modules});setAuth(current=>({...current,organizationName:settingsData.organization_name||current.organizationName}));}
+      if(results[6].status==="fulfilled"){const settingsData=results[6].value;setModules({...defaultModules,...settingsData.modules});}
       if(results[7].status==="fulfilled")setDocuments(results[7].value.items||[]);
       if(results[8].status==="fulfilled")setFeedback(results[8].value.items||[]);
       if(results[9].status==="fulfilled")setReportSummary(results[9].value);
@@ -199,7 +199,7 @@ export default function App(){
     e.preventDefault();setNotice("");
     try{
       const path=firstRun?"/setup/initialize":"/auth/login";
-      const body={login:auth.login,password:auth.password};
+      const body={login:auth.login,password:auth.password,...(firstRun?{setupToken:auth.setupToken}:{})};
       const data=await request(path,"",{method:"POST",body:JSON.stringify(body)});
       sessionStorage.setItem("sf-token",data.token);setToken(data.token);setUser(data.user?.fullName?data.user:null);setNotice("Добро пожаловать в ServiceFlow!");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось войти");}
@@ -468,9 +468,10 @@ export default function App(){
     <div className="auth-heading"><h1>{firstRun?"Первоначальная настройка":"Вход в ServiceFlow"}</h1><p>{firstRun?"Создайте логин и пароль администратора.":"Введите логин и пароль."}</p></div>
     <label>Логин<input required minLength={3} maxLength={40} autoComplete="username" value={auth.login} onChange={e=>setAuth({...auth,login:e.target.value})} placeholder="Введите логин"/></label>
     <label>Пароль<input type="password" minLength={1} required autoComplete={firstRun?"new-password":"current-password"} value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})} placeholder={firstRun?"Придумайте пароль":"Ваш пароль"}/></label>
+    {firstRun&&<label>Код первоначальной настройки<input type="password" required minLength={24} autoComplete="off" value={auth.setupToken} onChange={e=>setAuth({...auth,setupToken:e.target.value})} placeholder="Код из установщика"/></label>}
     {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true">{notice}</div>}
     <button className="primary-action auth-submit" type="submit">{firstRun?"Создать администратора":"Войти"}</button>
-    <small className="auth-foot">{firstRun?"Придумайте логин и пароль администратора.":"Вход выполняется по логину и паролю."}</small>
+    <small className="auth-foot">{firstRun?"Введите код из установщика, затем придумайте логин и пароль администратора.":"Вход выполняется по логину и паролю."}</small>
   </form></div>;
 
   return <div className="app-shell">
