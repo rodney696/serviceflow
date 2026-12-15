@@ -57,7 +57,7 @@ router.get("/team/workload", requireAuth, async (req, res) => {
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
   const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true || req.user.permissions?.["team.availability.manage"] === true;
-  const canViewTeamWorkload = req.user.role === "admin" || (req.user.permissions?.["users.view"] === true && req.user.permissions?.["tickets.view"] === true);
+  const canViewTeamWorkload = req.user.role === "admin" || (req.user.permissions?.["users.view"] === true && req.user.permissions?.["tickets.view_all"] === true);
   const canViewOwnWorkload = req.user.role === "admin" || req.user.permissions?.["tickets.view"] === true;
   const result = await query(
     `SELECT u.id,u.full_name,m.role,
@@ -100,10 +100,10 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
      LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
        AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
-       AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$4,t.object_id))
      ORDER BY a.created_at DESC LIMIT 100`,
-    [req.user.organization_id, req.params.id, req.user.role, req.user.id]
+    [req.user.organization_id, req.params.id, req.user.role, req.user.id, req.user.role === "admin" || req.user.permissions?.["tickets.view_all"] === true]
   );
   res.json({ items: result.rows });
 });
