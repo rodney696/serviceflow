@@ -67,3 +67,74 @@ test("valid session loads the user and continues", async () => {
   assert.equal(nextCalled, true);
   assert.equal(res.statusCode, null);
 });
+
+
+test("missing bearer token is rejected without querying the database", async () => {
+  let queried = false;
+  const middleware = createRequireAuth({
+    lookupUser() { queried = true; }
+  });
+  const res = responseRecorder();
+
+  await middleware({ headers: {} }, res, () => {
+    assert.fail("next must not be called");
+  });
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.payload.error, "Требуется авторизация");
+  assert.equal(queried, false);
+});
+
+test("inactive or removed membership is rejected", async () => {
+  const middleware = createRequireAuth({
+    verifyToken: () => ({ sub: "user-1", org: "org-1", iat: 1 }),
+    lookupUser: async () => ({ rowCount: 0, rows: [] })
+  });
+  const res = responseRecorder();
+
+  await middleware({ headers: { authorization: "Bearer valid" } }, res, () => {
+    assert.fail("next must not be called");
+  });
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.payload.error, "Учётная запись недоступна");
+});
+
+test("a token issued before the latest password change is rejected", async () => {
+  const middleware = createRequireAuth({
+    verifyToken: () => ({ sub: "user-1", org: "org-1", iat: 1 }),
+    lookupUser: async () => ({
+      rowCount: 1,
+      rows: [{ id: "user-1", password_changed_at: new Date() }]
+    })
+  });
+  const res = responseRecorder();
+
+  await middleware({ headers: { authorization: "Bearer valid" } }, res, () => {
+    assert.fail("next must not be called");
+  });
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.payload.error, "Пароль изменён. Войдите с новым паролем.");
+});
+
+test("permission middleware denies missing permissions and allows explicit grants", () => {
+  const { requirePermission } = await import("../src/auth.js");
+  const middleware = requirePermission("tickets.assign");
+  const denied = responseRecorder();
+  let deniedNext = false;
+
+  middleware({ user: { role: "employee", permissions: {} } }, denied, () => {
+    deniedNext = true;
+  });
+  assert.equal(denied.statusCode, 403);
+  assert.equal(deniedNext, false);
+
+  const allowed = responseRecorder();
+  let allowedNext = false;
+  middleware({ user: { role: "employee", permissions: { "tickets.assign": true } } }, allowed, () => {
+    allowedNext = true;
+  });
+  assert.equal(allowedNext, true);
+  assert.equal(allowed.statusCode, null);
+});
