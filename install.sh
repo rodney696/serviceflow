@@ -116,6 +116,13 @@ ensure_secret JWT_SECRET 32 48
 ensure_secret SETUP_TOKEN 24 24
 chmod 600 .env
 
+bind_address="$(sed -n 's/^BIND_ADDRESS=//p' .env | tail -n 1)"
+if [[ "$bind_address" == "0.0.0.0" || "$bind_address" == "::" ]]; then
+  echo "ВНИМАНИЕ: в существующем .env задан BIND_ADDRESS=$bind_address."
+  echo "Для production за HTTPS reverse proxy рекомендуется BIND_ADDRESS=127.0.0.1."
+  echo "Существующее значение не изменено автоматически, чтобы не менять вашу сетевую конфигурацию без согласия."
+fi
+
 log "Проверяю конфигурацию Docker Compose."
 docker compose -f docker-compose.yml config --quiet
 log "Собираю и запускаю ServiceFlow."
