@@ -256,6 +256,23 @@ try{
   assert.ok(workerTwoTickets.items.some(item=>item.id===transferTicket.id&&item.assignee_id===workerTwo.user.id),"accepted handoff changes the ticket assignee");
   const transferHistory=await call(`/tickets/${transferTicket.id}/history`,{token:workerTwo.token});
   assert.ok(transferHistory.items.some(event=>event.action==="ticket.transferred"&&event.actor_name==="CI Worker Two"),"ticket history records the accepting employee");
+  const staleOfferTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI stale transfer offer",description:"Object access revocation must cancel pending offers",objectId:object.id,priority:"normal"}});
+  await call(`/tickets/${staleOfferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const staleOffer=await call(`/tickets/${staleOfferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:201,body:{targetUserId:workerTwo.user.id,message:"This offer should be cancelled after access revocation"}});
+  const revokeOfferAccessDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await revokeOfferAccessDb.query(
+      "INSERT INTO user_object_access_settings(organization_id,user_id,restricted,override_enabled) VALUES($1,$2,true,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=true,override_enabled=true",
+      [initialized.organization.id,workerTwo.user.id]
+    );
+  }finally{await revokeOfferAccessDb.end();}
+  const inboxAfterAccessRevocation=await call("/ticket-transfer-offers",{token:workerTwo.token});
+  assert.equal(inboxAfterAccessRevocation.items.some(item=>item.id===staleOffer.id),false,"transfer offers are hidden when object access is revoked");
+  const staleOfferStatusDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const staleOfferStatus=await staleOfferStatusDb.query("SELECT status FROM ticket_transfer_offers WHERE id=$1",[staleOffer.id]);
+    assert.equal(staleOfferStatus.rows[0].status,"cancelled","revoked object access cancels the pending transfer offer");
+  }finally{await staleOfferStatusDb.end();}
 
   const cancelledTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI cancelled ticket",description:"Verify non-completion reason",objectId:object.id,priority:"normal"
