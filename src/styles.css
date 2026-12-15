@@ -1340,3 +1340,14 @@ button,input,select,textarea{
     padding-right:max(16px,env(safe-area-inset-right));
   }
 }
+
+
+/* Keep the full navigation reachable on short mobile screens. */
+@media(max-width:850px){
+  .sidebar nav{
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    -webkit-overflow-scrolling:touch;
+  }
+}
