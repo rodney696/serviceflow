@@ -16,13 +16,24 @@ export function signToken(user, membership) {
   }, secret(), { expiresIn: process.env.JWT_TTL || "8h", issuer: "serviceflow" });
 }
 
-export async function requireAuth(req, res, next) {
-  try {
+export function createRequireAuth({
+  lookupUser = query,
+  verifyToken = token => jwt.verify(token, secret(), { issuer: "serviceflow" })
+} = {}) {
+  return async function requireAuth(req, res, next) {
     const header = req.headers.authorization || "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     if (!token) return res.status(401).json({ error: "Требуется авторизация" });
-    const claims = jwt.verify(token, secret(), { issuer: "serviceflow" });
-    const result = await query(
+
+    let claims;
+    try {
+      claims = verifyToken(token);
+    } catch {
+      return res.status(401).json({ error: "Недействительная или просроченная сессия" });
+    }
+
+    // Database failures must reach Express's error handler, not masquerade as bad credentials.
+    const result = await lookupUser(
       `SELECT u.id, u.username, u.email, u.full_name, u.password_changed_at, m.organization_id, m.role, m.permissions
        FROM users u JOIN memberships m ON m.user_id=u.id
        WHERE u.id=$1 AND m.organization_id=$2 AND u.is_active=true AND m.is_active=true`,
@@ -34,11 +45,11 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ error: "Пароль изменён. Войдите с новым паролем." });
     }
     req.user = result.rows[0];
-    next();
-  } catch {
-    return res.status(401).json({ error: "Недействительная или просроченная сессия" });
-  }
+    return next();
+  };
 }
+
+export const requireAuth = createRequireAuth();
 
 export function requirePermission(permission) {
   return (req, res, next) => {
