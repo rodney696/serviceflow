@@ -186,6 +186,39 @@ try{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
   assert.ok(ticket.id);
+  const ticketHistory=await call(`/tickets/${ticket.id}/history`,{token:login.token});
+  assert.ok(ticketHistory.items.some(event=>event.action==="ticket.created"&&event.actor_name==="Администратор"),"ticket history shows who created it");
+
+  const invitationOne=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker One",role:"employee"}});
+  const invitationTwo=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker Two",role:"employee"}});
+  const workerOne=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationOne.invitePath.split("token=")[1],login:"ci-worker-one",password:"x"}});
+  const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
+  const transferTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI team transfer ticket",description:"Verify employee handoff",objectId:object.id,priority:"normal"
+  }});
+  await call(`/tickets/${transferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const workload=await call("/team/workload",{token:login.token});
+  assert.ok(workload.items.some(person=>person.id===workerOne.user.id&&person.active===1),"team workload includes the assigned employee");
+  const offer=await call(`/tickets/${transferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:201,body:{targetUserId:workerTwo.user.id,message:"You are closer to the site"}});
+  assert.equal(offer.status,"pending");
+  const inbox=await call("/ticket-transfer-offers",{token:workerTwo.token});
+  assert.ok(inbox.items.some(item=>item.id===offer.id&&item.status==="pending"),"target employee receives the handoff offer");
+  await call(`/tickets/${transferTicket.id}/transfer-offers/${offer.id}/respond`,{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
+  const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
+  assert.ok(workerTwoTickets.items.some(item=>item.id===transferTicket.id&&item.assignee_id===workerTwo.user.id),"accepted handoff changes the ticket assignee");
+  const transferHistory=await call(`/tickets/${transferTicket.id}/history`,{token:workerTwo.token});
+  assert.ok(transferHistory.items.some(event=>event.action==="ticket.transferred"&&event.actor_name==="CI Worker Two"),"ticket history records the accepting employee");
+
+  const cancelledTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI cancelled ticket",description:"Verify non-completion reason",objectId:object.id,priority:"normal"
+  }});
+  await call(`/tickets/${cancelledTicket.id}/status`,{method:"PATCH",token:login.token,expected:400,body:{status:"cancelled"}});
+  const cancellationReason="Заказчик отказался от выполнения работ";
+  await call(`/tickets/${cancelledTicket.id}/status`,{method:"PATCH",token:login.token,body:{status:"cancelled",nonCompletionReason:cancellationReason}});
+  await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true}}});
+  const reportDate=new Date().toISOString().slice(0,10);
+  const periodReport=await call(`/reports/summary?from=${reportDate}&to=${reportDate}`,{token:login.token});
+  assert.ok(periodReport.non_completion_reasons.some(item=>item.reason===cancellationReason),"period report includes the reason a ticket was not completed");
   const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI restricted object",address:"Restricted street 2",notes:"Object scope smoke test"
   }});
