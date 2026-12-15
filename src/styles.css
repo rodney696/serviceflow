@@ -1365,3 +1365,12 @@ button,input,select,textarea{
       max(16px,env(safe-area-inset-left));
   }
 }
+
+
+/* Keep dialogs clear of side cutouts in landscape mobile orientation. */
+@media(max-width:700px){
+  .modal-backdrop{
+    padding-left:max(10px,env(safe-area-inset-left));
+    padding-right:max(10px,env(safe-area-inset-right));
+  }
+}
