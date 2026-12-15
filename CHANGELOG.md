@@ -5,6 +5,8 @@ Notable user-facing and operational changes are recorded here. Entries are group
 ## Unreleased
 
 ### Security and operations
+- Install from the latest stable GitHub Release by default; keep the hardened production Compose configuration enabled unless demo mode is explicitly requested.
+- Add a release-based updater that verifies a database/uploads backup, checks API readiness, and rolls application code back if the new release fails.
 - Validate required runtime configuration and restrict production CORS origins.
 - Expose separate liveness and PostgreSQL readiness endpoints.
 - Harden API and frontend containers with non-root execution and restricted runtime filesystems.
