@@ -126,7 +126,7 @@ case "$1" in
       tar -tzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-list"
       awk 'BEGIN { bad=0 } /^\// { bad=1 } /(^|\/)\.\.(\/|$)/ { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-list"
       tar -tvzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-details"
-      awk 'substr($0,1,1)=="l" || substr($0,1,1)=="h" { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-details"
+      awk 'substr($0,1,1)!="-" && substr($0,1,1)!="d" { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-details"
     elif [[ "$*" == *"find /uploads"* ]]; then
       echo uploads-restored >> "$MOCK_ROOT/restore-events"
       find "$MOCK_ROOT/restore-uploads" -mindepth 1 -delete
@@ -164,6 +164,25 @@ if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/malicious-backup" PATH="$TMP/restore-bin:$P
 fi
 [[ ! -e "$TMP/restore-events" ]] || {
   echo "Application was stopped before unsafe archive contents were rejected." >&2
+  exit 1
+}
+
+# Reject special files (FIFO/device/socket), even if the archive checksum is valid.
+mkdir -p "$TMP/special-backup"
+cp "$TMP/restore-backup/database.dump" "$TMP/special-backup/database.dump"
+mkfifo "$TMP/special-file"
+tar -czf "$TMP/special-backup/uploads.tar.gz" -C "$TMP" special-file
+(
+  cd "$TMP/special-backup"
+  sha256sum database.dump uploads.tar.gz > SHA256SUMS
+)
+rm -f "$TMP/restore-events"
+if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/special-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/special-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted an archive containing a special file." >&2
+  exit 1
+fi
+[[ ! -e "$TMP/restore-events" ]] || {
+  echo "Application was stopped before special archive entries were rejected." >&2
   exit 1
 }
 
