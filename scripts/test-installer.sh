@@ -5,9 +5,10 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom"
+mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom" "$TMP/demo"
 cat > "$TMP/fakebin/docker" <<'MOCK'
 #!/usr/bin/env bash
+echo "$*" >> "\${MOCK_DOCKER_LOG:-/dev/null}"
 if [[ "$1" == "compose" ]]; then
   case " $* " in
     *" version "*) exit 0 ;;
@@ -41,7 +42,9 @@ copy_installer() {
 
 run_installer() {
   local target="$1"
-  (cd "$target" && PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  shift
+  : > "$TMP/docker.log"
+  (cd "$target" && env MOCK_DOCKER_LOG="$TMP/docker.log" PATH="$TMP/fakebin:$PATH" "$@" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
@@ -55,6 +58,8 @@ assert_secret() {
 
 copy_installer "$TMP/fresh"
 run_installer "$TMP/fresh"
+grep -Fq "compose -f docker-compose.yml config --quiet" "$TMP/docker.log"
+! grep -Fq "docker-compose.demo.yml" "$TMP/docker.log"
 [[ "$(stat -c '%a' "$TMP/fresh/.env")" == "600" ]]
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
@@ -69,6 +74,10 @@ run_installer "$TMP/template"
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32" "SETUP_TOKEN:24"; do
   assert_secret "$TMP/template/.env" "${pair%%:*}" "${pair##*:}"
 done
+
+copy_installer "$TMP/demo"
+run_installer "$TMP/demo" SERVICEFLOW_DEMO=1
+grep -Fq "compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet" "$TMP/docker.log"
 
 copy_installer "$TMP/custom"
 cat > "$TMP/custom/.env" <<'CUSTOM'
