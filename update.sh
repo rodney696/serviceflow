@@ -22,13 +22,22 @@ REMOTE_URL="$(git remote get-url origin)"
 REPO_PATH="${REMOTE_URL#https://github.com/}"
 REPO_PATH="${REPO_PATH#git@github.com:}"
 REPO_PATH="${REPO_PATH%.git}"
-RELEASE_API_URL="${SERVICEFLOW_RELEASE_API_URL:-https://api.github.com/repos/${REPO_PATH}/releases/latest}"
+RELEASE_API_BASE="${SERVICEFLOW_RELEASE_API_BASE:-https://api.github.com/repos/${REPO_PATH}/releases}"
 TARGET_TAG="${SERVICEFLOW_VERSION:-}"
 
 if [[ -z "$TARGET_TAG" ]]; then
   log "Получаю последний стабильный релиз."
+  RELEASE_API_URL="${SERVICEFLOW_RELEASE_API_URL:-$RELEASE_API_BASE/latest}"
   RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API_URL")" || die "Не удалось получить последний релиз GitHub."
   TARGET_TAG="$(printf '%s' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+else
+  log "Проверяю опубликованный релиз $TARGET_TAG."
+  RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API_BASE/tags/$TARGET_TAG")" || die "Тег $TARGET_TAG не является опубликованным GitHub Release."
+  RELEASE_API_TAG="$(printf '%s' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  [[ "$RELEASE_API_TAG" == "$TARGET_TAG" ]] || die "GitHub Release не подтвердил тег $TARGET_TAG."
+  if printf '%s' "$RELEASE_JSON" | grep -Eq '"draft"[[:space:]]*:[[:space:]]*true'; then
+    die "Черновые GitHub Releases нельзя устанавливать."
+  fi
 fi
 [[ "$TARGET_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.-]+)?$ ]] || die "Не найден корректный тег релиза. Укажите SERVICEFLOW_VERSION=vX.Y.Z."
 
