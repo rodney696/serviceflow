@@ -100,7 +100,9 @@ async function requireTicketVisibility(req,res,next){
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
      AND ($3='admin' OR t.object_id IS NULL
-       OR serviceflow_can_access_object($2,$4,t.object_id))`,
+       OR serviceflow_can_access_object($2,$4,t.object_id))
+     AND (t.assignee_id=$4 OR t.status='new' OR $3 IN ('admin','manager','dispatcher')
+       OR EXISTS(SELECT 1 FROM ticket_transfer_offers x WHERE x.ticket_id=t.id AND x.to_user_id=$4 AND x.status='pending'))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
   if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
@@ -729,7 +731,7 @@ app.get("/api/team/workload",requireAuth,requirePermission("tickets.view"),async
     `SELECT u.id,u.full_name,
       count(t.id) FILTER(WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active_count,
       count(t.id) FILTER(WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at<now())::int AS overdue_count,
-      count(t.id) FILTER(WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available_count,
+      0::int AS available_count,
       (SELECT count(*)::int FROM tickets done WHERE done.organization_id=$1 AND done.assignee_id=u.id AND done.status='completed' AND done.updated_at>=now()-interval '30 days') AS completed_30_days
      FROM memberships m JOIN users u ON u.id=m.user_id
      LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
@@ -839,7 +841,7 @@ app.get("/api/tickets/:id/assignment-history",requireAuth,requirePermission("tic
       old_user.full_name AS from_name,new_user.full_name AS to_name
      FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id
      LEFT JOIN users old_user ON old_user.id=NULLIF(a.details->>'fromAssigneeId','')::uuid
-     LEFT JOIN users new_user ON new_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
+     LEFT JOIN users new_user ON new_user.id=COALESCE(NULLIF(a.details->>'toAssigneeId','')::uuid,NULLIF(a.details->>'assigneeId','')::uuid)
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
        AND a.action IN ('ticket.claimed','ticket.assignee_changed','ticket.transferred')
      ORDER BY a.created_at DESC`,
