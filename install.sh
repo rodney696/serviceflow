@@ -113,6 +113,7 @@ ensure_secret() {
 
 ensure_secret POSTGRES_PASSWORD 32 32
 ensure_secret JWT_SECRET 32 48
+ensure_secret SETUP_TOKEN 24 24
 chmod 600 .env
 
 log "Проверяю конфигурацию Docker Compose."
