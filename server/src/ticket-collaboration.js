@@ -103,6 +103,29 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
   res.json({ items: result.rows });
 });
 
+router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+  const parsed = z.object({ ticketId: z.string().uuid() }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Не указана корректная заявка" });
+  const ticket = await query(
+    `SELECT id,object_id,status FROM tickets
+     WHERE id=$1 AND organization_id=$2 AND assignee_id=$3
+       AND status NOT IN ('completed','cancelled')
+       AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($2,$3,object_id))`,
+    [parsed.data.ticketId, req.user.organization_id, req.user.id, req.user.role]
+  );
+  if (!ticket.rowCount) return res.status(404).json({ error: "Заявка не найдена или недоступна" });
+  const result = await query(
+    `SELECT u.id,u.full_name
+     FROM memberships m JOIN users u ON u.id=m.user_id
+     WHERE m.organization_id=$1 AND m.is_active=true AND u.is_active=true AND m.user_id<>$2
+       AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
+       AND serviceflow_can_access_object($1,m.user_id,$3)
+     ORDER BY u.full_name`,
+    [req.user.organization_id, req.user.id, ticket.rows[0].object_id]
+  );
+  res.json({ items: result.rows });
+});
+
 router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
