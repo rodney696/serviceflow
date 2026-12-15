@@ -639,7 +639,22 @@ try{
   const customInviteUserAfterTemplate=await call("/auth/me",{token:customInviteAccepted.token});
   assert.equal(customInviteUserAfterTemplate.permissions["tickets.assign"],true,"custom invitation permissions remain after role template changes");
   await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
+  const passwordSessionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let sessionVersionsBefore;
+  try{
+    sessionVersionsBefore=await passwordSessionDb.query("SELECT organization_id,session_version FROM memberships WHERE user_id=$1 ORDER BY organization_id",[login.user.id]);
+  }finally{await passwordSessionDb.end();}
+  assert.ok(sessionVersionsBefore.rowCount>0,"password owner has at least one organization membership");
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
+  const passwordSessionVerifyDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const sessionVersionsAfter=await passwordSessionVerifyDb.query("SELECT organization_id,session_version FROM memberships WHERE user_id=$1 ORDER BY organization_id",[login.user.id]);
+    assert.deepEqual(
+      sessionVersionsAfter.rows.map(row=>({organization_id:row.organization_id,session_version:row.session_version})),
+      sessionVersionsBefore.rows.map(row=>({organization_id:row.organization_id,session_version:row.session_version+1})),
+      "changing a password revokes sessions in every organization membership"
+    );
+  }finally{await passwordSessionVerifyDb.end();}
   await call("/auth/me",{token:login.token,expected:401});
   const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",headers:{"X-Forwarded-For":"198.51.100.42"},body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
