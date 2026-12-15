@@ -307,7 +307,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"tickets.claim":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"tickets.claim":true,"tickets.transfer":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -347,6 +347,7 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
   const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
