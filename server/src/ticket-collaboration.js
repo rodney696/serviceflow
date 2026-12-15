@@ -141,6 +141,15 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
     if (["completed", "cancelled"].includes(t.status)) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Завершённую заявку нельзя передать" }); }
     if (t.assignee_id !== req.user.id) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Передать заявку может только её текущий исполнитель" }); }
 
+    const senderScope = await client.query(
+      "SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",
+      [req.user.organization_id, req.user.id, t.object_id]
+    );
+    if (!senderScope.rows[0].allowed) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "У вас нет доступа к объекту этой заявки" });
+    }
+
     const target = await client.query(
       `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
        WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true
