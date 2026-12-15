@@ -432,6 +432,17 @@ try{
   await call("/objects",{method:"POST",token:assignedLogin.token,expected:400,body:{name:"Unauthorized customer object",customerId:hiddenCustomer.id}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
   const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
+  const delegatedPermissionsDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await delegatedPermissionsDb.query(
+      "UPDATE memberships SET permissions=permissions||$1::jsonb WHERE organization_id=$2 AND user_id=$3",
+      [JSON.stringify({"users.manage_permissions":true}),initialized.organization.id,scopedManagerId]
+    );
+  }finally{await delegatedPermissionsDb.end();}
+  await call("/settings/role-permissions",{method:"PUT",token:scopedManagerLogin.token,expected:403,body:{role:"manager",permissions:{"tickets.view":true}}});
+  await call("/settings/role-object-access",{method:"PUT",token:scopedManagerLogin.token,expected:403,body:{role:"manager",restricted:false,objectIds:[]}});
+  await call(`/users/${scopedManagerId}/permissions`,{method:"PATCH",token:scopedManagerLogin.token,expected:403,body:{permissions:{"tickets.view":true}}});
+  await call(`/users/${scopedManagerId}/object-access`,{method:"PUT",token:scopedManagerLogin.token,expected:403,body:{restricted:false,overrideEnabled:true,objectIds:[]}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
   const managerProcurement=await call("/procurement",{token:scopedManagerLogin.token});
   assert.equal(managerProcurement.items.some(item=>item.id===ticketLinkedRequest.id),false,"manager object scope also applies through a linked ticket when procurement object_id is null");
