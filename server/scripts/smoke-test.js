@@ -596,6 +596,19 @@ try{
   const healthAfterRateLimit=await fetch(base+"/health");
   assert.equal(healthAfterRateLimit.status,200,"health endpoint remains available when API rate limit is reached");
 
+  const availabilityOnlyPermissions={"tickets.view":true,"tickets.transfer":true,"team.availability.manage":true};
+  const availabilityOnlyDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await availabilityOnlyDb.query(
+      "UPDATE memberships SET permissions=$1::jsonb,permissions_customized=true WHERE organization_id=$2 AND user_id=$3",
+      [JSON.stringify(availabilityOnlyPermissions),initialized.organization.id,availabilityManager.id]
+    );
+  }finally{await availabilityOnlyDb.end();}
+  const availabilityOnlyWorkload=await call("/team/workload",{token:availabilityManagerAccepted.token});
+  const availabilityOnlyWorker=availabilityOnlyWorkload.items.find(person=>person.id===workerOne.user.id);
+  assert.ok(availabilityOnlyWorker,"team availability manager can see colleagues without users.view");
+  assert.equal(availabilityOnlyWorker.active,0,"team availability manager without users.view cannot inspect colleagues' ticket counts");
+
   const migrationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     const customManagerPermissions={"tickets.view":true,"users.view":true};
