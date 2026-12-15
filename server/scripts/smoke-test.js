@@ -584,6 +584,12 @@ try{
   await call(`/objects/${object.id}/documents`,{token:isolatedLogin.token,expected:404});
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:isolatedLogin.token,expected:404});
   await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:isolatedLogin.token,expected:404});
+  const crossOrganizationUploadForm=new FormData();
+  crossOrganizationUploadForm.append("file",new Blob(["must remain inaccessible"],{type:"text/plain"}),"cross-organization.txt");
+  const crossOrganizationUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${isolatedLogin.token}`},body:crossOrganizationUploadForm
+  });
+  assert.equal(crossOrganizationUpload.status,404,"document upload is denied across organizations");
   await call(`/users/${assignedEmployeeId}/object-access`,{method:"PUT",token:isolatedLogin.token,expected:404,body:{restricted:true,objectIds:[]}});
 
   const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
