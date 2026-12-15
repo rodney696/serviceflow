@@ -1052,6 +1052,7 @@ app.get("/api/users/:id/object-access",requireAuth,requirePermission("users.mana
 });
 
 app.put("/api/users/:id/object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
+  if(req.params.id===req.user.id&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять собственные ограничения доступа"});
   const parsed=z.object({restricted:z.boolean(),overrideEnabled:z.boolean().optional().default(true),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте список доступных объектов"});
   const member=await query("SELECT role FROM memberships WHERE organization_id=$1 AND user_id=$2",[req.user.organization_id,req.params.id]);
@@ -1087,6 +1088,7 @@ app.put("/api/settings/role-permissions",requireAuth,requirePermission("users.ma
   const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),permissions:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))
     return res.status(400).json({error:"Проверьте набор разрешений роли"});
+  if(req.user.role!=="admin"&&parsed.data.role===req.user.role)return res.status(403).json({error:"Нельзя изменять шаблон прав собственной роли"});
   const normalized=Object.fromEntries([...allowedPermissionKeys].map(key=>[key,parsed.data.permissions[key]===true]));
   const client=await pool.connect();
   try{
@@ -1122,6 +1124,7 @@ app.get("/api/settings/role-object-access",requireAuth,requirePermission("users.
 app.put("/api/settings/role-object-access",requireAuth,requirePermission("users.manage_permissions"),async(req,res)=>{
   const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]),restricted:z.boolean(),objectIds:z.array(z.string().uuid()).max(500)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки доступа роли"});
+  if(req.user.role!=="admin"&&parsed.data.role===req.user.role)return res.status(403).json({error:"Нельзя изменять ограничения собственной роли"});
   const uniqueIds=[...new Set(parsed.data.objectIds)];
   const owned=uniqueIds.length?await query("SELECT id FROM objects WHERE organization_id=$1 AND id=ANY($2::uuid[]) AND is_archived=false",[req.user.organization_id,uniqueIds]):{rows:[]};
   if(owned.rows.length!==uniqueIds.length)return res.status(400).json({error:"Список содержит объект из другой организации или архивный объект"});
@@ -1142,6 +1145,7 @@ app.put("/api/settings/role-object-access",requireAuth,requirePermission("users.
 });
 
 app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
+  if(req.params.id===req.user.id&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять собственные права"});
   const parsed=z.object({
     role:z.enum(["manager","dispatcher","employee"]).optional(),
     permissions:z.record(z.string(),z.boolean())
