@@ -4,7 +4,7 @@ import express from "express";
 import multer from "multer";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import cors from "cors";
@@ -153,7 +153,16 @@ app.get("/api/setup/status", async (_req,res) => {
   res.json({initialized:result.rows[0].initialized});
 });
 
+function isSetupTokenValid(candidate) {
+  const expected = process.env.SETUP_TOKEN || "";
+  if (expected.length < 24 || typeof candidate !== "string") return false;
+  const expectedHash = createHash("sha256").update(expected).digest();
+  const candidateHash = createHash("sha256").update(candidate).digest();
+  return timingSafeEqual(candidateHash, expectedHash);
+}
+
 app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
+  if (!isSetupTokenValid(req.body?.setupToken)) return res.status(403).json({ error: "Неверный код первоначальной настройки" });
   const parsed = z.object({ login:z.string().trim().min(3).max(40).regex(/^[A-Za-zА-Яа-яЁё0-9._-]+$/), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите логин и пароль" });
   const client = await pool.connect();
