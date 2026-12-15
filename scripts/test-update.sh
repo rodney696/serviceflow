@@ -49,6 +49,7 @@ set -Eeuo pipefail
 echo "$*" >> "$MOCK_DOCKER_LOG"
 [[ "$1" == "compose" ]] || exit 2
 shift
+while [[ "${1:-}" == "-f" ]]; do shift 2; done
 case "$1" in
   version) exit 0 ;;
   stop) echo stop >> "$MOCK_ROOT/service-events" ;;
