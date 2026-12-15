@@ -17,12 +17,12 @@ import { validateEnvironment } from "./config.js";
 const runtimeConfig = validateEnvironment();
 
 const defaultRolePermissions = {
-  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
   dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
   manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
 };
 const allowedPermissionKeys = new Set([
-  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim",
+  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer",
   "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.create","procurement.review","procurement.receive",
@@ -722,6 +722,130 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
   await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",[req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
+});
+
+app.get("/api/team/workload",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT u.id,u.full_name,
+      count(t.id) FILTER(WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active_count,
+      count(t.id) FILTER(WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at<now())::int AS overdue_count,
+      count(t.id) FILTER(WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available_count,
+      (SELECT count(*)::int FROM tickets done WHERE done.organization_id=$1 AND done.assignee_id=u.id AND done.status='completed' AND done.updated_at>=now()-interval '30 days') AS completed_30_days
+     FROM memberships m JOIN users u ON u.id=m.user_id
+     LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+     WHERE m.organization_id=$1 AND m.is_active=true AND u.is_active=true AND m.role<>'admin'
+     GROUP BY u.id,u.full_name ORDER BY active_count DESC,u.full_name`,
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
+app.get("/api/team/transfer-offers",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+  const result=await query(
+    `SELECT o.id,o.ticket_id,o.from_user_id,o.to_user_id,o.note,o.status,o.created_at,
+      t.number AS ticket_number,t.title AS ticket_title,t.status AS ticket_status,
+      sender.full_name AS from_name,recipient.full_name AS to_name
+     FROM ticket_transfer_offers o
+     JOIN tickets t ON t.id=o.ticket_id
+     JOIN users sender ON sender.id=o.from_user_id
+     JOIN users recipient ON recipient.id=o.to_user_id
+     WHERE o.organization_id=$1 AND (o.from_user_id=$2 OR o.to_user_id=$2)
+     ORDER BY o.created_at DESC LIMIT 100`,
+    [req.user.organization_id,req.user.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/tickets/:id/transfer-offers",requireAuth,requirePermission("tickets.transfer"),requireTicketVisibility,async(req,res)=>{
+  const parsed=z.object({toUserId:z.string().uuid(),note:z.string().max(500).optional().default("")}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Выберите коллегу для передачи заявки"});
+  if(parsed.data.toUserId===req.user.id)return res.status(400).json({error:"Нельзя передать заявку самому себе"});
+  const ticket=await query("SELECT id,title,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!ticket.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  if(ticket.rows[0].assignee_id!==req.user.id)return res.status(403).json({error:"Предложить передачу может только текущий исполнитель"});
+  if(["completed","cancelled"].includes(ticket.rows[0].status))return res.status(409).json({error:"Завершённую или отменённую заявку передать нельзя"});
+  const target=await query(
+    `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
+     WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true AND m.role<>'admin'`,
+    [req.user.organization_id,parsed.data.toUserId]
+  );
+  if(!target.rowCount)return res.status(400).json({error:"Коллега не найден или неактивен"});
+  if(ticket.rows[0].object_id){
+    const access=await query("SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",[req.user.organization_id,parsed.data.toUserId,ticket.rows[0].object_id]);
+    if(!access.rows[0].allowed)return res.status(403).json({error:"У коллеги нет доступа к объекту этой заявки"});
+  }
+  const client=await pool.connect();
+  let offer;
+  try{
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    const pending=await client.query("SELECT id FROM ticket_transfer_offers WHERE ticket_id=$1 AND status='pending' FOR UPDATE",[req.params.id]);
+    if(pending.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"По этой заявке уже ожидается ответ на передачу"});}
+    offer=await client.query(
+      `INSERT INTO ticket_transfer_offers(organization_id,ticket_id,from_user_id,to_user_id,note)
+       VALUES($1,$2,$3,$4,$5) RETURNING id,ticket_id,from_user_id,to_user_id,note,status,created_at`,
+      [req.user.organization_id,req.params.id,req.user.id,parsed.data.toUserId,parsed.data.note]
+    );
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Предложена передача заявки',$3,'ticket',$4)",
+      [req.user.organization_id,parsed.data.toUserId,"Коллега предлагает принять заявку: "+ticket.rows[0].title,req.params.id]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");if(error.code==="23505")return res.status(409).json({error:"По этой заявке уже есть ожидающее предложение"});throw error;}
+  finally{client.release();}
+  res.status(201).json(offer.rows[0]);
+});
+
+app.post("/api/tickets/:id/transfer-offers/:offerId/accept",requireAuth,requirePermission("tickets.transfer"),requireTicketVisibility,async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const offer=await client.query("SELECT * FROM ticket_transfer_offers WHERE id=$1 AND ticket_id=$2 AND organization_id=$3 FOR UPDATE",[req.params.offerId,req.params.id,req.user.organization_id]);
+    if(!offer.rowCount||offer.rows[0].to_user_id!==req.user.id){await client.query("ROLLBACK");return res.status(404).json({error:"Предложение не найдено"});}
+    if(offer.rows[0].status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"Предложение уже обработано"});}
+    const ticket=await client.query("SELECT id,status,assignee_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!ticket.rowCount||ticket.rows[0].assignee_id!==offer.rows[0].from_user_id||["completed","cancelled"].includes(ticket.rows[0].status)){
+      await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1",[req.params.offerId]);
+      await client.query("COMMIT");return res.status(409).json({error:"Заявка уже изменилась. Предложение отменено."});
+    }
+    const updated=await client.query(
+      "UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now() WHERE id=$2 RETURNING id,status,assignee_id",
+      [req.user.id,req.params.id]
+    );
+    await client.query("UPDATE ticket_transfer_offers SET status='accepted',responded_at=now() WHERE id=$1",[req.params.offerId]);
+    await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE ticket_id=$1 AND status='pending' AND id<>$2",[req.params.id,req.params.offerId]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.transferred','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromAssigneeId:offer.rows[0].from_user_id,toAssigneeId:req.user.id,transferOfferId:req.params.offerId})]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Заявка передана коллеге',$3,'ticket',$4)",
+      [req.user.organization_id,offer.rows[0].from_user_id,"Коллега принял заявку №"+req.params.id,req.params.id]);
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+});
+
+app.post("/api/tickets/:id/transfer-offers/:offerId/decline",requireAuth,requirePermission("tickets.transfer"),requireTicketVisibility,async(req,res)=>{
+  const result=await query(
+    "UPDATE ticket_transfer_offers SET status='declined',responded_at=now() WHERE id=$1 AND ticket_id=$2 AND organization_id=$3 AND to_user_id=$4 AND status='pending' RETURNING id",
+    [req.params.offerId,req.params.id,req.user.organization_id,req.user.id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Ожидающее предложение не найдено"});
+  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Передача заявки отклонена','Коллега не принял предложение о передаче заявки','ticket',$3)",
+    [req.user.organization_id,(await query("SELECT from_user_id FROM ticket_transfer_offers WHERE id=$1",[req.params.offerId])).rows[0].from_user_id,req.params.id]);
+  res.json({declined:true});
+});
+
+app.get("/api/tickets/:id/assignment-history",requireAuth,requirePermission("tickets.view"),requireTicketVisibility,async(req,res)=>{
+  const result=await query(
+    `SELECT a.id,a.action,a.details,a.created_at,u.full_name AS actor_name,
+      old_user.full_name AS from_name,new_user.full_name AS to_name
+     FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id
+     LEFT JOIN users old_user ON old_user.id=NULLIF(a.details->>'fromAssigneeId','')::uuid
+     LEFT JOIN users new_user ON new_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
+     WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
+       AND a.action IN ('ticket.claimed','ticket.assignee_changed','ticket.transferred')
+     ORDER BY a.created_at DESC`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
 });
 
 app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
