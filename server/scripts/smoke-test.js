@@ -540,6 +540,31 @@ try{
   const healthAfterRateLimit=await fetch(base+"/health");
   assert.equal(healthAfterRateLimit.status,200,"health endpoint remains available when API rate limit is reached");
 
+  const migrationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const customManagerPermissions={"tickets.view":true,"users.view":true};
+    await migrationDb.query(
+      "UPDATE role_permissions SET permissions=$1::jsonb WHERE organization_id=$2 AND role='manager'",
+      [JSON.stringify(customManagerPermissions),initialized.organization.id]
+    );
+    await migrationDb.query(
+      "UPDATE memberships SET permissions=$1::jsonb,permissions_customized=false WHERE organization_id=$2 AND user_id=$3",
+      [JSON.stringify(customManagerPermissions),initialized.organization.id,availabilityManager.user.id]
+    );
+    const availabilityMigration=await fs.readFile(new URL("../migrations/022_staff_availability.sql",import.meta.url),"utf8");
+    await migrationDb.query(availabilityMigration);
+    const preservedTemplate=await migrationDb.query(
+      "SELECT permissions FROM role_permissions WHERE organization_id=$1 AND role='manager'",
+      [initialized.organization.id]
+    );
+    const preservedMember=await migrationDb.query(
+      "SELECT permissions FROM memberships WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,availabilityManager.user.id]
+    );
+    assert.deepEqual(preservedTemplate.rows[0].permissions,customManagerPermissions,"availability migration preserves customized role permissions");
+    assert.deepEqual(preservedMember.rows[0].permissions,customManagerPermissions,"availability migration preserves members inheriting a customized role template");
+  }finally{await migrationDb.end();}
+
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
 }catch(error){
   console.error(error);
