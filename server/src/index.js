@@ -552,7 +552,9 @@ app.get("/api/maintenance/plans/:id/visits",requireAuth,requireModule("maintenan
     `SELECT v.id,v.plan_id,v.object_id,v.performed_at,v.findings,v.work_done,v.next_due_at,u.full_name AS performed_by_name
      FROM maintenance_visits v LEFT JOIN users u ON u.id=v.performed_by
      JOIN maintenance_plans p ON p.id=v.plan_id AND p.organization_id=v.organization_id
-     WHERE v.plan_id=$1 AND v.organization_id=$2 AND ($3='admin' OR serviceflow_can_access_object($2,$4,v.object_id))
+     WHERE v.plan_id=$1 AND v.organization_id=$2
+       AND ($3 IN ('admin','manager','dispatcher') OR p.assigned_to IS NULL OR p.assigned_to=$4)
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,v.object_id))
      ORDER BY v.performed_at DESC LIMIT 100`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
@@ -1347,7 +1349,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
            AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
            AND ($3='admin' OR t.object_id IS NULL
              OR serviceflow_can_access_object($1,$2,t.object_id))))
-         OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
+         OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR mp.assigned_to IS NULL OR mp.assigned_to=$2) AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
          OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
      ORDER BY n.created_at DESC LIMIT 50`,
     [req.user.organization_id,req.user.id,req.user.role]
@@ -1365,7 +1367,7 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
          AND ($4 IN ('admin','manager','dispatcher') OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
-       OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
+       OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR mp.assigned_to IS NULL OR mp.assigned_to=$3) AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
        OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
     [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
