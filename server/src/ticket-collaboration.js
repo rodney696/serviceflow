@@ -4,9 +4,8 @@ import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 
 const router = Router();
-router.use(requireAuth);
 
-router.get("/team/workload", requirePermission("tickets.view"), async (req, res) => {
+router.get("/team/workload", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const parsed = z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
@@ -33,7 +32,7 @@ router.get("/team/workload", requirePermission("tickets.view"), async (req, res)
   res.json({ from, to, items: result.rows });
 });
 
-router.get("/ticket-transfer-offers", requirePermission("tickets.view"), async (req, res) => {
+router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
   const result = await query(
@@ -51,7 +50,7 @@ router.get("/ticket-transfer-offers", requirePermission("tickets.view"), async (
   res.json({ items: result.rows });
 });
 
-router.post("/tickets/:id/transfer-offers", requirePermission("tickets.transfer"), async (req, res) => {
+router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
   const parsed = z.object({
     targetUserId: z.string().uuid(),
     message: z.string().trim().max(500).optional().default("")
@@ -97,7 +96,7 @@ router.post("/tickets/:id/transfer-offers", requirePermission("tickets.transfer"
   } finally { client.release(); }
 });
 
-router.post("/tickets/:id/transfer-offers/:offerId/respond", requirePermission("tickets.transfer"), async (req, res) => {
+router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
   const parsed = z.object({ decision: z.enum(["accept", "reject"]) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Выберите принять или отклонить предложение" });
 
