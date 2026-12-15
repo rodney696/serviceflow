@@ -204,6 +204,17 @@ jobs:
           test "$nginx_413_requests" -ge 1 || { echo "Nginx access log did not record the oversized upload as HTTP 413"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
+      - name: Test full restore in a clean database and start the restored API
+        env:
+          PGPASSWORD: serviceflow-ci-password
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: serviceflow
+          PGDATABASE: serviceflow_ci
+          API_IMAGE: serviceflow-api:ci
+        run: |
+          bash -n server/scripts/test-restored-environment.sh
+          bash server/scripts/test-restored-environment.sh
       - name: Verify API runs non-root with a read-only filesystem
         run: |
           set -Eeuo pipefail
