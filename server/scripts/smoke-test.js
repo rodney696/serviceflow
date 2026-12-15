@@ -450,6 +450,27 @@ try{
   const notificationsWithViewAll=await call("/notifications",{token:assignedLogin.token});
   assert.ok(notificationsWithViewAll.items.some(item=>item.id===peerTicketNotificationId),"shared ticket notifications honor tickets.view_all");
   await call("/notifications/"+peerTicketNotificationId+"/read",{method:"PATCH",token:assignedLogin.token});
+  const revokeBaseTicketViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await revokeBaseTicketViewDb.query(
+      "UPDATE memberships SET permissions=permissions-'tickets.view' WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,assignedEmployeeId]
+    );
+  }finally{await revokeBaseTicketViewDb.end();}
+  const objectWithoutBaseTicketView=await call("/objects/"+object.id,{token:assignedLogin.token});
+  assert.equal(objectWithoutBaseTicketView.tickets.some(item=>item.id===transferTicket.id),false,"tickets.view_all alone does not bypass the base tickets.view permission");
+  const notificationsWithoutBaseTicketView=await call("/notifications",{token:assignedLogin.token});
+  assert.equal(notificationsWithoutBaseTicketView.items.some(item=>item.id===peerTicketNotificationId),false,"tickets.view_all alone does not expose ticket notifications without tickets.view");
+  const feedbackWithoutBaseTicketView=await call("/feedback",{token:assignedLogin.token});
+  assert.equal(feedbackWithoutBaseTicketView.items.some(item=>item.entity_id===transferTicket.id),false,"tickets.view_all alone does not expose ticket feedback without tickets.view");
+  const restoreBaseTicketViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await restoreBaseTicketViewDb.query(
+      "UPDATE memberships SET permissions=permissions||'{\"tickets.view\":true}'::jsonb WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,assignedEmployeeId]
+    );
+  }finally{await restoreBaseTicketViewDb.end();}
+
 
   // Object-scoped document endpoints must reject users who have document permissions
   // but do not have access to the target object.
