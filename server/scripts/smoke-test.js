@@ -229,6 +229,8 @@ try{
     title:"CI team transfer ticket",description:"Verify employee handoff",objectId:object.id,priority:"normal"
   }});
   await call(`/tickets/${transferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const eligibleTransferTargets=await call(`/team/transfer-targets?ticketId=${transferTicket.id}`,{token:workerOne.token});
+  assert.ok(eligibleTransferTargets.items.some(person=>person.id===workerTwo.user.id),"employee can list colleagues eligible for this ticket transfer");
   const workloadPrivateObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI restricted workload object",address:"Test street 2"}});
   const workloadPrivateTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI restricted workload ticket",description:"Must not be counted for a manager without object access",objectId:workloadPrivateObject.id,priority:"normal"}});
   await call(`/tickets/${workloadPrivateTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
@@ -266,6 +268,8 @@ try{
       [initialized.organization.id,workerTwo.user.id]
     );
   }finally{await revokeOfferAccessDb.end();}
+  const scopedTransferTargets=await call(`/team/transfer-targets?ticketId=${staleOfferTicket.id}`,{token:workerOne.token});
+  assert.equal(scopedTransferTargets.items.some(person=>person.id===workerTwo.user.id),false,"colleagues without access to the ticket object are not transfer targets");
   const inboxAfterAccessRevocation=await call("/ticket-transfer-offers",{token:workerTwo.token});
   assert.equal(inboxAfterAccessRevocation.items.some(item=>item.id===staleOffer.id),false,"transfer offers are hidden when object access is revoked");
   const staleOfferStatusDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
