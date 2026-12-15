@@ -381,6 +381,7 @@ try{
   assert.deepEqual(visibleCustomerForEmployee.objects.map(item=>item.id),[object.id],"customer object list excludes inaccessible objects");
   assert.equal(assignedCustomers.items.some(customer=>customer.id===hiddenCustomer.id),false,"customers linked only to inaccessible objects are hidden");
   await call(`/customers/${hiddenCustomer.id}/contacts`,{method:"POST",token:assignedLogin.token,expected:404,body:{fullName:"Unauthorized Contact"}});
+  await call("/objects",{method:"POST",token:assignedLogin.token,expected:400,body:{name:"Unauthorized customer object",customerId:hiddenCustomer.id}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
   const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
