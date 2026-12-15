@@ -98,7 +98,8 @@ function isPathInside(root,candidate){
 async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
-     AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+     AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL)
+       OR EXISTS(SELECT 1 FROM ticket_transfer_offers x WHERE x.ticket_id=t.id AND x.to_user_id=$4 AND x.status='pending'))
      AND ($3='admin' OR t.object_id IS NULL
        OR serviceflow_can_access_object($2,$4,t.object_id))
      AND (t.assignee_id=$4 OR t.status='new' OR $3 IN ('admin','manager','dispatcher')
