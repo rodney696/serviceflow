@@ -55,9 +55,10 @@ try{
   assert.equal(oversizedJson.status,413,"oversized JSON requests are rejected with HTTP 413");
 
   const slug="serviceflow";
-  const email="admin@serviceflow.local";
   const password="x";
-  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password}});
+  await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password}});
+  await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken}});
   assert.ok(initialized.token);
   assert.equal(initialized.user.login,"admin");
 
