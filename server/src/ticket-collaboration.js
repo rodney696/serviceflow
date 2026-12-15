@@ -106,6 +106,14 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
 router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
+  await query(
+    `UPDATE ticket_transfer_offers o SET status='cancelled',responded_at=now()
+     FROM tickets t
+     WHERE t.id=o.ticket_id AND t.organization_id=o.organization_id
+       AND o.organization_id=$1 AND ${userColumn}=$2 AND o.status='pending'
+       AND NOT serviceflow_can_access_object($1,$2,t.object_id)`,
+    [req.user.organization_id, req.user.id]
+  );
   const result = await query(
     `SELECT o.id,o.ticket_id,o.from_user_id,o.to_user_id,o.message,o.status,o.created_at,o.responded_at,
        t.number AS ticket_number,t.title AS ticket_title,t.status AS ticket_status,
@@ -115,6 +123,7 @@ router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.vi
      JOIN users f ON f.id=o.from_user_id
      JOIN users to_user ON to_user.id=o.to_user_id
      WHERE o.organization_id=$1 AND ${userColumn}=$2
+       AND serviceflow_can_access_object($1,$2,t.object_id)
      ORDER BY o.created_at DESC LIMIT 100`,
     [req.user.organization_id, req.user.id]
   );
@@ -202,7 +211,11 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
       "SELECT ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3)) AS allowed",
       [req.user.organization_id, req.user.id, offer.object_id]
     );
-    if (!scope.rows[0].allowed) { await client.query("ROLLBACK"); return res.status(403).json({ error: "У вас нет доступа к объекту этой заявки" }); }
+    if (!scope.rows[0].allowed) {
+      await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1", [offer.id]);
+      await client.query("COMMIT");
+      return res.status(409).json({ error: "Доступ к объекту изменён. Предложение отменено." });
+    }
 
     if (parsed.data.decision === "accept") {
       await client.query(
