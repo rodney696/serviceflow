@@ -12,7 +12,7 @@ chmod 700 "$BACKUP_ROOT"
 BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORK="$BACKUP_ROOT/.serviceflow-backup-$STAMP-$$"
-DEST="$BACKUP_ROOT/serviceflow-$STAMP-$"
+DEST="$BACKUP_ROOT/serviceflow-$STAMP-$BASHPID"
 mkdir -m 700 "$WORK"
 
 services_quiesced=0
