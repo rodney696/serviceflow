@@ -44,7 +44,7 @@ jobs:
       - name: Check API JavaScript syntax
         run: |
           for file in server/src/*.js; do node --check "$file"; done
-      - name: Run authentication middleware regression tests
+      - name: Run API unit tests
         working-directory: server
         run: npm test
       - name: Validate required environment and CORS policy
