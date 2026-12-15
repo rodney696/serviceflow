@@ -9,6 +9,12 @@ mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom"
 cat > "$TMP/fakebin/docker" <<'MOCK'
 #!/usr/bin/env bash
 if [[ "$1" == "compose" ]]; then
+  for arg in "$@"; do
+    if [[ "$arg" == "docker-compose.demo.yml" ]]; then
+      echo "Production installer must not use docker-compose.demo.yml" >&2
+      exit 98
+    fi
+  done
   case " $* " in
     *" version "*) exit 0 ;;
     *" config --quiet "*) exit 0 ;;
@@ -36,7 +42,6 @@ copy_installer() {
   cp "$ROOT/install.sh" "$target/install.sh"
   cp "$ROOT/.env.example" "$target/.env.example"
   cp "$ROOT/docker-compose.yml" "$target/docker-compose.yml"
-  cp "$ROOT/docker-compose.demo.yml" "$target/docker-compose.demo.yml"
 }
 
 run_installer() {
