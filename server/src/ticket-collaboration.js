@@ -69,6 +69,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
      FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
      LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+       AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))
      LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
