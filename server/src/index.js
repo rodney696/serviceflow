@@ -765,7 +765,23 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
   if(v.customerId){
-    const customer=await query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND is_archived=false",[v.customerId,req.user.organization_id]);
+    const customer=await query(
+      `SELECT c.id FROM customers c
+       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
+         AND (
+           $3='admin'
+           OR EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
+               AND serviceflow_can_access_object($2,$4,o.id)
+           )
+           OR NOT EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
+           )
+         )`,
+      [v.customerId,req.user.organization_id,req.user.role,req.user.id]
+    );
     if(!customer.rowCount)return res.status(400).json({error:"Заказчик не найден"});
     if(v.responsibleIds.length){
       const contacts=await query("SELECT id FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",[req.user.organization_id,v.customerId,v.responsibleIds]);
