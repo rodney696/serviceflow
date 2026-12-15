@@ -1299,7 +1299,7 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
          OR ($4 IN ('admin','manager','dispatcher')
            AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
      RETURNING id,status,requested_by,item_name`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true]
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role]
   );
   if(!result.rowCount)return res.status(409).json({error:"Запрос не найден, недоступен или оборудование ещё не готово к получению"});
   await query(
