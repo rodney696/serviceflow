@@ -13,6 +13,7 @@
 - Syntax and configuration checks: `node --check server/src/index.js` and `node server/scripts/test-config.js`.
 - Database-backed integration checks require PostgreSQL and the environment variables documented in `.env.example`.
 - Container checks: `docker compose config` with the required secrets supplied, then build the web and API images.
+- Installer/updater/backup safety: `bash scripts/test-installer.sh`, `bash scripts/test-update.sh`, and `bash scripts/test-backup.sh`.
 
 ## Pull requests
 
