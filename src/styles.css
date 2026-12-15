@@ -1321,3 +1321,20 @@ button,input,select,textarea{
     overscroll-behavior:contain;
   }
 }
+
+
+/* Respect display cutouts in the mobile header and navigation drawer. */
+@media(max-width:700px){
+  .topbar{
+    height:calc(64px + env(safe-area-inset-top));
+    padding-top:env(safe-area-inset-top);
+    padding-left:max(14px,env(safe-area-inset-left));
+    padding-right:max(14px,env(safe-area-inset-right));
+  }
+  .sidebar{
+    padding-top:max(25px,env(safe-area-inset-top));
+    padding-bottom:max(18px,env(safe-area-inset-bottom));
+    padding-left:max(16px,env(safe-area-inset-left));
+    padding-right:max(16px,env(safe-area-inset-right));
+  }
+}
