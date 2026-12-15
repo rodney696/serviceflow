@@ -838,7 +838,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
       "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true AND serviceflow_can_access_object($2,$1,$3)",
       [parsed.data.assigneeId,req.user.organization_id,ticket.rows[0].object_id]
     );
-    if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден или заблокирован"});
+    if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден, заблокирован или не имеет доступа к объекту заявки"});
   }
   const result=await query(
     `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
