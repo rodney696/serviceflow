@@ -46,7 +46,10 @@ docker run -d --name "$DB" --network "$NETWORK" --network-alias db \
 
 db_ready=0
 for attempt in $(seq 1 40); do
-  if docker exec "$DB" pg_isready -U serviceflow -d serviceflow_restore >/dev/null 2>&1; then
+  # pg_isready can report that PostgreSQL is accepting connections while
+  # the image entrypoint is still creating the initial database. Require a real
+  # query against the target database before attempting pg_restore.
+  if docker exec "$DB" psql -U serviceflow -d serviceflow_restore -Atqc 'SELECT 1' >/dev/null 2>&1; then
     db_ready=1
     break
   fi
