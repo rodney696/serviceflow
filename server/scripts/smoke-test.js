@@ -413,7 +413,8 @@ try{
   assert.equal(assignedTicketsWithoutViewAll.items.some(item=>item.id===transferTicket.id),false,"employee cannot list a colleague's ticket without tickets.view_all");
   const assignedObjectWithoutViewAll=await call("/objects/"+object.id,{token:assignedLogin.token});
   assert.equal(assignedObjectWithoutViewAll.tickets.some(item=>item.id===transferTicket.id),false,"object details respect tickets.view_all");
-  await call("/tickets/"+transferTicket.id+"/history",{token:assignedLogin.token,expected:404});
+  const assignedHistoryWithoutViewAll=await call("/tickets/"+transferTicket.id+"/history",{token:assignedLogin.token});
+  assert.equal(assignedHistoryWithoutViewAll.items.length,0,"ticket history hides colleague tickets without tickets.view_all");
   await call("/tickets/"+transferTicket.id+"/comments",{method:"POST",token:workerTwo.token,body:{body:"Peer ticket visibility regression comment"}});
   const notificationVisibilityDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   let peerTicketNotificationId;
@@ -501,7 +502,8 @@ try{
   assert.equal(managerTicketsWithoutViewAll.items.some(item=>item.id===ticket.id),false,"manager role alone does not grant team-wide ticket visibility");
   const managerWorkloadWithoutViewAll=await call("/team/workload",{token:scopedManagerLogin.token});
   assert.equal(managerWorkloadWithoutViewAll.items.find(person=>person.id===assignedEmployeeId).active,0,"users.view without tickets.view_all does not reveal team ticket counts");
-  await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token,expected:404});
+  const managerHistoryWithoutViewAll=await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token});
+  assert.equal(managerHistoryWithoutViewAll.items.length,0,"manager ticket history is empty without tickets.view_all");
   const enableManagerViewAllDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     await enableManagerViewAllDb.query(
@@ -526,7 +528,8 @@ try{
   assert.equal(managerTicketsAfterRevoke.items.some(item=>item.id===ticket.id),false,"revoking tickets.view_all removes manager team-wide visibility");
   const managerWorkloadAfterRevoke=await call("/team/workload",{token:scopedManagerLogin.token});
   assert.equal(managerWorkloadAfterRevoke.items.find(person=>person.id===assignedEmployeeId).active,0,"revoking tickets.view_all hides team ticket counts");
-  await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token,expected:404});
+  const managerHistoryAfterRevoke=await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token});
+  assert.equal(managerHistoryAfterRevoke.items.length,0,"revoking tickets.view_all hides manager ticket history");
   const delegatedPermissionsDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     await delegatedPermissionsDb.query(
