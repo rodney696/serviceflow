@@ -384,8 +384,7 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
 
-/* Enforce a 12px floor for rendered interface text, including nested metadata. */
-:where(.app-shell,.auth-shell) :where(p,small,span,time,th,td,label,button,a,li,em){font-size:max(12px,1em)}
+/* Keep component typography responsive; avoid forcing every nested label/span to 12px on narrow Android screens. */
 
 .brand-mark svg{width:25px;height:25px;display:block}
 
