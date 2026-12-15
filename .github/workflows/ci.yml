@@ -60,11 +60,12 @@ jobs:
           SETUP_TOKEN: serviceflow-ci-one-time-setup-token-long-enough
           SMOKE_PORT: 3199
         run: node scripts/smoke-test.js
-      - name: Test self-host installer and backup safety
+      - name: Test self-host installer, release updater and backup safety
         run: |
-          bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
+          bash -n install.sh update.sh scripts/test-installer.sh scripts/test-update.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
           sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
+          bash scripts/test-update.sh
       - name: Test real PostgreSQL and uploads backup roundtrip
         env:
           PGPASSWORD: serviceflow-ci-password
