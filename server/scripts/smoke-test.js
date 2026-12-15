@@ -365,6 +365,22 @@ try{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
   await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
+  const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC"}});
+  const hiddenCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI hidden customer",legalName:"CI Hidden LLC"}});
+  const customerScopeDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[visibleCustomer.id,initialized.organization.id,object.id]);
+    await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[visibleCustomer.id,initialized.organization.id,restrictedObject.id]);
+    await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[hiddenCustomer.id,initialized.organization.id,restrictedObject.id]);
+  }finally{await customerScopeDb.end();}
+  await call(`/customers/${visibleCustomer.id}/contacts`,{method:"POST",token:login.token,expected:201,body:{fullName:"Visible Customer Contact",position:"Dispatcher"}});
+  const assignedCustomers=await call("/customers",{token:assignedLogin.token});
+  const visibleCustomerForEmployee=assignedCustomers.items.find(customer=>customer.id===visibleCustomer.id);
+  assert.ok(visibleCustomerForEmployee,"employee can see a customer linked to an accessible object");
+  assert.equal(visibleCustomerForEmployee.objects_count,1,"customer object count includes only accessible objects");
+  assert.deepEqual(visibleCustomerForEmployee.objects.map(item=>item.id),[object.id],"customer object list excludes inaccessible objects");
+  assert.equal(assignedCustomers.items.some(customer=>customer.id===hiddenCustomer.id),false,"customers linked only to inaccessible objects are hidden");
+  await call(`/customers/${hiddenCustomer.id}/contacts`,{method:"POST",token:assignedLogin.token,expected:404,body:{fullName:"Unauthorized Contact"}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
   const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
   const ticketLinkedRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"Ticket-linked restricted spare part",quantity:1,unit:"шт.",ticketId:restrictedTicket.id,reason:"Verify ticket object scope"}});
