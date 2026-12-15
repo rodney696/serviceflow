@@ -238,7 +238,18 @@ app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) =>
   if(await bcrypt.compare(parsed.data.newPassword,current.rows[0].password_hash))
     return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
   const passwordHash=await bcrypt.hash(parsed.data.newPassword,12);
-  await query("UPDATE users SET password_hash=$1,password_changed_at=now() WHERE id=$2",[passwordHash,req.user.id]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("UPDATE users SET password_hash=$1,password_changed_at=now() WHERE id=$2",[passwordHash,req.user.id]);
+    await client.query("UPDATE memberships SET session_version=session_version+1 WHERE user_id=$1",[req.user.id]);
+    await client.query("COMMIT");
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
   res.json({changed:true,reauthenticationRequired:true});
 });
 
