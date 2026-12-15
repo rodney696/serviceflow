@@ -204,7 +204,7 @@ jobs:
             sleep 1
           done
           test "$db_ready" = "1" || { docker logs "$db"; exit 1; }
-          docker create --name "$api" --network "$network" --read-only \
+          docker create --name "$api" --network "$network" --network-alias api --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
             --tmpfs /app/uploads:rw,noexec,nosuid,size=32m,mode=1777 \
             --security-opt no-new-privileges --cap-drop ALL \
