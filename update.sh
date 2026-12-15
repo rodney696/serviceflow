@@ -69,9 +69,18 @@ READY_DELAY="${SERVICEFLOW_READY_DELAY:-2}"
 [[ "$READY_DELAY" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "SERVICEFLOW_READY_DELAY должен быть неотрицательным числом."
 
 wait_ready() {
-  local attempt
+  local attempt web_port bind_address web_host
+  web_port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
+  web_port="${web_port:-8080}"
+  bind_address="$(sed -n 's/^BIND_ADDRESS=//p' .env | tail -n 1)"
+  if [[ -z "$bind_address" || "$bind_address" == "0.0.0.0" || "$bind_address" == "::" ]]; then
+    web_host="127.0.0.1"
+  else
+    web_host="$bind_address"
+  fi
   for ((attempt=1; attempt<=READY_ATTEMPTS; attempt++)); do
-    if docker compose "${COMPOSE_ARGS[@]}" exec -T api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then
+    if docker compose "${COMPOSE_ARGS[@]}" exec -T api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1 \
+      && curl -fsS "http://$web_host:$web_port/" >/dev/null 2>&1; then
       return 0
     fi
     sleep "$READY_DELAY"
