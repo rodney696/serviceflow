@@ -8,6 +8,7 @@ test("formats a calendar date using local date components", () => {
 
 test("accepts valid calendar dates including leap days", () => {
   assert.equal(isValidDateInput("2024-02-29"), true);
+  assert.equal(isValidDateInput("0000-02-29"), true);
   assert.equal(isValidDateInput("2026-12-16"), true);
 });
 
