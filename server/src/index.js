@@ -434,9 +434,9 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
   const tickets=await query(
     `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
      FROM tickets WHERE organization_id=$1 AND object_id=$2
-       AND ($5::boolean OR assignee_id=$4 OR (status='new' AND assignee_id IS NULL))
+       AND ($4::boolean OR assignee_id=$3 OR (status='new' AND assignee_id IS NULL))
      ORDER BY created_at DESC LIMIT 100`,
-    [req.user.organization_id,req.params.id,req.user.role,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.user.organization_id,req.params.id,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
   );
   res.json({...result.rows[0],tickets:tickets.rows});
 });
