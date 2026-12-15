@@ -572,6 +572,12 @@ try{
   const customInviteUser=await call("/auth/me",{token:customInviteAccepted.token});
   assert.equal(customInviteUser.permissions["tickets.assign"],true,"custom invitation permissions are applied");
   assert.equal(customInviteUser.login,"custominvite","invitee chooses their own username");
+  await call("/users/accept-invitation",{method:"POST",expected:400,body:{token:customInvitationToken,login:"custominvite-replay",password:"x"}});
+  const retryableInvitation=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"Retryable Invite",role:"employee"}});
+  const retryableInvitationToken=new URL("http://serviceflow.local"+retryableInvitation.invitePath).searchParams.get("token");
+  await call("/users/accept-invitation",{method:"POST",expected:409,body:{token:retryableInvitationToken,login:"admin",password:"x"}});
+  const retryableInviteAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:retryableInvitationToken,login:"retryableinvite",password:"x"}});
+  assert.equal(retryableInviteAccepted.user.login,"retryableinvite","duplicate username does not consume an otherwise valid invitation");
   const employeeTemplateBeforeInviteTest=await call("/settings/role-permissions?role=employee",{token:login.token});
   const employeeTemplateChanged={...employeeTemplateBeforeInviteTest.permissions,"tickets.assign":false};
   await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"employee",permissions:employeeTemplateChanged}});
