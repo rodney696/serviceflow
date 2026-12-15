@@ -152,7 +152,7 @@ app.get("/api/setup/status", async (_req,res) => {
 });
 
 app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
-  const parsed = z.object({ password: z.string().min(12).max(200) }).safeParse(req.body);
+  const parsed = z.object({ login:z.string().trim().min(3).max(40).regex(/^[A-Za-zА-Яа-яЁё0-9._-]+$/), password: z.string().min(12).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Пароль должен содержать не менее 12 символов" });
   const client = await pool.connect();
   try {
@@ -173,15 +173,15 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
     }
     const hash = await bcrypt.hash(parsed.data.password, 12);
     const user = await client.query(
-      "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name",
-      ["admin@serviceflow.local", "Администратор", hash]
+      "INSERT INTO users(username,email,full_name,password_hash) VALUES($1,NULL,$2,$3) RETURNING id,username,full_name",
+      [parsed.data.login.toLowerCase(), "Администратор", hash]
     );
     const membership = await client.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'admin','{}') RETURNING organization_id,role",
       [org.rows[0].id, user.rows[0].id]
     );
     await client.query("COMMIT");
-    res.status(201).json({ user: { id:user.rows[0].id,email:user.rows[0].email,fullName:user.rows[0].full_name,role:"admin" }, organization: { id: org.rows[0].id, name: "ServiceFlow" }, token: signToken(user.rows[0], membership.rows[0]) });
+    res.status(201).json({ user: { id:user.rows[0].id,login:user.rows[0].username,fullName:user.rows[0].full_name,role:"admin" }, organization: { id: org.rows[0].id, name: "ServiceFlow" }, token: signToken(user.rows[0], membership.rows[0]) });
   } catch (error) {
     await client.query("ROLLBACK");
     if (error.code === "23505") return res.status(409).json({ error: "Первоначальная настройка уже выполнена" });
@@ -198,13 +198,12 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите организацию, логин и пароль" });
   const login = parsed.data.login.toLowerCase();
-  const email = ["администратор", "admin"].includes(login) ? "admin@serviceflow.local" : login;
   const result = await query(
     `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
-     WHERE u.email=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
-    [email, parsed.data.organizationSlug]
+     WHERE lower(u.username)=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
+    [login, parsed.data.organizationSlug]
   );
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
@@ -907,9 +906,39 @@ app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), re
 });
 
 
+app.post("/api/users", requireAuth, requirePermission("users.invite"), async (req,res) => {
+  const parsed=z.object({
+    login:z.string().trim().min(3).max(40).regex(/^[A-Za-zА-Яа-яЁё0-9._-]+$/).transform(v=>v.toLowerCase()),
+    fullName:z.string().trim().min(2).max(120),
+    password:z.string().min(12).max(200),
+    role:z.enum(["manager","dispatcher","employee"]).default("employee")
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте логин, ФИО и пароль (не менее 12 символов)"});
+  const canManageRolePermissions=req.user.role==="admin"||req.user.permissions?.["users.manage_permissions"]===true;
+  if(!canManageRolePermissions&&parsed.data.role!=="employee")return res.status(403).json({error:"Недостаточно прав для назначения этой роли"});
+  const exists=await query("SELECT 1 FROM users WHERE lower(username)=$1",[parsed.data.login]);
+  if(exists.rowCount)return res.status(409).json({error:"Такой логин уже занят"});
+  const roleTemplate=await query("SELECT permissions FROM role_permissions WHERE organization_id=$1 AND role=$2",[req.user.organization_id,parsed.data.role]);
+  const permissions=roleTemplate.rows[0]?.permissions||defaultRolePermissions[parsed.data.role];
+  const hash=await bcrypt.hash(parsed.data.password,12);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const created=await client.query("INSERT INTO users(username,email,full_name,password_hash) VALUES($1,NULL,$2,$3) RETURNING id,username,full_name",[parsed.data.login,parsed.data.fullName,hash]);
+    const member=await client.query("INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4) RETURNING role",[req.user.organization_id,created.rows[0].id,parsed.data.role,JSON.stringify(permissions)]);
+    await client.query("COMMIT");
+    res.status(201).json({...created.rows[0],role:member.rows[0].role});
+  }catch(error){
+    await client.query("ROLLBACK");
+    if(error.code==="23505")return res.status(409).json({error:"Такой логин уже занят"});
+    console.error("user creation failed",error.message);
+    res.status(500).json({error:"Не удалось создать сотрудника"});
+  }finally{client.release();}
+});
+
 app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,res) => {
   const result=await query(
-    `SELECT u.id,u.email,u.full_name,m.is_active,m.role,m.permissions,m.created_at
+    `SELECT u.id,u.username,u.email,u.full_name,m.is_active,m.role,m.permissions,m.created_at
      FROM memberships m JOIN users u ON u.id=m.user_id
      WHERE m.organization_id=$1 ORDER BY u.full_name LIMIT 500`,
     [req.user.organization_id]
