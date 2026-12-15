@@ -18,14 +18,22 @@ let childOutput="";
 child.stdout.on("data",chunk=>childOutput+=chunk);
 child.stderr.on("data",chunk=>childOutput+=chunk);
 
+let invitationClientSequence=0;
 async function call(path,{method="GET",token,body,expected=200,headers={}}={}){
+  const requestHeaders={
+    ...(token?{Authorization:`Bearer ${token}`}:{}),
+    ...(body?{"Content-Type":"application/json"}:{}),
+    ...headers
+  };
+  // Each invitation acceptance represents a separate invitee/client in this
+  // smoke test; keep the API rate-limit test independent of test ordering.
+  if(path==="/users/accept-invitation"&&!requestHeaders["X-Forwarded-For"]){
+    invitationClientSequence++;
+    requestHeaders["X-Forwarded-For"]=`198.51.100.${100+invitationClientSequence}`;
+  }
   const response=await fetch(base+path,{
     method,
-    headers:{
-      ...(token?{Authorization:`Bearer ${token}`}:{}),
-      ...(body?{"Content-Type":"application/json"}:{}),
-      ...headers
-    },
+    headers:requestHeaders,
     body:body?JSON.stringify(body):undefined
   });
   const raw=await response.text();
