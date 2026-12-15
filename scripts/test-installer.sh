@@ -79,7 +79,9 @@ JWT_SECRET=my-custom-jwt-secret-that-is-long-enough-123456
 CUSTOM
 cp "$TMP/custom/.env" "$TMP/custom-before.env"
 run_installer "$TMP/custom"
-cmp "$TMP/custom-before.env" "$TMP/custom/.env"
+grep -v '^SETUP_TOKEN=' "$TMP/custom/.env" > "$TMP/custom-after-preserved.env"
+cmp "$TMP/custom-before.env" "$TMP/custom-after-preserved.env"
+assert_secret "$TMP/custom/.env" "SETUP_TOKEN" 24
 [[ "$(stat -c '%a' "$TMP/custom/.env")" == "600" ]]
 
 echo "Installer tests passed: generate missing/placeholder secrets, preserve custom values, and enforce .env permissions."
