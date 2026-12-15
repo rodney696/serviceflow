@@ -84,6 +84,24 @@ jobs:
           JWT_SECRET: ci-only-jwt-secret-at-least-32-characters
           SETUP_TOKEN: ci-only-one-time-setup-token-long-enough
         run: docker compose config --quiet
+      - name: Verify web port is localhost-only by default
+        env:
+          POSTGRES_PASSWORD: ci-only-database-password
+          JWT_SECRET: ci-only-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: ci-only-one-time-setup-token-long-enough
+        run: |
+          docker compose config --format json | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const config = JSON.parse(input);
+              const port = config.services?.web?.ports?.find(item => Number(item.target) === 8080);
+              if (!port || port.host_ip !== "127.0.0.1") {
+                throw new Error("ServiceFlow web port must bind to 127.0.0.1 by default");
+              }
+              console.log("Web port 8080 is bound to 127.0.0.1 by default.");
+            });
+          '
       - name: Build frontend container
         run: docker build --tag serviceflow-web:ci .
       - name: Validate Nginx configuration
