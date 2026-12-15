@@ -231,6 +231,22 @@ try{
   await call(`/tickets/${transferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
   const eligibleTransferTargets=await call(`/team/transfer-targets?ticketId=${transferTicket.id}`,{token:workerOne.token});
   assert.ok(eligibleTransferTargets.items.some(person=>person.id===workerTwo.user.id),"employee can list colleagues eligible for this ticket transfer");
+  const noTransferTargetHash=await bcrypt.hash("No-Transfer-Password-2026!",12);
+  const noTransferTargetDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let noTransferTargetId;
+  try{
+    const noTransferTarget=await noTransferTargetDb.query(
+      "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
+      ["no-transfer-target@example.invalid","No Transfer Target",noTransferTargetHash]
+    );
+    noTransferTargetId=noTransferTarget.rows[0].id;
+    await noTransferTargetDb.query(
+      "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
+      [initialized.organization.id,noTransferTargetId,JSON.stringify({"tickets.view":true})]
+    );
+  }finally{await noTransferTargetDb.end();}
+  assert.equal(eligibleTransferTargets.items.some(person=>person.id===noTransferTargetId),false,"colleagues without transfer permission are excluded from target list");
+  await call(`/tickets/${transferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:400,body:{targetUserId:noTransferTargetId,message:"Attempt to transfer to an unauthorized recipient"}});
   const workloadPrivateObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI restricted workload object",address:"Test street 2"}});
   const workloadPrivateTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI restricted workload ticket",description:"Must not be counted for a manager without object access",objectId:workloadPrivateObject.id,priority:"normal"}});
   await call(`/tickets/${workloadPrivateTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
