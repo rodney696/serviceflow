@@ -20,10 +20,10 @@ const runtimeConfig = validateEnvironment();
 const defaultRolePermissions = {
   employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
   dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
+  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
 };
 const allowedPermissionKeys = new Set([
-  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer",
+  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage",
   "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.create","procurement.review","procurement.receive",
