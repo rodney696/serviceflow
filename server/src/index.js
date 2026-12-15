@@ -547,8 +547,8 @@ app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requ
 
 app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
   const parsed=z.object({
-    from:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
-    to:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional()
+    from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
   }).safeParse(req.query);
   if(!parsed.success)return res.status(400).json({error:"Некорректный период отчёта"});
   const from=parsed.data.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10);
