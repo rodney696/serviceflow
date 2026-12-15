@@ -81,7 +81,7 @@ else
 fi
 
 cd "$ROOT"
-[[ -f docker-compose.yml && -f docker-compose.demo.yml && -f .env.example ]] || die "В $ROOT не найдены файлы docker-compose.yml, docker-compose.demo.yml и .env.example."
+[[ -f docker-compose.yml && -f .env.example ]] || die "В $ROOT не найдены файлы docker-compose.yml и .env.example."
 if [[ ! -f .env ]]; then
   cp .env.example .env
   log "Создан .env из шаблона."
@@ -117,9 +117,9 @@ ensure_secret SETUP_TOKEN 24 24
 chmod 600 .env
 
 log "Проверяю конфигурацию Docker Compose."
-docker compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet
+docker compose -f docker-compose.yml config --quiet
 log "Собираю и запускаю ServiceFlow."
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+docker compose -f docker-compose.yml up -d --build
 
 web_port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
 web_port="${web_port:-8080}"
@@ -127,6 +127,6 @@ printf '\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
 echo "Адрес: http://IP_ВАШЕГО_СЕРВЕРА:${web_port}"
-echo "Состояние контейнеров: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml ps"
-echo "Логи API: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml logs --tail=30 api"
+echo "Состояние контейнеров: cd '$ROOT' && docker compose -f docker-compose.yml ps"
+echo "Логи API: cd '$ROOT' && docker compose -f docker-compose.yml logs --tail=30 api"
 echo "Важно: для публичного доступа настройте HTTPS и firewall. Не открывайте PostgreSQL/API наружу."
