@@ -118,6 +118,27 @@ test("a token issued before the latest password change is rejected", async () =>
   assert.equal(res.payload.error, "Пароль изменён. Войдите с новым паролем.");
 });
 
+
+test("revoked membership session versions reject previously issued tokens", async () => {
+  const middleware = createRequireAuth({
+    verifyToken: () => ({ sub: "user-1", org: "org-1", iat: 1, sv: 0 }),
+    lookupUser: async () => ({
+      rowCount: 1,
+      rows: [{ id: "user-1", session_version: 1 }]
+    })
+  });
+  const res = responseRecorder();
+  let nextCalled = false;
+
+  await middleware({ headers: { authorization: "Bearer old-session" } }, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.payload.error, "Сессия отозвана. Войдите снова.");
+  assert.equal(nextCalled, false);
+});
+
 test("permission middleware denies missing permissions and allows explicit grants", () => {
   const middleware = requirePermission("tickets.assign");
   const denied = responseRecorder();
