@@ -77,6 +77,7 @@ try{
   const me=await call("/auth/me",{token:login.token});
   assert.equal(me.role,"admin");
   assert.equal(me.login,"admin");
+  await call("/users/"+initialized.user.id+"/active",{method:"PATCH",token:login.token,expected:400,body:{isActive:false}});
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
   const settings=await call("/settings",{token:login.token});
@@ -209,6 +210,10 @@ try{
   const invitationTwo=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker Two",role:"employee"}});
   const workerOne=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationOne.invitePath.split("token=")[1],login:"ci-worker-one",password:"x"}});
   const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
+  await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:false}});
+  await call("/auth/me",{token:workerOne.token,expected:401});
+  await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:true}});
+  await call("/auth/me",{token:workerOne.token});
 
   await call("/team/availability",{method:"POST",token:workerOne.token,body:{
     status:"busy",reason:"Работа на другом объекте",availableUntil:new Date(Date.now()+60*60*1000).toISOString()
