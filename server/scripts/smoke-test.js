@@ -605,11 +605,13 @@ try{
   assert.equal(isolatedManagerTemplate.permissions["procurement.review"],true,"role permission templates are isolated by organization");
   const isolatedManagerObjectScope=await call("/settings/role-object-access?role=manager",{token:isolatedLogin.token});
   assert.equal(isolatedManagerObjectScope.restricted,false,"role object restrictions are isolated by organization");
-  await call("/settings/role-permissions",{method:"PUT",token:isolatedLogin.token,expected:404,body:{role:"manager",permissions:{"tickets.view":true}}});
+  await call("/settings/role-permissions",{method:"PUT",token:isolatedLogin.token,body:{role:"manager",permissions:{"procurement.review":false}}});
+  const originalOrganizationTemplate=await call("/settings/role-permissions?role=manager",{token:login.token});
+  assert.equal(originalOrganizationTemplate.permissions["procurement.review"],false,"updating a role template in another organization does not change the original organization's template");
   await call("/users/"+assignedEmployeeId+"/permissions",{method:"PATCH",token:isolatedLogin.token,expected:404,body:{permissions:{"tickets.view":true}}});
   await call("/users/"+assignedEmployeeId+"/active",{method:"PATCH",token:isolatedLogin.token,expected:404,body:{isActive:false}});
   await call("/procurement/"+ticketLinkedRequest.id,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{status:"under_review"}});
-  await call("/procurement/"+ticketLinkedRequest.id+"/confirm-received",{method:"POST",token:isolatedLogin.token,expected:409});
+  await call("/procurement/"+restrictedProcurement.id+"/confirm-received",{method:"POST",token:isolatedLogin.token,expected:409});
   await call("/notifications/"+adminTicketNotice.id+"/read",{method:"PATCH",token:isolatedLogin.token,expected:404});
 
   const customPermissionInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"custom-invite@example.invalid",fullName:"Custom Invite",role:"employee",permissions:{"tickets.assign":true}}});
