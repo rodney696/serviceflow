@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
+import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 
 const router = Router();
 
@@ -46,12 +47,13 @@ router.post("/team/availability", requireAuth, async (req, res) => {
 
 router.get("/team/workload", requireAuth, async (req, res) => {
   const parsed = z.object({
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+    from: z.string().refine(isValidDateInput).optional(),
+    to: z.string().refine(isValidDateInput).optional()
   }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный период статистики" });
-  const from = parsed.data.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
-  const to = parsed.data.to || new Date().toISOString().slice(0, 10);
+  const today = new Date();
+  const from = parsed.data.from || formatLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
+  const to = parsed.data.to || formatLocalDateInput(today);
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
   const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true || req.user.permissions?.["team.availability.manage"] === true;
