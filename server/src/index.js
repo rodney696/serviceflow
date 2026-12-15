@@ -199,7 +199,7 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Укажите организацию, логин и пароль" });
   const login = parsed.data.login.toLowerCase();
   const result = await query(
-    `SELECT u.id,u.email,u.full_name,u.password_hash,m.organization_id,m.role
+    `SELECT u.id,u.username,u.email,u.full_name,u.password_hash,m.organization_id,m.role
      FROM users u JOIN memberships m ON m.user_id=u.id
      JOIN organizations o ON o.id=m.organization_id
      WHERE lower(u.username)=$1 AND o.slug=$2 AND u.is_active=true AND m.is_active=true LIMIT 1`,
@@ -209,12 +209,12 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
     return res.status(401).json({ error: "Неверный логин или пароль" });
   }
-  res.json({ token: signToken(user, user), user: { id:user.id,email:user.email,fullName:user.full_name,role:user.role } });
+  res.json({ token: signToken(user, user), user: { id:user.id,login:user.username,fullName:user.full_name,role:user.role } });
 });
 
 app.get("/api/auth/me", requireAuth, (req,res) => {
   const u=req.user;
-  res.json({ id:u.id,email:u.email,fullName:u.full_name,role:u.role,organizationId:u.organization_id,permissions:u.permissions });
+  res.json({ id:u.id,login:u.username,email:u.email,fullName:u.full_name,role:u.role,organizationId:u.organization_id,permissions:u.permissions });
 });
 
 app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) => {
