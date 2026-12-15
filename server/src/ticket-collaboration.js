@@ -44,7 +44,7 @@ router.post("/team/availability", requireAuth, async (req, res) => {
   res.json(result.rows[0]);
 });
 
-router.get("/team/workload", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+router.get("/team/workload", requireAuth, async (req, res) => {
   const parsed = z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
@@ -55,7 +55,8 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
   const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true || req.user.permissions?.["team.availability.manage"] === true;
-  const canViewTeamWorkload = req.user.role === "admin" || req.user.permissions?.["users.view"] === true;
+  const canViewTeamWorkload = req.user.role === "admin" || (req.user.permissions?.["users.view"] === true && req.user.permissions?.["tickets.view"] === true);
+  const canViewOwnWorkload = req.user.role === "admin" || req.user.permissions?.["tickets.view"] === true;
   const result = await query(
     `SELECT u.id,u.full_name,m.role,
        CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int ELSE 0 END AS active,
@@ -71,6 +72,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
      JOIN users u ON u.id=m.user_id AND u.is_active=true
      LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
        AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))
+       AND ($7::boolean OR ($8::boolean AND u.id=$5))
      LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
@@ -78,7 +80,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
        AND ($6::boolean=true OR u.id=$5)
      GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
-    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload]
+    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload, canViewOwnWorkload]
   );
   res.json({ from, to, items: result.rows });
 });
