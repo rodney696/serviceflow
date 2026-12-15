@@ -208,6 +208,20 @@ try{
   const invitationTwo=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker Two",role:"employee"}});
   const workerOne=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationOne.invitePath.split("token=")[1],login:"ci-worker-one",password:"x"}});
   const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
+
+  await call("/team/availability",{method:"POST",token:workerOne.token,body:{
+    status:"busy",reason:"Работа на другом объекте",availableUntil:new Date(Date.now()+60*60*1000).toISOString()
+  }});
+  const employeeOwnAvailability=await call("/team/workload",{token:workerOne.token});
+  assert.equal(employeeOwnAvailability.items.find(person=>person.id===workerOne.user.id).availability_status,"busy","employee can set their own external availability");
+  await call("/team/availability",{method:"POST",token:workerOne.token,expected:403,body:{
+    targetUserId:initialized.user.id,status:"busy",reason:"Unauthorized change"
+  }});
+  await call("/team/availability",{method:"POST",token:workerOne.token,body:{
+    status:"busy",reason:"Время занятости уже истекло",availableUntil:new Date(Date.now()-60*1000).toISOString()
+  }});
+  const expiredAvailability=await call("/team/workload",{token:login.token});
+  assert.equal(expiredAvailability.items.find(person=>person.id===workerOne.user.id).availability_status,"available","expired availability is immediately treated as available");
   const transferTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI team transfer ticket",description:"Verify employee handoff",objectId:object.id,priority:"normal"
   }});
