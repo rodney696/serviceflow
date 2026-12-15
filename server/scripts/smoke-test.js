@@ -387,10 +387,10 @@ try{
   await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
   const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC"}});
   const hiddenCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI hidden customer",legalName:"CI Hidden LLC"}});
+  await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI inaccessible linked customer object",customerId:visibleCustomer.id}});
   const customerScopeDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[visibleCustomer.id,initialized.organization.id,object.id]);
-    await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[visibleCustomer.id,initialized.organization.id,restrictedObject.id]);
     await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[hiddenCustomer.id,initialized.organization.id,restrictedObject.id]);
   }finally{await customerScopeDb.end();}
   await call(`/customers/${visibleCustomer.id}/contacts`,{method:"POST",token:login.token,expected:201,body:{fullName:"Visible Customer Contact",position:"Dispatcher"}});
