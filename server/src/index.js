@@ -13,16 +13,17 @@ import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
 import { validateEnvironment } from "./config.js";
+import ticketCollaborationRouter from "./ticket-collaboration.js";
 
 const runtimeConfig = validateEnvironment();
 
 const defaultRolePermissions = {
-  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
-  dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
+  employee: {"tickets.view":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+  dispatcher: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
+  manager: {"tickets.view":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
 };
 const allowedPermissionKeys = new Set([
-  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim",
+  "tickets.view","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer",
   "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.create","procurement.review","procurement.receive",
@@ -49,6 +50,7 @@ const apiLimiter=rateLimit({
 });
 app.use("/api",apiLimiter);
 app.use(express.json({ limit: "256kb" }));
+app.use("/api", ticketCollaborationRouter);
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
 const allowedDocuments=new Map([
