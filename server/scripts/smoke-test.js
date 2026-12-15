@@ -592,6 +592,12 @@ try{
   await call("/users/accept-invitation",{method:"POST",expected:409,body:{token:retryableInvitationToken,login:"admin",password:"x"}});
   const retryableInviteAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:retryableInvitationToken,login:"retryableinvite",password:"x"}});
   assert.equal(retryableInviteAccepted.user.login,"retryableinvite","duplicate username does not consume an otherwise valid invitation");
+  const expiredInvitation=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"Expired Invite",role:"employee"}});
+  const expiryDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await expiryDb.query("UPDATE invitations SET expires_at=now()-interval '1 minute' WHERE id=$1 AND organization_id=$2",[expiredInvitation.id,initialized.organization.id]);
+  }finally{await expiryDb.end();}
+  await call("/users/accept-invitation",{method:"POST",expected:400,body:{token:expiredInvitation.invitePath.split("token=")[1],login:"expiredinvite",password:"x"}});
   const employeeTemplateBeforeInviteTest=await call("/settings/role-permissions?role=employee",{token:login.token});
   const employeeTemplateChanged={...employeeTemplateBeforeInviteTest.permissions,"tickets.assign":false};
   await call("/settings/role-permissions",{method:"PUT",token:login.token,body:{role:"employee",permissions:employeeTemplateChanged}});
