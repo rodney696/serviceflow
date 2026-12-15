@@ -531,7 +531,7 @@ app.post("/api/maintenance/plans/:id/complete",requireAuth,requireModule("mainte
     );
     if(!plan.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Активный план обслуживания не найден"});}
     const p=plan.rows[0];
-    if(!["admin","manager","dispatcher"].includes(req.user.role)&&p.assigned_to&&p.assigned_to!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Это обслуживание назначено другому сотруднику"});}
+    if(req.user.role!=="admin"&&req.user.permissions?.["maintenance.manage"]!==true&&p.assigned_to&&p.assigned_to!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Это обслуживание назначено другому сотруднику"});}
     const performedAt=parsed.data.performedAt||new Date().toISOString();
     const visit=await client.query(
       `INSERT INTO maintenance_visits(organization_id,plan_id,object_id,performed_by,performed_at,findings,work_done,next_due_at)
