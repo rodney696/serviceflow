@@ -55,26 +55,26 @@ try{
 
   const slug="serviceflow";
   const email="admin@serviceflow.local";
-  const password="ServiceFlow-CI-Password-2026!";
-  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{password}});
+  const password="x";
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password}});
   assert.ok(initialized.token);
-  assert.equal(initialized.user.email,email);
+  assert.equal(initialized.user.login,"admin");
 
   await call("/setup/initialize",{method:"POST",expected:409,body:{password}});
 
-  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"Администратор",password}});
+  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
   for(let attempt=0;attempt<10;attempt++){
-    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-password"})});
+    const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"admin",password:"incorrect-password"})});
     assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");
   }
-  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password})});
+  const blockedClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"admin",password})});
   assert.equal(blockedClient.status,429,"the rate limit blocks the client after ten attempts");
-  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,login:"Администратор",password})});
+  const independentClient=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.41"},body:JSON.stringify({organizationSlug:slug,login:"admin",password})});
   assert.equal(independentClient.status,200,"a different client IP has an independent login rate limit");
   const me=await call("/auth/me",{token:login.token});
   assert.equal(me.role,"admin");
-  assert.equal(me.email,email);
+  assert.equal(me.login,"admin");
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
   const settings=await call("/settings",{token:login.token});
@@ -401,9 +401,9 @@ try{
   await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/me",{token:login.token,expected:401});
-  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"Администратор",password:"ServiceFlow-New-Password-2026!"}});
+  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
-  assert.equal(verifiedNewSession.email,email,"new password creates a valid session after old sessions are revoked");
+  assert.equal(verifiedNewSession.login,"admin","new password creates a valid session after old sessions are revoked");
 
   // Bounded CI load check: exercise authenticated list endpoints with concurrent clients.
   // This is a regression baseline, not a substitute for production capacity planning.
@@ -445,14 +445,14 @@ try{
     const response=await fetch(base+"/auth/login",{
       method:"POST",
       headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
-      body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-rate-limit-test-password"})
+      body:JSON.stringify({organizationSlug:slug,login:"admin",password:"incorrect-rate-limit-test-password"})
     });
     assert.equal(response.status,401,"login attempt "+attempt+" should be processed before the rate limit");
   }
   const rateLimitedLogin=await fetch(base+"/auth/login",{
     method:"POST",
     headers:{"Content-Type":"application/json","X-Forwarded-For":rateLimitAddress},
-    body:JSON.stringify({organizationSlug:slug,login:"Администратор",password:"incorrect-rate-limit-test-password"})
+    body:JSON.stringify({organizationSlug:slug,login:"admin",password:"incorrect-rate-limit-test-password"})
   });
   assert.equal(rateLimitedLogin.status,429,"login is rate-limited after ten attempts from one client IP");
   const healthAfterRateLimit=await fetch(base+"/health");
