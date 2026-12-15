@@ -60,7 +60,7 @@ try{
   assert.ok(initialized.token);
   assert.equal(initialized.user.login,"admin");
 
-  await call("/setup/initialize",{method:"POST",expected:409,body:{password}});
+  await call("/setup/initialize",{method:"POST",expected:409,body:{login:"admin",password}});
 
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
