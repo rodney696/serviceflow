@@ -529,6 +529,28 @@ try{
   assert.ok(assignmentNotice,"assigned employee receives a scoped maintenance notification");
   await call("/notifications/"+assignmentNotice.id+"/read",{method:"PATCH",token:assignedLogin.token});
   await call("/maintenance/plans/"+assignedMaintenance.id+"/complete",{method:"POST",token:assignedLogin.token,expected:201,body:{workDone:"Employee completed inspection"}});
+  const privateMaintenance=await call("/maintenance/plans",{method:"POST",token:login.token,expected:201,body:{
+    objectId:object.id,title:"Private colleague maintenance",intervalDays:30,nextDueAt:"2027-03-01",assignedTo:workerTwo.user.id
+  }});
+  await call("/maintenance/plans/"+privateMaintenance.id+"/complete",{method:"POST",token:login.token,expected:201,body:{workDone:"Private colleague inspection"}});
+  const maintenanceScopeDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await maintenanceScopeDb.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Private maintenance notice','Must stay hidden','maintenance_plan',$2)",
+      [initialized.organization.id,privateMaintenance.id]
+    );
+  }finally{await maintenanceScopeDb.end();}
+  const hiddenMaintenanceVisits=await call("/maintenance/plans/"+privateMaintenance.id+"/visits",{token:assignedLogin.token});
+  assert.equal(hiddenMaintenanceVisits.items.length,0,"employee cannot view visits for a plan assigned to another employee");
+  const noticesWithoutPrivateMaintenance=await call("/notifications",{token:assignedLogin.token});
+  assert.equal(noticesWithoutPrivateMaintenance.items.some(item=>item.entity_id===privateMaintenance.id),false,"shared maintenance notices respect plan assignment visibility");
+  const privateMaintenanceNoticeDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let privateMaintenanceNoticeId;
+  try{
+    const notice=await privateMaintenanceNoticeDb.query("SELECT id FROM notifications WHERE organization_id=$1 AND entity_type='maintenance_plan' AND entity_id=$2 AND user_id IS NULL",[initialized.organization.id,privateMaintenance.id]);
+    privateMaintenanceNoticeId=notice.rows[0].id;
+  }finally{await privateMaintenanceNoticeDb.end();}
+  await call("/notifications/"+privateMaintenanceNoticeId+"/read",{method:"PATCH",token:assignedLogin.token,expected:404});
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{objectId:restrictedObject.id,title:"Out of scope assignment",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId}});
   const scopedObjects=await call("/objects",{token:assignedLogin.token});
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
