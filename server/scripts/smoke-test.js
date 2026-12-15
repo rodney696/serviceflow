@@ -409,6 +409,7 @@ try{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
   const assignedTicketsWithoutViewAll=await call("/tickets",{token:assignedLogin.token});
+  const assignedReportWithoutViewAll=await call("/reports/summary?from="+reportDate+"&to="+reportDate,{token:assignedLogin.token});
   assert.equal(assignedTicketsWithoutViewAll.items.some(item=>item.id===transferTicket.id),false,"employee cannot list a colleague's ticket without tickets.view_all");
   const assignedObjectWithoutViewAll=await call("/objects/"+object.id,{token:assignedLogin.token});
   assert.equal(assignedObjectWithoutViewAll.tickets.some(item=>item.id===transferTicket.id),false,"object details respect tickets.view_all");
@@ -436,6 +437,8 @@ try{
     );
   }finally{await enableEmployeeViewAllDb.end();}
   const assignedTicketsWithViewAll=await call("/tickets",{token:assignedLogin.token});
+  const assignedReportWithViewAll=await call("/reports/summary?from="+reportDate+"&to="+reportDate,{token:assignedLogin.token});
+  assert.ok(assignedReportWithViewAll.total>assignedReportWithoutViewAll.total,"reports include team tickets only when tickets.view_all is granted");
   assert.ok(assignedTicketsWithViewAll.items.some(item=>item.id===transferTicket.id),"employee with tickets.view_all can see colleague tickets");
   const assignedObjectWithViewAll=await call("/objects/"+object.id,{token:assignedLogin.token});
   assert.ok(assignedObjectWithViewAll.tickets.some(item=>item.id===transferTicket.id),"object ticket list honors tickets.view_all");
@@ -889,8 +892,8 @@ try{
       "SELECT permissions FROM memberships WHERE organization_id=$1 AND user_id=$2",
       [initialized.organization.id,availabilityManager.id]
     );
-    assert.deepEqual(preservedTemplate.rows[0].permissions,customManagerPermissions,"availability migration preserves customized role permissions");
-    assert.deepEqual(preservedMember.rows[0].permissions,customManagerPermissions,"availability migration preserves members inheriting a customized role template");
+    assert.deepEqual(preservedTemplate.rows[0].permissions,{...customManagerPermissions,"tickets.view_all":false},"migration preserves customized role permissions and an explicit denial");
+    assert.deepEqual(preservedMember.rows[0].permissions,{...customManagerPermissions,"tickets.view_all":true},"migration preserves inherited manager team visibility and other customized permissions");
   }finally{await migrationDb.end();}
 
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
