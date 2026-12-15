@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequireAuth } from "../src/auth.js";
+import { createRequireAuth, requirePermission } from "../src/auth.js";
 
 function responseRecorder() {
   return {
@@ -119,7 +119,6 @@ test("a token issued before the latest password change is rejected", async () =>
 });
 
 test("permission middleware denies missing permissions and allows explicit grants", () => {
-  const { requirePermission } = await import("../src/auth.js");
   const middleware = requirePermission("tickets.assign");
   const denied = responseRecorder();
   let deniedNext = false;
