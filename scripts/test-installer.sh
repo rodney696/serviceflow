@@ -20,6 +20,23 @@ echo "Unexpected docker command: $*" >&2
 exit 1
 MOCK
 chmod +x "$TMP/fakebin/docker"
+cat > "$TMP/fakebin/git" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+echo "$*" >> "$MOCK_GIT_LOG"
+[[ "$1" == "clone" ]] || exit 2
+target="${@: -1}"
+mkdir -p "$target/.git"
+cp "$TEST_SOURCE_ROOT/docker-compose.yml" "$target/docker-compose.yml"
+cp "$TEST_SOURCE_ROOT/docker-compose.demo.yml" "$target/docker-compose.demo.yml"
+cp "$TEST_SOURCE_ROOT/.env.example" "$target/.env.example"
+MOCK
+chmod +x "$TMP/fakebin/git"
+cat > "$TMP/fakebin/curl" <<'MOCK'
+#!/usr/bin/env bash
+echo '{"tag_name":"v1.0.0"}'
+MOCK
+chmod +x "$TMP/fakebin/curl"
 cat > "$TMP/fakebin/sed" <<'MOCK'
 #!/usr/bin/env bash
 for arg in "$@"; do
@@ -78,6 +95,15 @@ done
 copy_installer "$TMP/demo"
 run_installer "$TMP/demo" SERVICEFLOW_DEMO=1
 grep -Fq "compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet" "$TMP/docker.log"
+
+mkdir -p "$TMP/bootstrap" "$TMP/release-install"
+(
+  cd "$TMP/bootstrap"
+  TEST_SOURCE_ROOT="$ROOT" MOCK_GIT_LOG="$TMP/git.log" MOCK_DOCKER_LOG="$TMP/docker.log" SERVICEFLOW_INSTALL_DIR="$TMP/release-install" PATH="$TMP/fakebin:$PATH" bash < "$ROOT/install.sh" >/dev/null
+)
+grep -Fq "clone --depth 1 --branch v1.0.0 https://github.com/rodney696/serviceflow.git" "$TMP/git.log"
+grep -Fq "compose -f docker-compose.yml config --quiet" "$TMP/docker.log"
+! grep -Fq "docker-compose.demo.yml" "$TMP/docker.log"
 
 copy_installer "$TMP/custom"
 cat > "$TMP/custom/.env" <<'CUSTOM'
