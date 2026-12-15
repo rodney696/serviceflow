@@ -18,12 +18,13 @@ let childOutput="";
 child.stdout.on("data",chunk=>childOutput+=chunk);
 child.stderr.on("data",chunk=>childOutput+=chunk);
 
-async function call(path,{method="GET",token,body,expected=200}={}){
+async function call(path,{method="GET",token,body,expected=200,headers={}}={}){
   const response=await fetch(base+path,{
     method,
     headers:{
       ...(token?{Authorization:`Bearer ${token}`}:{}),
-      ...(body?{"Content-Type":"application/json"}:{})
+      ...(body?{"Content-Type":"application/json"}:{}),
+      ...headers
     },
     body:body?JSON.stringify(body):undefined
   });
@@ -449,7 +450,7 @@ try{
   await call("/auth/password",{method:"PATCH",token:login.token,expected:400,body:{currentPassword:"incorrect-current-password",newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
   await call("/auth/me",{token:login.token,expected:401});
-  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
+  const reloginAfterPasswordChange=await call("/auth/login",{method:"POST",headers:{"X-Forwarded-For":"198.51.100.42"},body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
   const verifiedNewSession=await call("/auth/me",{token:reloginAfterPasswordChange.token});
   assert.equal(verifiedNewSession.login,"admin","new password creates a valid session after old sessions are revoked");
 
