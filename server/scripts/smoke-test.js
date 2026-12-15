@@ -229,8 +229,24 @@ try{
     title:"CI team transfer ticket",description:"Verify employee handoff",objectId:object.id,priority:"normal"
   }});
   await call(`/tickets/${transferTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI restricted workload object",address:"Test street 2"}});
+  const restrictedTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI restricted workload ticket",description:"Must not be counted for a manager without object access",objectId:restrictedObject.id,priority:"normal"}});
+  await call(`/tickets/${restrictedTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const accessDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await accessDb.query(
+      "INSERT INTO user_object_access_settings(organization_id,user_id,restricted,override_enabled) VALUES($1,$2,true,true) ON CONFLICT(organization_id,user_id) DO UPDATE SET restricted=true,override_enabled=true",
+      [initialized.organization.id,availabilityManager.user.id]
+    );
+    await accessDb.query(
+      "INSERT INTO user_object_access(organization_id,user_id,object_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+      [initialized.organization.id,availabilityManager.user.id,object.id]
+    );
+  }finally{await accessDb.end();}
   const workload=await call("/team/workload",{token:login.token});
   assert.ok(workload.items.some(person=>person.id===workerOne.user.id&&person.active===1),"team workload includes the assigned employee");
+  const managerRestrictedWorkload=await call("/team/workload",{token:availabilityManagerAccepted.token});
+  assert.equal(managerRestrictedWorkload.items.find(person=>person.id===workerOne.user.id).active,1,"manager workload counts only tickets on objects they can access");
   const offer=await call(`/tickets/${transferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:201,body:{targetUserId:workerTwo.user.id,message:"You are closer to the site"}});
   assert.equal(offer.status,"pending");
   const inbox=await call("/ticket-transfer-offers",{token:workerTwo.token});
