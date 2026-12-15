@@ -63,13 +63,18 @@ if [[ "$DEMO_MODE" == "1" ]]; then
   log "Обновление выполняется с демонстрационным override."
 fi
 
+READY_ATTEMPTS="${SERVICEFLOW_READY_ATTEMPTS:-30}"
+READY_DELAY="${SERVICEFLOW_READY_DELAY:-2}"
+[[ "$READY_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] || die "SERVICEFLOW_READY_ATTEMPTS должен быть положительным целым числом."
+[[ "$READY_DELAY" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "SERVICEFLOW_READY_DELAY должен быть неотрицательным числом."
+
 wait_ready() {
   local attempt
-  for attempt in {1..30}; do
+  for ((attempt=1; attempt<=READY_ATTEMPTS; attempt++)); do
     if docker compose "${COMPOSE_ARGS[@]}" exec -T api node -e 'fetch("http://127.0.0.1:3000/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then
       return 0
     fi
-    sleep 2
+    sleep "$READY_DELAY"
   done
   return 1
 }
