@@ -1318,6 +1318,8 @@ button,input,select,textarea{
     min-height:0;
     max-height:calc(100vh - 20px);
     max-height:calc(100dvh - max(10px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
     overscroll-behavior:contain;
   }
 }
