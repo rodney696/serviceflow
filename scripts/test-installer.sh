@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom" "$TMP/demo"
 cat > "$TMP/fakebin/docker" <<'MOCK'
 #!/usr/bin/env bash
-echo "$*" >> "\${MOCK_DOCKER_LOG:-/dev/null}"
+echo "$*" >> "$MOCK_DOCKER_LOG"
 if [[ "$1" == "compose" ]]; then
   case " $* " in
     *" version "*) exit 0 ;;
