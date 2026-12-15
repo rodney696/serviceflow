@@ -32,6 +32,27 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
   res.json({ from, to, items: result.rows });
 });
 
+router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const result = await query(
+    `SELECT a.id,a.action,a.created_at,a.details,actor.full_name AS actor_name,
+       from_user.full_name AS from_name,
+       COALESCE(to_user.full_name,claimed_user.full_name) AS to_name
+     FROM activity_log a
+     JOIN tickets t ON t.id=a.entity_id AND t.organization_id=a.organization_id
+     LEFT JOIN users actor ON actor.id=a.actor_id
+     LEFT JOIN users from_user ON from_user.id=NULLIF(a.details->>'fromAssigneeId','')::uuid
+     LEFT JOIN users to_user ON to_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
+     LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
+     WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
+       AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
+       AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$4,t.object_id))
+     ORDER BY a.created_at DESC LIMIT 100`,
+    [req.user.organization_id, req.params.id, req.user.role, req.user.id]
+  );
+  res.json({ items: result.rows });
+});
+
 router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
