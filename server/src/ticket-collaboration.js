@@ -54,6 +54,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
   const to = parsed.data.to || new Date().toISOString().slice(0, 10);
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
+  const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true;
   const result = await query(
     `SELECT u.id,u.full_name,m.role,
        count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
@@ -72,9 +73,10 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
+       AND ($6::boolean=true OR u.id=$5)
      GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
-    [req.user.organization_id, from, to, req.user.role, req.user.id]
+    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam]
   );
   res.json({ from, to, items: result.rows });
 });
