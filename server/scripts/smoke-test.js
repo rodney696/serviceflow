@@ -572,6 +572,9 @@ try{
   const maintenanceManagerNotices=await call("/notifications",{token:workerTwo.token});
   assert.ok(maintenanceManagerNotices.items.some(item=>item.entity_id===privateMaintenance.id),"maintenance.manage permission grants access to shared plan notifications");
   await call("/notifications/"+privateMaintenanceNoticeId+"/read",{method:"PATCH",token:workerTwo.token});
+  await call("/maintenance/plans/"+privateMaintenance.id+"/complete",{method:"POST",token:workerTwo.token,expected:201,body:{workDone:"Employee with maintenance.manage completed colleague inspection"}});
+  const maintenanceVisitsAfterManagerCompletion=await call("/maintenance/plans/"+privateMaintenance.id+"/visits",{token:workerTwo.token});
+  assert.equal(maintenanceVisitsAfterManagerCompletion.items.length,2,"maintenance.manage permission allows completing a colleague-assigned plan");
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{objectId:restrictedObject.id,title:"Out of scope assignment",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId}});
   const scopedObjects=await call("/objects",{token:assignedLogin.token});
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
