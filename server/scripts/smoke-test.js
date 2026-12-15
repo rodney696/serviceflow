@@ -244,7 +244,7 @@ try{
     );
   }finally{await accessDb.end();}
   const workload=await call("/team/workload",{token:login.token});
-  assert.ok(workload.items.some(person=>person.id===workerOne.user.id&&person.active===1),"team workload includes the assigned employee");
+  assert.ok(workload.items.some(person=>person.id===workerOne.user.id&&person.active===2),"admin workload includes tickets across all organization objects");
   const managerRestrictedWorkload=await call("/team/workload",{token:availabilityManagerAccepted.token});
   assert.equal(managerRestrictedWorkload.items.find(person=>person.id===workerOne.user.id).active,1,"manager workload counts only tickets on objects they can access");
   const offer=await call(`/tickets/${transferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:201,body:{targetUserId:workerTwo.user.id,message:"You are closer to the site"}});
