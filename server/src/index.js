@@ -98,13 +98,16 @@ function isPathInside(root,candidate){
   return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);
 }
 
+function hasTeamTicketAccess(user){
+  return user?.role==="admin"||(user?.permissions?.["tickets.view"]===true&&user?.permissions?.["tickets.view_all"]===true);
+}
 async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
      AND ($3='admin' OR t.object_id IS NULL
        OR serviceflow_can_access_object($2,$4,t.object_id))`,
-    [req.params.id,req.user.organization_id,req.user.role,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
   );
   if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   next();
@@ -282,7 +285,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
        AND ($3='admin' OR t.object_id IS NULL
          OR serviceflow_can_access_object($1,$2,t.object_id))
      ORDER BY t.created_at DESC LIMIT 200`,
-    [req.user.organization_id,req.user.id,req.user.role,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
   );
   res.json({items:result.rows});
 });
@@ -436,7 +439,7 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
      FROM tickets WHERE organization_id=$1 AND object_id=$2
        AND ($4::boolean OR assignee_id=$3 OR (status='new' AND assignee_id IS NULL))
      ORDER BY created_at DESC LIMIT 100`,
-    [req.user.organization_id,req.params.id,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.user.organization_id,req.params.id,req.user.id,hasTeamTicketAccess(req.user)]
   );
   res.json({...result.rows[0],tickets:tickets.rows});
 });
@@ -643,7 +646,7 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        (SELECT COALESCE(jsonb_agg(jsonb_build_object('reason',reason,'count',amount) ORDER BY amount DESC),'[]'::jsonb)
         FROM (SELECT COALESCE(NULLIF(btrim(non_completion_reason),''),'Причина не указана') AS reason,count(*)::int AS amount
               FROM created WHERE status='cancelled' GROUP BY 1) reasons) AS non_completion_reasons`,
-    [req.user.organization_id,from,to,req.user.role,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.user.organization_id,from,to,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
   );
   res.json({...result.rows[0],from,to});
 });
@@ -663,7 +666,7 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
          AND ($4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
          AND ($3='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($1,$2,t.object_id))`,
-      [req.user.organization_id,req.user.id,req.user.role,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+      [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
     );
     items.push(...tickets.rows);
   }
@@ -1277,7 +1280,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
        AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL
          OR serviceflow_can_access_object($2,$4,t.object_id))`,
-      [v.ticketId,req.user.organization_id,req.user.role,req.user.id,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+      [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
     );
     if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
   }
@@ -1352,7 +1355,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
          OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($4::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$2) AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
          OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
      ORDER BY n.created_at DESC LIMIT 50`,
-    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user)]
   );
   res.json({items:result.rows});
 });
@@ -1369,7 +1372,7 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
            OR serviceflow_can_access_object($2,$3,t.object_id))))
        OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($5::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$3) AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
        OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,req.user.role==="admin"||req.user.permissions?.["tickets.view_all"]===true]
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user)]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
   if(found.rows[0].user_id===null){
