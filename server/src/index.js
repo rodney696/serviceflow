@@ -769,7 +769,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
     if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден или заблокирован"});
   }
   const result=await query(
-    `UPDATE tickets SET assignee_id=$1,status=CASE WHEN $1 IS NULL AND status='accepted' THEN 'new' WHEN $1 IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
+    `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
      WHERE id=$2 AND organization_id=$3 RETURNING id,status,assignee_id`,
     [parsed.data.assigneeId,req.params.id,req.user.organization_id]
   );
