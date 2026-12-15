@@ -54,12 +54,13 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
   const to = parsed.data.to || new Date().toISOString().slice(0, 10);
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
-  const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true;
+  const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true || req.user.permissions?.["team.availability.manage"] === true;
+  const canViewTeamWorkload = req.user.role === "admin" || req.user.permissions?.["users.view"] === true;
   const result = await query(
     `SELECT u.id,u.full_name,m.role,
-       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
-       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int AS overdue,
-       count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int AS completed_in_period,
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int ELSE 0 END AS active,
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int ELSE 0 END AS overdue,
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int ELSE 0 END AS completed_in_period,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available' ELSE COALESCE(sa.status,'available') END AS availability_status,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN '' ELSE COALESCE(sa.reason,'') END AS availability_reason,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
@@ -77,7 +78,7 @@ router.get("/team/workload", requireAuth, requirePermission("tickets.view"), asy
        AND ($6::boolean=true OR u.id=$5)
      GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name
      ORDER BY active DESC,overdue DESC,u.full_name`,
-    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam]
+    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload]
   );
   res.json({ from, to, items: result.rows });
 });
