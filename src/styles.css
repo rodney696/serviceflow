@@ -1228,6 +1228,20 @@ button,input,select,textarea{
   .customer-meta{min-width:0}
   .object-row{min-width:0}
   .object-row>.status{max-width:100%;white-space:normal}
+  /* Keep complete employee and object names readable on narrow screens. */
+  .object-copy b{
+    white-space:normal;
+    overflow:visible;
+    text-overflow:clip;
+    overflow-wrap:anywhere;
+  }
+  .object-copy span{
+    min-width:0;
+    flex-wrap:wrap;
+    white-space:normal;
+    overflow:visible;
+    text-overflow:clip;
+  }
   .form-two,.availability-fields,.report-period-fields{
     grid-template-columns:minmax(0,1fr);
   }
