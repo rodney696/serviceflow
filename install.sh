@@ -145,7 +145,7 @@ docker compose "${COMPOSE_ARGS[@]}" up -d --build
 
 web_port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
 web_port="${web_port:-8080}"
-printf '\\n'
+printf '\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
 echo "Адрес: http://IP_ВАШЕГО_СЕРВЕРА:${web_port}"
