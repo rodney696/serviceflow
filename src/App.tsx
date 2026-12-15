@@ -62,6 +62,7 @@ export default function App(){
   const [availabilityTargetId,setAvailabilityTargetId]=useState("");
   const [availabilityDraft,setAvailabilityDraft]=useState({status:"available",reason:"",objectId:"",availableUntil:""});
   const [transferOffers,setTransferOffers]=useState<any[]>([]);
+  const [transferTargets,setTransferTargets]=useState<any[]>([]);
   const [transferTarget,setTransferTarget]=useState("");
   const [transferMessage,setTransferMessage]=useState("");
   const [purchases,setPurchases]=useState<Purchase[]>([]);
@@ -240,16 +241,18 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось добавить комментарий");}
   }
   async function openTicket(ticket:Ticket){
-    setSelectedTicket(ticket);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);setTicketHistory([]);
+    setSelectedTicket(ticket);setTransferTarget("");setTransferTargets([]);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);setTicketHistory([]);
     try{
-      const [reports,comments,history]=await Promise.allSettled([
+      const [reports,comments,history,targets]=await Promise.allSettled([
         request("/tickets/"+ticket.id+"/reports",token),
         modules.feedback?request("/tickets/"+ticket.id+"/comments",token):Promise.resolve({items:[]}),
-        request("/tickets/"+ticket.id+"/history",token)
+        request("/tickets/"+ticket.id+"/history",token),
+        ticket.assignee_id===user?.id&&user?.permissions?.["tickets.transfer"]?request("/team/transfer-targets?ticketId="+ticket.id,token):Promise.resolve({items:[]})
       ]);
       if(reports.status==="fulfilled")setTicketReports(reports.value.items||[]);
       if(comments.status==="fulfilled")setTicketComments(comments.value.items||[]);
       if(history.status==="fulfilled")setTicketHistory(history.value.items||[]);
+      if(targets.status==="fulfilled")setTransferTargets(targets.value.items||[]);
       setTicketComment("");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить историю заявки");}
   }
@@ -518,7 +521,7 @@ export default function App(){
       <section className="ticket-reports"><h3>История распределения</h3>{ticketHistory.map(event=><article key={event.id}><b>{event.actor_name||"Сотрудник"}</b><small>{new Date(event.created_at).toLocaleString("ru-RU")}</small><p>{event.action==="ticket.created"?"Создал заявку":event.action==="ticket.claimed"?"Самостоятельно принял свободную заявку":event.action==="ticket.transferred"?"Принял переданную заявку":event.from_name?"Переназначил заявку с "+event.from_name+" на "+(event.to_name||"свободную заявку"):"Назначил исполнителя: "+(event.to_name||"не назначен")}</p></article>)}{ticketHistory.length===0&&<Empty text="История распределения пока пуста."/>}</section>
       {selectedTicket.non_completion_reason&&<p className="ticket-noncompletion-reason"><b>Причина невыполнения:</b> {selectedTicket.non_completion_reason}</p>}
       {(user.role==="admin"||user.permissions?.["tickets.edit"])&&!["completed","cancelled"].includes(selectedTicket.status)&&<section className="ticket-assignment ticket-cancel-section"><h3>Закрыть без выполнения</h3><label>Причина невыполнения<input value={cancellationReason} onChange={e=>setCancellationReason(e.target.value)} maxLength={1000} placeholder="Например, заказчик отказался от работ"/></label><button className="secondary-action" type="button" disabled={cancellationReason.trim().length<2} onClick={cancelTicket}>Отменить заявку с указанием причины</button></section>}
-      {selectedTicket.assignee_id===user.id&&user.permissions?.["tickets.transfer"]&&<section className="ticket-assignment"><h3>Передать заявку коллеге</h3><label>Коллега<select value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}><option value="">Выберите сотрудника</option>{teamWorkload.filter(person=>person.id!==user.id).map(person=><option key={person.id} value={person.id}>{person.full_name} · сейчас заявок: {person.active}</option>)}</select></label><label>Комментарий (необязательно)<input value={transferMessage} onChange={e=>setTransferMessage(e.target.value)} placeholder="Например, коллега ближе к объекту"/></label><button className="secondary-action" type="button" disabled={!transferTarget} onClick={sendTicketTransfer}>Предложить передачу</button><small>Заявка останется за вами, пока коллега не примет предложение.</small></section>}
+      {selectedTicket.assignee_id===user.id&&user.permissions?.["tickets.transfer"]&&<section className="ticket-assignment"><h3>Передать заявку коллеге</h3><label>Коллега<select value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}><option value="">Выберите сотрудника</option>{transferTargets.map(person=><option key={person.id} value={person.id}>{person.full_name}</option>)}</select></label><label>Комментарий (необязательно)<input value={transferMessage} onChange={e=>setTransferMessage(e.target.value)} placeholder="Например, коллега ближе к объекту"/></label><button className="secondary-action" type="button" disabled={!transferTarget} onClick={sendTicketTransfer}>Предложить передачу</button><small>Заявка останется за вами, пока коллега не примет предложение.</small></section>}
       {selectedTicket.assignee_id===user.id&&<div className="ticket-work-actions">
         {["accepted","waiting_equipment"].includes(selectedTicket.status)&&<button className="primary-action" onClick={()=>changeTicketWorkStatus("in_progress")}>Начать работу</button>}
         
