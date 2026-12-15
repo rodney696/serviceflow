@@ -81,7 +81,7 @@ else
     if [[ -z "$RELEASE_TAG" ]]; then
       log "Получаю последнюю стабильную версию ServiceFlow."
       RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API_URL")" || die "Не удалось получить последний релиз. Можно указать SERVICEFLOW_VERSION=vX.Y.Z."
-      RELEASE_TAG="$(printf '%s' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:"\([^"]*\)".*/\1/p' | head -n 1)"
+      RELEASE_TAG="$(printf '%s' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
     fi
     [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.-]+)?$ ]] || die "Не найден корректный тег стабильного релиза. Укажите SERVICEFLOW_VERSION=vX.Y.Z."
     mkdir -p "$(dirname "$INSTALL_DIR")"
