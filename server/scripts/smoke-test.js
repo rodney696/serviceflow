@@ -551,6 +551,20 @@ try{
     privateMaintenanceNoticeId=notice.rows[0].id;
   }finally{await privateMaintenanceNoticeDb.end();}
   await call("/notifications/"+privateMaintenanceNoticeId+"/read",{method:"PATCH",token:assignedLogin.token,expected:404});
+  const maintenancePermissionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await maintenancePermissionDb.query(
+      "UPDATE memberships SET permissions=jsonb_set(COALESCE(permissions,'{}'::jsonb),'{maintenance.manage}','true'::jsonb,true) WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,workerTwo.user.id]
+    );
+  }finally{await maintenancePermissionDb.end();}
+  const maintenanceManagerPlans=await call("/maintenance/plans",{token:workerTwo.token});
+  assert.ok(maintenanceManagerPlans.items.some(item=>item.id===privateMaintenance.id),"employee granted maintenance.manage can see plans assigned to colleagues");
+  const maintenanceManagerVisits=await call("/maintenance/plans/"+privateMaintenance.id+"/visits",{token:workerTwo.token});
+  assert.equal(maintenanceManagerVisits.items.length,1,"maintenance.manage permission grants access to plan visit history");
+  const maintenanceManagerNotices=await call("/notifications",{token:workerTwo.token});
+  assert.ok(maintenanceManagerNotices.items.some(item=>item.entity_id===privateMaintenance.id),"maintenance.manage permission grants access to shared plan notifications");
+  await call("/notifications/"+privateMaintenanceNoticeId+"/read",{method:"PATCH",token:workerTwo.token});
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{objectId:restrictedObject.id,title:"Out of scope assignment",intervalDays:30,nextDueAt:"2027-02-01",assignedTo:assignedEmployeeId}});
   const scopedObjects=await call("/objects",{token:assignedLogin.token});
   assert.deepEqual(scopedObjects.items.map(item=>item.id),[object.id],"restricted employee sees only assigned objects");
