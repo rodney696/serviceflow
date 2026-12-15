@@ -159,10 +159,11 @@ export default function App(){
     finally{setLoading(false);}
   }
   useEffect(()=>{
-    const own=teamWorkload.find(person=>person.id===user?.id);
-    if(own)setAvailabilityDraft({status:own.availability_status||"available",reason:own.availability_reason||"",objectId:own.availability_object_id||"",availableUntil:own.availability_until?new Date(new Date(own.availability_until).getTime()-new Date(own.availability_until).getTimezoneOffset()*60000).toISOString().slice(0,16):""});
+    const target=availabilityTargetId||user?.id;
+    const person=teamWorkload.find(item=>item.id===target);
+    if(person)setAvailabilityDraft({status:person.availability_status||"available",reason:person.availability_reason||"",objectId:person.availability_object_id||"",availableUntil:person.availability_until?new Date(new Date(person.availability_until).getTime()-new Date(person.availability_until).getTimezoneOffset()*60000).toISOString().slice(0,16):""});
     if(!availabilityTargetId&&user?.id)setAvailabilityTargetId(user.id);
-  },[teamWorkload,user?.id]);
+  },[teamWorkload,user?.id,availabilityTargetId]);
   async function saveTeamAvailability(event:FormEvent){
     event.preventDefault();
     const targetUserId=availabilityTargetId||user?.id;
