@@ -1,0 +1,39 @@
+name: Generate npm lockfiles
+
+on:
+  push:
+    branches:
+      - chore/release-preparation-main
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release preparation branch
+        uses: actions/checkout@v4
+        with:
+          ref: chore/release-preparation-main
+          persist-credentials: true
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate frontend lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Generate API lockfile
+        working-directory: server
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfiles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json server/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfiles are already up to date."
+            exit 0
+          fi
+          git commit -m "build: add reproducible npm lockfiles"
+          git push origin HEAD:chore/release-preparation-main
