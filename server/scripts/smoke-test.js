@@ -415,7 +415,7 @@ try{
   assert.equal(assignedObjectWithoutViewAll.tickets.some(item=>item.id===transferTicket.id),false,"object details respect tickets.view_all");
   const assignedHistoryWithoutViewAll=await call("/tickets/"+transferTicket.id+"/history",{token:assignedLogin.token});
   assert.equal(assignedHistoryWithoutViewAll.items.length,0,"ticket history hides colleague tickets without tickets.view_all");
-  await call("/tickets/"+transferTicket.id+"/comments",{method:"POST",token:workerTwo.token,body:{body:"Peer ticket visibility regression comment"}});
+  await call("/tickets/"+transferTicket.id+"/comments",{method:"POST",token:login.token,expected:201,body:{body:"Peer ticket visibility regression comment"}});
   const notificationVisibilityDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   let peerTicketNotificationId;
   try{
