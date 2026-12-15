@@ -13,7 +13,7 @@ import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
 import { validateEnvironment } from "./config.js";
-import { isValidDateInput } from "./date-utils.js";
+import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
 
 const runtimeConfig = validateEnvironment();
@@ -608,8 +608,8 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
     to:z.string().refine(isValidDateInput).optional()
   }).safeParse(req.query);
   if(!parsed.success)return res.status(400).json({error:"Некорректный период отчёта"});
-  const from=parsed.data.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10);
-  const to=parsed.data.to||new Date().toISOString().slice(0,10);
+  const from=parsed.data.from||formatLocalDateInput(new Date(new Date().getFullYear(),new Date().getMonth(),1));
+  const to=parsed.data.to||formatLocalDateInput();
   if(from>to)return res.status(400).json({error:"Начало периода не может быть позже окончания"});
   const result=await query(
     `WITH created AS (
