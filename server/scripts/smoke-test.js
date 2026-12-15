@@ -872,13 +872,15 @@ try{
     );
     const availabilityMigration=await fs.readFile(new URL("../migrations/022_staff_availability.sql",import.meta.url),"utf8");
     await migrationDb.query(availabilityMigration);
-    await migrationDb.query("UPDATE role_permissions SET permissions=permissions-'tickets.view_all' WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
+    await migrationDb.query("UPDATE role_permissions SET permissions=permissions-'tickets.view_all' WHERE organization_id=$1 AND role IN ('manager','employee')",[initialized.organization.id]);
     await migrationDb.query("UPDATE memberships SET permissions=permissions-'tickets.view_all' WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,availabilityManager.id]);
     const ticketVisibilityMigration=await fs.readFile(new URL("../migrations/023_ticket_view_all_permission.sql",import.meta.url),"utf8");
     await migrationDb.query(ticketVisibilityMigration);
     const migratedTemplate=await migrationDb.query("SELECT permissions->>'tickets.view_all' AS view_all FROM role_permissions WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
     const migratedMember=await migrationDb.query("SELECT permissions->>'tickets.view_all' AS view_all FROM memberships WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,availabilityManager.id]);
     assert.equal(migratedTemplate.rows[0].view_all,"true","ticket visibility migration adds the legacy manager default to role templates");
+    const migratedEmployeeTemplate=await migrationDb.query("SELECT permissions->>'tickets.view_all' AS view_all FROM role_permissions WHERE organization_id=$1 AND role='employee'",[initialized.organization.id]);
+    assert.equal(migratedEmployeeTemplate.rows[0].view_all,"false","ticket visibility migration explicitly disables team visibility in the employee role template");
     assert.equal(migratedMember.rows[0].view_all,"true","ticket visibility migration preserves legacy manager team visibility");
     await migrationDb.query("UPDATE role_permissions SET permissions=jsonb_set(permissions,'{tickets.view_all}','false'::jsonb) WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
     await migrationDb.query(ticketVisibilityMigration);
