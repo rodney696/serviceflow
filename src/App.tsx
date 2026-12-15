@@ -18,6 +18,12 @@ type Customer = {id:string;name:string;legal_name?:string;inn?:string;phone?:str
 type Notice = { id:string; title:string; body:string; created_at:string; read_at?:string };
 type Purchase = {id:string;item_name:string;quantity:string;unit:string;reason:string;comment:string;status:string;pickup_location?:string;responsible_name?:string;requester_name?:string;object_name?:string;created_at:string};
 type MaintenancePlan = {id:string;object_id:string;title:string;description:string;interval_days:number;next_due_at:string;assigned_to?:string;assignee_name?:string;object_name:string;is_active:boolean;visits_count:number};
+function localDateInputValue(date=new Date()){
+  const year=date.getFullYear();
+  const month=String(date.getMonth()+1).padStart(2,"0");
+  const day=String(date.getDate()).padStart(2,"0");
+  return `${year}-${month}-${day}`;
+}
 const API="/api";
 const nav: {label:string;icon:any;module?:string}[] = [
   { label:"Главная", icon:Home },{label:"Диспетчерская",icon:ChartNoAxesColumn},{label:"Заявки",icon:ClipboardList},
@@ -71,7 +77,7 @@ export default function App(){
   const [purchases,setPurchases]=useState<Purchase[]>([]);
   const [maintenancePlans,setMaintenancePlans]=useState<MaintenancePlan[]>([]);
   const [showMaintenanceForm,setShowMaintenanceForm]=useState(false);
-  const [maintenanceDraft,setMaintenanceDraft]=useState({objectId:"",title:"",description:"",intervalDays:"90",nextDueAt:new Date().toISOString().slice(0,10),assignedTo:""});
+  const [maintenanceDraft,setMaintenanceDraft]=useState({objectId:"",title:"",description:"",intervalDays:"90",nextDueAt:localDateInputValue(),assignedTo:""});
   const [maintenanceTarget,setMaintenanceTarget]=useState<MaintenancePlan|null>(null);
   const [maintenanceHistoryTarget,setMaintenanceHistoryTarget]=useState<MaintenancePlan|null>(null);
   const [maintenanceHistory,setMaintenanceHistory]=useState<any[]>([]);
@@ -79,8 +85,8 @@ export default function App(){
   const [documents,setDocuments]=useState<any[]>([]);
   const [feedback,setFeedback]=useState<any[]>([]);
   const [reportSummary,setReportSummary]=useState<any>({total:0,new:0,accepted:0,in_progress:0,waiting_equipment:0,completed:0,cancelled:0,overdue:0,planned_today:0,non_completion_reasons:[]});
-  const [reportFrom,setReportFrom]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
-  const [reportTo,setReportTo]=useState(()=>new Date().toISOString().slice(0,10));
+  const [reportFrom,setReportFrom]=useState(()=>localDateInputValue(new Date(new Date().getFullYear(),new Date().getMonth(),1)));
+  const [reportTo,setReportTo]=useState(()=>localDateInputValue());
   const [cancellationReason,setCancellationReason]=useState("");
   const [inviteUrl,setInviteUrl]=useState("");
   const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
@@ -346,7 +352,7 @@ export default function App(){
     e.preventDefault();
     try{
       await request("/maintenance/plans",token,{method:"POST",body:JSON.stringify({objectId:maintenanceDraft.objectId,title:maintenanceDraft.title,description:maintenanceDraft.description,intervalDays:Number(maintenanceDraft.intervalDays),nextDueAt:maintenanceDraft.nextDueAt,assignedTo:maintenanceDraft.assignedTo||null})});
-      setShowMaintenanceForm(false);setMaintenanceDraft({objectId:"",title:"",description:"",intervalDays:"90",nextDueAt:new Date().toISOString().slice(0,10),assignedTo:""});
+      setShowMaintenanceForm(false);setMaintenanceDraft({objectId:"",title:"",description:"",intervalDays:"90",nextDueAt:localDateInputValue(),assignedTo:""});
       setNotice("Плановое обслуживание добавлено");await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось создать план обслуживания");}
   }
