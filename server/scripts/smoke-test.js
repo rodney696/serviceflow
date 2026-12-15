@@ -484,7 +484,8 @@ try{
   const outsiderId=(await call("/auth/me",{token:outsiderLogin.token})).id;
   await call("/users/"+outsiderId+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:true,objectIds:[]}});
   const individualOverride=await call("/objects",{token:outsiderLogin.token});
-  assert.equal(individualOverride.items.length,2,"an unrestricted individual override takes precedence over role scope");
+  const organizationObjects=await call("/objects",{token:login.token});
+  assert.deepEqual(individualOverride.items.map(item=>item.id).sort(),organizationObjects.items.map(item=>item.id).sort(),"an unrestricted individual override restores access to every organization object");
   await call("/users/"+outsiderId+"/object-access",{method:"PUT",token:login.token,body:{restricted:false,overrideEnabled:false,objectIds:[]}});
   const inheritedAgain=await call("/objects",{token:outsiderLogin.token});
   assert.equal(inheritedAgain.items.length,1,"disabling individual override restores the restricted role scope");
