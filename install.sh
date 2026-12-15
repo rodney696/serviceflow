@@ -73,15 +73,26 @@ else
   elif [[ -e "$INSTALL_DIR" && -n "$(find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
     die "$INSTALL_DIR уже существует и не является копией Git. Переместите каталог или задайте SERVICEFLOW_INSTALL_DIR."
   else
+    REPO_PATH="${REPO_URL#https://github.com/}"
+    REPO_PATH="${REPO_PATH#git@github.com:}"
+    REPO_PATH="${REPO_PATH%.git}"
+    RELEASE_API_URL="${SERVICEFLOW_RELEASE_API_URL:-https://api.github.com/repos/${REPO_PATH}/releases/latest}"
+    RELEASE_TAG="${SERVICEFLOW_VERSION:-}"
+    if [[ -z "$RELEASE_TAG" ]]; then
+      log "Получаю последнюю стабильную версию ServiceFlow."
+      RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API_URL")" || die "Не удалось получить последний релиз. Можно указать SERVICEFLOW_VERSION=vX.Y.Z."
+      RELEASE_TAG="$(printf '%s' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:"\([^"]*\)".*/\1/p' | head -n 1)"
+    fi
+    [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.-]+)?$ ]] || die "Не найден корректный тег стабильного релиза. Укажите SERVICEFLOW_VERSION=vX.Y.Z."
     mkdir -p "$(dirname "$INSTALL_DIR")"
-    log "Загружаю ServiceFlow из GitHub в $INSTALL_DIR"
-    git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+    log "Загружаю ServiceFlow $RELEASE_TAG из GitHub в $INSTALL_DIR"
+    git clone --depth 1 --branch "$RELEASE_TAG" "$REPO_URL" "$INSTALL_DIR"
     ROOT="$INSTALL_DIR"
   fi
 fi
 
 cd "$ROOT"
-[[ -f docker-compose.yml && -f docker-compose.demo.yml && -f .env.example ]] || die "В $ROOT не найдены файлы docker-compose.yml, docker-compose.demo.yml и .env.example."
+[[ -f docker-compose.yml && -f .env.example ]] || die "В $ROOT не найдены файлы docker-compose.yml и .env.example."
 if [[ ! -f .env ]]; then
   cp .env.example .env
   log "Создан .env из шаблона."
@@ -116,17 +127,28 @@ ensure_secret JWT_SECRET 32 48
 ensure_secret SETUP_TOKEN 24 24
 chmod 600 .env
 
+DEMO_MODE="${SERVICEFLOW_DEMO:-$(sed -n 's/^SERVICEFLOW_DEMO=//p' .env | tail -n 1)}"
+DEMO_MODE="${DEMO_MODE:-0}"
+[[ "$DEMO_MODE" == "0" || "$DEMO_MODE" == "1" ]] || die "SERVICEFLOW_DEMO должен быть равен 0 или 1."
+COMPOSE_ARGS=(-f docker-compose.yml)
+if [[ "$DEMO_MODE" == "1" ]]; then
+  [[ -f docker-compose.demo.yml ]] || die "Для демонстрационного режима отсутствует docker-compose.demo.yml."
+  COMPOSE_ARGS+=(-f docker-compose.demo.yml)
+  log "Включён демонстрационный режим. Не используйте его для публичной эксплуатации."
+fi
+printf -v COMPOSE_DISPLAY 'docker compose %q ' "${COMPOSE_ARGS[@]}"
+
 log "Проверяю конфигурацию Docker Compose."
-docker compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet
+docker compose "${COMPOSE_ARGS[@]}" config --quiet
 log "Собираю и запускаю ServiceFlow."
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+docker compose "${COMPOSE_ARGS[@]}" up -d --build
 
 web_port="$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)"
 web_port="${web_port:-8080}"
-printf '\n'
+printf '\\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
 echo "Адрес: http://IP_ВАШЕГО_СЕРВЕРА:${web_port}"
-echo "Состояние контейнеров: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml ps"
-echo "Логи API: cd '$ROOT' && docker compose -f docker-compose.yml -f docker-compose.demo.yml logs --tail=30 api"
+echo "Состояние контейнеров: cd '$ROOT' && ${COMPOSE_DISPLAY}ps"
+echo "Логи API: cd '$ROOT' && ${COMPOSE_DISPLAY}logs --tail=30 api"
 echo "Важно: для публичного доступа настройте HTTPS и firewall. Не открывайте PostgreSQL/API наружу."
