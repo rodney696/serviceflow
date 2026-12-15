@@ -385,6 +385,7 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  await call(`/tickets/${restrictedTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:400,body:{assigneeId:assignedEmployeeId}});
   await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
   const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC"}});
   const hiddenCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI hidden customer",legalName:"CI Hidden LLC"}});
