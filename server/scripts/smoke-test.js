@@ -299,18 +299,18 @@ try{
   assert.equal(claimedTicket.status,"accepted","employee can claim an unassigned ticket without a JSON body");
   assert.equal(claimedTicket.assignee_id,assignedLogin.user.id,"claimed ticket is assigned to the employee");
   await call("/tickets/"+claimableTicket.id+"/claim",{method:"POST",token:assignedLogin.token,expected:409});
-  const outsiderLogin=await call("/auth/login",{method:"POST",body:{
+  const handoffRecipient=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,login:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"
   }});
   const transferOffer=await call("/tickets/"+claimableTicket.id+"/transfer-offers",{method:"POST",token:assignedLogin.token,expected:201,body:{
-    toUserId:outsiderLogin.user.id,note:"Collega находится ближе к объекту"
+    toUserId:handoffRecipient.user.id,note:"Collega находится ближе к объекту"
   }});
   assert.equal(transferOffer.status,"pending","ticket transfer starts as a pending offer");
-  const incomingOffers=await call("/team/transfer-offers",{token:outsiderLogin.token});
+  const incomingOffers=await call("/team/transfer-offers",{token:handoffRecipient.token});
   assert.ok(incomingOffers.items.some(item=>item.id===transferOffer.id),"recipient sees incoming transfer offer");
   const workload=await call("/team/workload",{token:login.token});
   assert.ok(workload.items.some(item=>item.id===assignedEmployeeId),"team workload includes active employees");
-  await call("/tickets/"+claimableTicket.id+"/transfer-offers/"+transferOffer.id+"/accept",{method:"POST",token:outsiderLogin.token});
+  await call("/tickets/"+claimableTicket.id+"/transfer-offers/"+transferOffer.id+"/accept",{method:"POST",token:handoffRecipient.token});
   const assignmentHistory=await call("/tickets/"+claimableTicket.id+"/assignment-history",{token:login.token});
   assert.ok(assignmentHistory.items.some(item=>item.action==="ticket.transferred"&&item.to_name==="Other Employee"),"ticket assignment history records accepted handoff");
   const outgoingOffers=await call("/team/transfer-offers",{token:assignedLogin.token});
