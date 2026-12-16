@@ -48,6 +48,12 @@ test("первый запуск, вход, создание заявки и ад
   await expect(page.getByText("Заявка создана")).toBeVisible();
   await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
 
+  // A normal page reload must restore the authenticated session and preserve the created ticket.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Новая заявка" }).click();
   const mobileDialog = page.getByRole("dialog");
