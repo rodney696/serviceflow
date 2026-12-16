@@ -72,8 +72,12 @@ async function authorizedFetch(path:string,token:string,options:RequestInit={}) 
     try{
       accessToken=await refreshAccessToken();
       response=await execute(accessToken);
-    }catch{
-      // Keep the original API response; the caller handles a genuine expired/revoked session.
+    }catch(error){
+      // A rejected refresh means the session is invalid; preserve the original 401 for logout handling.
+      if(error instanceof ApiError&&error.status===401) return response;
+      // Network, rate-limit and server failures do not prove the session is invalid.
+      // Surface them so the app keeps the stored token and can retry after recovery.
+      throw error;
     }
   }
   return response;
