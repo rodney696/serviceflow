@@ -916,6 +916,10 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.claimed','ticket',$3,$4)",
       [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromStatus:"new",toStatus:"accepted",assigneeId:req.user.id})]
     );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Назначена заявка','Исполнитель принял заявку в работу','ticket',$2)",
+      [req.user.organization_id,req.params.id]
+    );
     await client.query("COMMIT");
     res.json(result.rows[0]);
   }catch(error){
@@ -1026,6 +1030,10 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
       [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status,nonCompletionReason:reason})]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Изменён статус заявки',$2,'ticket',$3)",
+      [req.user.organization_id,"Статус заявки изменён: "+parsed.data.status,result.rows[0].id]
     );
     await client.query("COMMIT");
     res.json(result.rows[0]);
