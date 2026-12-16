@@ -2,6 +2,9 @@ name: CI
 concurrency:
   group: serviceflow-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
