@@ -130,6 +130,22 @@ try{
   await call("/users/"+initialized.user.id+"/active",{method:"PATCH",token:login.token,expected:400,body:{isActive:false}});
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
+  const pushQueueDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const queuedSystemNotification=await pushQueueDb.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type) VALUES($1,$2,'Тестовое событие','Тест','system') RETURNING id,category",
+      [initialized.organization.id,login.user.id]
+    );
+    assert.equal(queuedSystemNotification.rows[0].category,"system","new system notifications receive the system push category");
+    const queuedSystemEvent=await pushQueueDb.query("SELECT notification_id FROM push_delivery_queue WHERE notification_id=$1",[queuedSystemNotification.rows[0].id]);
+    assert.equal(queuedSystemEvent.rowCount,1,"notification inserts are atomically added to the push delivery queue");
+    const assignedTicketNotification=await pushQueueDb.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type) VALUES($1,$2,'Назначена заявка','Тест','ticket') RETURNING id,category",
+      [initialized.organization.id,login.user.id]
+    );
+    assert.equal(assignedTicketNotification.rows[0].category,"ticket_assigned","ticket assignment events map to their personal notification preference");
+  }finally{await pushQueueDb.end();}
+
   const pushConfig=await call("/push/config",{token:login.token});
   assert.equal(pushConfig.enabled,false,"push delivery remains disabled until VAPID keys are configured");
   assert.equal(pushConfig.publicKey,null,"the public VAPID key is not exposed when push is not configured");

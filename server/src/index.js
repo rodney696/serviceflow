@@ -1560,12 +1560,12 @@ async function shutdown(signal){
   }
   shuttingDown=true;
   console.log(`ServiceFlow API received ${signal}; draining active requests...`);
-  await stopPushDeliveryWorker();
   const forceExit=setTimeout(()=>{
     console.error("Graceful shutdown timed out; forcing process exit.");
     process.exit(1);
   },8000);
   forceExit.unref();
+  await stopPushDeliveryWorker();
   server.close(async(error)=>{
     clearTimeout(forceExit);
     if(error){
