@@ -1426,7 +1426,7 @@ app.put("/api/notifications/preferences",requireAuth,async(req,res)=>{
 const pushSubscriptionSchema=z.object({
   endpoint:z.string().url().max(2048).refine(value=>{
     const url=new URL(value),host=url.hostname.toLowerCase();
-    return url.protocol==="https:"&&(
+    return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&(
       host==="fcm.googleapis.com"||host==="web.push.apple.com"||
       host.endsWith(".push.services.mozilla.com")||host==="push.services.mozilla.com"||
       host.endsWith(".notify.windows.com")||host.endsWith(".push.services.opera.com")
@@ -1461,6 +1461,11 @@ app.post("/api/push/subscriptions",requireAuth,async(req,res)=>{
     deviceLabel:z.string().trim().min(1).max(80).optional()
   }).strict().safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные push-подписки"});
+  const deviceLimit=await query(
+    "SELECT count(*)::int AS count FROM push_subscriptions WHERE organization_id=$1 AND user_id=$2 AND disabled_at IS NULL AND endpoint<>$3",
+    [req.user.organization_id,req.user.id,parsed.data.subscription.endpoint]
+  );
+  if(deviceLimit.rows[0].count>=10)return res.status(409).json({error:"Можно подключить не более 10 устройств. Отключите старое устройство и повторите попытку."});
   const userAgent=String(req.get("user-agent")||"").slice(0,500);
   const detectedLabel=parsed.data.deviceLabel||(
     /iPhone|iPad|iPod/i.test(userAgent)?"Apple iPhone/iPad":

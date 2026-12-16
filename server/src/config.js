@@ -52,7 +52,15 @@ export function validateEnvironment(env = process.env) {
         const privateBytes=Buffer.from(vapidPrivateKey,"base64url");
         if(publicBytes.length!==65||publicBytes[0]!==4)errors.push("VAPID_PUBLIC_KEY: ожидается публичный ключ P-256 в base64url");
         if(privateBytes.length!==32)errors.push("VAPID_PRIVATE_KEY: ожидается приватный ключ P-256 в base64url");
-        if(!/^mailto:.+|^https:\/\/.+/.test(vapidSubject))errors.push("VAPID_SUBJECT: укажите mailto: адрес или HTTPS URL");
+        let validSubject=false;
+        if(/^mailto:[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(vapidSubject))validSubject=true;
+        else{
+          try{
+            const subjectUrl=new URL(vapidSubject);
+            validSubject=subjectUrl.protocol==="https:"&&Boolean(subjectUrl.hostname)&&!subjectUrl.username&&!subjectUrl.password;
+          }catch{}
+        }
+        if(!validSubject)errors.push("VAPID_SUBJECT: укажите корректный mailto: адрес или HTTPS URL");
       }catch{
         errors.push("VAPID: некорректный формат ключей");
       }

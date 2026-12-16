@@ -21,6 +21,7 @@ const configuredPush=validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKe
 assert.equal(configuredPush.vapidPublicKey,vapidPublicKey);
 assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKey}),/VAPID/);
 assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:"invalid",VAPID_PRIVATE_KEY:vapidPrivateKey,VAPID_SUBJECT:"mailto:admin@example.com"}),/VAPID_PUBLIC_KEY/);
+assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKey,VAPID_PRIVATE_KEY:vapidPrivateKey,VAPID_SUBJECT:"ftp://push.example.com"}),/VAPID_SUBJECT/);
 assert.throws(() => validateEnvironment({ ...base, JWT_SECRET: "short" }), /JWT_SECRET/);
 assert.throws(() => validateEnvironment({ ...base, SETUP_TOKEN: "short" }), /SETUP_TOKEN/);
 assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: "" }), /DATABASE_URL/);
