@@ -10,22 +10,32 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: serviceflow_ci
-          POSTGRES_USER: serviceflow
-          POSTGRES_PASSWORD: serviceflow-ci-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U serviceflow -d serviceflow_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
       - uses: actions/checkout@v4
+      - name: Clear stale Docker Hub credentials
+        run: docker logout || true
+      - name: Start PostgreSQL service
+        run: |
+          set -Eeuo pipefail
+          docker pull postgres:16-alpine
+          docker run -d --name serviceflow-ci-postgres \\
+            -e POSTGRES_DB=serviceflow_ci \\
+            -e POSTGRES_USER=serviceflow \\
+            -e POSTGRES_PASSWORD=serviceflow-ci-password \\
+            -p 5432:5432 \\
+            --health-cmd "pg_isready -U serviceflow -d serviceflow_ci" \\
+            --health-interval 5s --health-timeout 5s --health-retries 20 \\
+            postgres:16-alpine
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' serviceflow-ci-postgres)"
+            if [[ "$status" == "healthy" ]]; then
+              echo "PostgreSQL service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs serviceflow-ci-postgres
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -291,3 +301,7 @@ jobs:
           done
           if [[ "$api_ready" != "1" ]]; then docker logs "$api"; exit 1; fi
           echo "API started and /readyz returned HTTP 200 with ReadonlyRootfs=true and no-new-privileges."
+
+      - name: Clean up PostgreSQL service
+        if: always()
+        run: docker rm -f serviceflow-ci-postgres >/dev/null 2>&1 || true
