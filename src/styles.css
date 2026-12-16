@@ -1486,3 +1486,25 @@ button,input,select,textarea{
   place-items:center;
   border-radius:8px;
 }
+
+
+/* Keep the seven-day calendar readable on narrow phone screens. */
+.calendar-week-scroll{
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+  border:1px solid #e9edf4;
+  border-radius:11px;
+}
+.calendar-week-scroll .calendar-week-grid{
+  min-width:560px;
+  border:0;
+  border-radius:0;
+}
+@media(min-width:641px){
+  .calendar-week-scroll{overflow-x:visible}
+  .calendar-week-scroll .calendar-week-grid{min-width:0}
+}
