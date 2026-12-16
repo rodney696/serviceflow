@@ -81,6 +81,8 @@ test("первый запуск, вход, создание заявки, ком
   const inviteDialog = page.getByRole("dialog");
   const inviteUrl = await inviteDialog.locator('input[readonly]').inputValue();
   expect(inviteUrl).toContain("token=");
+  // Close the invitation modal before navigating the administrator to another section.
+  await inviteDialog.getByRole("button", { name: "Закрыть окно" }).click();
   const employeeContext = await browser.newContext();
   const employeePage = await employeeContext.newPage();
   await employeePage.goto(inviteUrl);
