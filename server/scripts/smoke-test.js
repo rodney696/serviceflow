@@ -130,6 +130,14 @@ try{
   await call("/users/"+initialized.user.id+"/active",{method:"PATCH",token:login.token,expected:400,body:{isActive:false}});
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
+  const pushConfig=await call("/push/config",{token:login.token});
+  assert.equal(pushConfig.enabled,false,"push delivery remains disabled until VAPID keys are configured");
+  assert.equal(pushConfig.publicKey,null,"the public VAPID key is not exposed when push is not configured");
+  const emptyPushSubscriptions=await call("/push/subscriptions",{token:login.token});
+  assert.deepEqual(emptyPushSubscriptions.items,[],"a user starts with no registered push devices");
+  await call("/push/subscriptions",{method:"POST",token:login.token,expected:503,body:{}});
+  await call("/push/subscriptions/00000000-0000-4000-8000-000000000000",{method:"DELETE",token:login.token,expected:404});
+
   const defaultNotificationPreferences=await call("/notifications/preferences",{token:login.token});
   assert.equal(defaultNotificationPreferences.preferences.ticket_assigned,true,"notification categories are enabled by default");
   assert.equal(defaultNotificationPreferences.preferences.procurement,true,"procurement notifications are enabled by default");

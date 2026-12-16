@@ -495,15 +495,12 @@ export default function App(){
       }
       await request("/push/subscriptions",token,{method:"POST",body:JSON.stringify({subscription:subscription.toJSON()})});
       await loadPushDevices();
-      setNotice("Уведомления включены на этом устройстве");
+      setNotice("Устройство подключено для push-уведомлений");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось включить push-уведомления");}
   }
   async function removePushDevice(device:any){
     try{
       await request("/push/subscriptions/"+device.id,token,{method:"DELETE"});
-      const registration=await navigator.serviceWorker?.getRegistration();
-      const subscription=await registration?.pushManager.getSubscription();
-      if(subscription&&device.endpoint&&subscription.endpoint===device.endpoint)await subscription.unsubscribe();
       await loadPushDevices();
       setNotice("Устройство отключено от push-уведомлений");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отключить устройство");}
