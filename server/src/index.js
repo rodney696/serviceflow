@@ -531,30 +531,32 @@ app.patch("/api/maintenance/plans/:id",requireAuth,requireModule("maintenance"),
     assignedTo:z.string().uuid().nullable().optional(),isActive:z.boolean().optional()
   }).strict().safeParse(req.body);
   if(!parsed.success||!Object.keys(parsed.data||{}).length)return res.status(400).json({error:"Нет корректных изменений"});
-  const current=await query(
-    "SELECT p.* FROM maintenance_plans p WHERE p.id=$1 AND p.organization_id=$2 AND ($3='admin' OR serviceflow_can_access_object($2,$4,p.object_id))",
-    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
-  );
-  if(!current.rowCount)return res.status(404).json({error:"План обслуживания не найден"});
-  const v=parsed.data;
-  if(v.assignedTo){
-    const member=await query("SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true",[req.user.organization_id,v.assignedTo]);
-    if(!member.rowCount)return res.status(400).json({error:"Ответственный не состоит в организации"});
-    const scope=await query("SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",[req.user.organization_id,v.assignedTo,current.rows[0].object_id]);
-    if(!scope.rows[0].allowed)return res.status(400).json({error:"У ответственного нет доступа к выбранному объекту"});
-  }
-  const updated=await query(
-    `UPDATE maintenance_plans SET
-      title=COALESCE($3,title),description=COALESCE($4,description),interval_days=COALESCE($5,interval_days),
-      next_due_at=COALESCE($6::date,next_due_at),assigned_to=CASE WHEN $7 THEN $8::uuid ELSE assigned_to END,
-      is_active=COALESCE($9,is_active),updated_at=now()
-     WHERE id=$1 AND organization_id=$2 RETURNING *`,
-    [req.params.id,req.user.organization_id,v.title??null,v.description??null,v.intervalDays??null,v.nextDueAt??null,Object.hasOwn(v,"assignedTo"),v.assignedTo??null,v.isActive??null]
-  );
-  if(Object.hasOwn(v,"assignedTo")&&v.assignedTo&&v.assignedTo!==current.rows[0].assigned_to)
-    await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначено плановое обслуживание',$3,'maintenance_plan',$4)",
-      [req.user.organization_id,v.assignedTo,updated.rows[0].title,req.params.id]);
-  res.json(updated.rows[0]);
+  const v=parsed.data,client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const current=await client.query(
+      "SELECT p.* FROM maintenance_plans p WHERE p.id=$1 AND p.organization_id=$2 AND ($3='admin' OR serviceflow_can_access_object($2,$4,p.object_id)) FOR UPDATE",
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"План обслуживания не найден"});}
+    if(v.assignedTo){
+      const member=await client.query("SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true",[req.user.organization_id,v.assignedTo]);
+      if(!member.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"Ответственный не состоит в организации"});}
+      const scope=await client.query("SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",[req.user.organization_id,v.assignedTo,current.rows[0].object_id]);
+      if(!scope.rows[0].allowed){await client.query("ROLLBACK");return res.status(400).json({error:"У ответственного нет доступа к выбранному объекту"});}
+    }
+    const updated=await client.query(
+      "UPDATE maintenance_plans SET title=COALESCE($3,title),description=COALESCE($4,description),interval_days=COALESCE($5,interval_days),next_due_at=COALESCE($6::date,next_due_at),assigned_to=CASE WHEN $7 THEN $8::uuid ELSE assigned_to END,is_active=COALESCE($9,is_active),updated_at=now() WHERE id=$1 AND organization_id=$2 RETURNING *",
+      [req.params.id,req.user.organization_id,v.title??null,v.description??null,v.intervalDays??null,v.nextDueAt??null,Object.hasOwn(v,"assignedTo"),v.assignedTo??null,v.isActive??null]
+    );
+    if(Object.hasOwn(v,"assignedTo")&&v.assignedTo&&v.assignedTo!==current.rows[0].assigned_to){
+      await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначено плановое обслуживание',$3,'maintenance_plan',$4)",[req.user.organization_id,v.assignedTo,updated.rows[0].title,req.params.id]);
+    }
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'maintenance.plan_updated','object',$3,$4)",[req.user.organization_id,req.user.id,current.rows[0].object_id,JSON.stringify({planId:req.params.id,changedFields:Object.keys(v)})]);
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.post("/api/maintenance/plans/:id/complete",requireAuth,requireModule("maintenance"),requirePermission("maintenance.complete"),async(req,res)=>{
