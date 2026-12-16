@@ -1465,3 +1465,24 @@ button,input,select,textarea{
     margin-left:0;
   }
 }
+
+
+/* Make dismiss controls comfortable to tap on touch screens. */
+.notice-banner{
+  padding-right:54px;
+}
+.notice-banner>button{
+  right:6px;
+  width:40px;
+  height:40px;
+  display:grid;
+  place-items:center;
+}
+.modal-head>button{
+  flex:0 0 40px;
+  width:40px;
+  height:40px;
+  display:grid;
+  place-items:center;
+  border-radius:8px;
+}
