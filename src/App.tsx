@@ -44,7 +44,12 @@ let refreshInFlight:Promise<string>|null=null;
 async function refreshAccessToken():Promise<string>{
   if(!refreshInFlight){
     refreshInFlight=(async()=>{
-      const response=await fetch(API+"/auth/refresh",{method:"POST",credentials:"include"});
+      let response=await fetch(API+"/auth/refresh",{method:"POST",credentials:"include"});
+      if(response.status===409){
+        // Another browser tab may have rotated the shared cookie at the same time.
+        await new Promise(resolve=>setTimeout(resolve,120));
+        response=await fetch(API+"/auth/refresh",{method:"POST",credentials:"include"});
+      }
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new ApiError(data.error||"Не удалось продлить сессию",response.status);
       sessionStorage.setItem("sf-token",data.token);

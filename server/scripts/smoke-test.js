@@ -88,6 +88,9 @@ try{
   assert.match(initialCookie,/^sf_refresh=/,"refresh token is stored in its own cookie");
   assert.match(initialSetCookie,/HttpOnly/i,"refresh cookie is inaccessible to browser JavaScript");
   assert.match(initialSetCookie,/SameSite=Lax/i,"refresh cookie uses SameSite=Lax");
+  assert.match(initialSetCookie,/Path=\/api\/auth/i,"refresh cookie is scoped to authentication endpoints");
+  const accessClaims=JSON.parse(Buffer.from(login.token.split(".")[1],"base64url").toString("utf8"));
+  assert.ok(accessClaims.exp-accessClaims.iat<=900,"access JWT is short-lived");
 
   const refreshResponse=await fetch(base+"/auth/refresh",{
     method:"POST",headers:{Origin:authOrigin,Cookie:initialCookie}
@@ -99,6 +102,10 @@ try{
   const rotatedCookie=rotatedSetCookie.split(";")[0];
   assert.match(rotatedCookie,/^sf_refresh=/);
   assert.notEqual(rotatedCookie,initialCookie,"refresh token rotates after use");
+  const replayResponse=await fetch(base+"/auth/refresh",{
+    method:"POST",headers:{Origin:authOrigin,Cookie:initialCookie}
+  });
+  assert.equal(replayResponse.status,409,"a previously rotated refresh token cannot be reused");
   assert.equal((await call("/auth/me",{token:refreshed.token})).role,"admin");
 
   const logoutResponse=await fetch(base+"/auth/logout",{
