@@ -1607,6 +1607,18 @@ button,input,select,textarea{
 }
 
 
+/* Keep iOS Safari from zooming the page when a small-font form control receives focus. */
+@media(max-width:700px){
+  form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  form select,
+  form textarea,
+  .modal input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .modal select,
+  .modal textarea{
+    font-size:16px;
+  }
+}
+
 /* Prevent long device labels, dates, and feedback titles from widening mobile panels. */
 .settings-module-option{
   min-width:0;
