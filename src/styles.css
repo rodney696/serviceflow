@@ -1711,3 +1711,18 @@ button,input,select,textarea{
   .notification-row>time{margin-left:43px;white-space:normal;overflow-wrap:anywhere}
   .notification-row .notification-read{min-height:40px;margin-left:auto;white-space:normal}
 }
+
+
+/* Keep the off-canvas navigation out of keyboard and accessibility navigation while closed. */
+@media (max-width: 850px) {
+  .sidebar {
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform .22s ease, visibility .22s step-end;
+  }
+  .sidebar.open {
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform .22s ease, visibility 0s step-start;
+  }
+}
