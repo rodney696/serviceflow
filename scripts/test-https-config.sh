@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+bash "$ROOT/scripts/configure-https.sh" "203.0.113.10" "" "$TMP/ip.Caddyfile"
+grep -q 'profile shortlived' "$TMP/ip.Caddyfile"
+grep -q 'reverse_proxy web:8080' "$TMP/ip.Caddyfile"
+
+bash "$ROOT/scripts/configure-https.sh" "service.example.com" "ops@example.com" "$TMP/domain.Caddyfile"
+grep -q 'email ops@example.com' "$TMP/domain.Caddyfile"
+if grep -q 'profile shortlived' "$TMP/domain.Caddyfile"; then
+  echo "DNS certificates must use the CA default profile, not the six-day IP profile." >&2
+  exit 1
+fi
+
+if bash "$ROOT/scripts/configure-https.sh" "https://service.example.com/path" "" "$TMP/invalid.Caddyfile" >/dev/null 2>&1; then
+  echo "A URL must not be accepted as a hostname." >&2
+  exit 1
+fi
+if bash "$ROOT/scripts/configure-https.sh" "256.1.1.1" "" "$TMP/invalid-ip.Caddyfile" >/dev/null 2>&1; then
+  echo "An invalid IPv4 address must not be accepted." >&2
+  exit 1
+fi
+if bash "$ROOT/scripts/configure-https.sh" "service.example.com" "not-an-email" "$TMP/invalid-email.Caddyfile" >/dev/null 2>&1; then
+  echo "An invalid ACME email must not be accepted." >&2
+  exit 1
+fi
+
+echo "HTTPS configuration tests passed: IP short-lived profile, DNS default profile, proxy target and input validation."
