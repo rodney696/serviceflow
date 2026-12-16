@@ -1433,3 +1433,24 @@ button,input,select,textarea{
     padding:0;
   }
 }
+
+
+/* Let section headings and their actions wrap on regular-width phones. */
+@media(max-width:560px){
+  .panel-head{
+    height:auto;
+    min-height:55px;
+    flex-wrap:wrap;
+    padding-top:10px;
+    padding-bottom:10px;
+  }
+  .panel-title{
+    flex:1 1 180px;
+    align-items:flex-start;
+  }
+  .panel-title h2{
+    white-space:normal;
+    overflow-wrap:anywhere;
+    line-height:1.35;
+  }
+}
