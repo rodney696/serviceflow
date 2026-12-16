@@ -419,39 +419,53 @@ app.post("/api/customers", requireAuth, requirePermission("objects.create"), asy
   const parsed=z.object({name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(240).optional(),inn:z.string().trim().max(20).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),address:z.string().trim().max(500).optional(),notes:z.string().max(10000).optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
   const v=parsed.data;
+  const client=await pool.connect();
   try {
-    const result=await query("INSERT INTO customers(organization_id,name,legal_name,inn,phone,email,address,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at",[req.user.organization_id,v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null]);
+    await client.query("BEGIN");
+    const result=await client.query("INSERT INTO customers(organization_id,name,legal_name,inn,phone,email,address,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at",[req.user.organization_id,v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.created','customer',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name})]);
+    await client.query("COMMIT");
     res.status(201).json({...result.rows[0],contacts:[],objects:[]});
   } catch(error) {
+    await client.query("ROLLBACK").catch(()=>{});
     if(error.code==="23505")return res.status(409).json({error:"Заказчик с таким ИНН уже существует"});
     throw error;
-  }
+  } finally {client.release();}
 });
 
 app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.create"), async (req,res) => {
   const parsed=z.object({fullName:z.string().trim().min(2).max(120),position:z.string().trim().max(120).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),notes:z.string().max(2000).optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные ответственного"});
-  const customer=await query(
-    `SELECT c.id FROM customers c
-     WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
-       AND (
-         $3='admin'
-         OR EXISTS (
-           SELECT 1 FROM objects o
-           WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
-             AND serviceflow_can_access_object($2,$4,o.id)
-         )
-         OR NOT EXISTS (
-           SELECT 1 FROM objects o
-           WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
-         )
-       )`,
-    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
-  );
-  if(!customer.rowCount)return res.status(404).json({error:"Заказчик не найден"});
   const v=parsed.data;
-  const result=await query("INSERT INTO customer_contacts(organization_id,customer_id,full_name,position,phone,email,notes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,full_name,position,phone,email,notes,is_active,created_at",[req.user.organization_id,req.params.id,v.fullName,v.position||null,v.phone||null,v.email||null,v.notes||null]);
-  res.status(201).json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const customer=await client.query(
+      `SELECT c.id FROM customers c
+       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
+         AND (
+           $3='admin'
+           OR EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
+               AND serviceflow_can_access_object($2,$4,o.id)
+           )
+           OR NOT EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
+           )
+         ) FOR UPDATE`,
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заказчик не найден"});}
+    const result=await client.query("INSERT INTO customer_contacts(organization_id,customer_id,full_name,position,phone,email,notes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,full_name,position,phone,email,notes,is_active,created_at",[req.user.organization_id,req.params.id,v.fullName,v.position||null,v.phone||null,v.email||null,v.notes||null]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.contact_created','customer',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({contactId:result.rows[0].id})]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 
