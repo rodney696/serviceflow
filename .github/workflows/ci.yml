@@ -17,7 +17,7 @@ jobs:
       - name: Start PostgreSQL service
         run: |
           set -Eeuo pipefail
-          docker pull postgres:16-alpine
+          docker pull postgres:16.16-alpine3.25
           docker run -d --name serviceflow-ci-postgres \
             -e POSTGRES_DB=serviceflow_ci \
             -e POSTGRES_USER=serviceflow \
@@ -25,7 +25,7 @@ jobs:
             -p 5432:5432 \
             --health-cmd "pg_isready -U serviceflow -d serviceflow_ci" \
             --health-interval 5s --health-timeout 5s --health-retries 20 \
-            postgres:16-alpine
+            postgres:16.16-alpine3.25
           for attempt in $(seq 1 30); do
             status="$(docker inspect --format='{{.State.Health.Status}}' serviceflow-ci-postgres)"
             if [[ "$status" == "healthy" ]]; then
@@ -187,7 +187,7 @@ jobs:
           docker network create "$network"
           docker run -d --name "$api" --network "$network" --network-alias api \
             -v "$RUNNER_TEMP/serviceflow-upload-mock.js:/tmp/mock.js:ro" \
-            node:22-alpine node /tmp/mock.js
+            node:22.24.0-alpine3.25 node /tmp/mock.js
           api_ready=0
           for attempt in $(seq 1 20); do
             if docker run --rm --network "$network" curlimages/curl:8.12.1 \
@@ -264,7 +264,7 @@ jobs:
           docker network create "$network"
           docker run -d --name "$db" --network "$network" --network-alias db \
             -e POSTGRES_DB=serviceflow_ci -e POSTGRES_USER=serviceflow \
-            -e POSTGRES_PASSWORD=serviceflow-ci-password postgres:16-alpine
+            -e POSTGRES_PASSWORD=serviceflow-ci-password postgres:16.16-alpine3.25
           db_ready=0
           for attempt in $(seq 1 30); do
             if docker exec "$db" pg_isready -U serviceflow -d serviceflow_ci >/dev/null 2>&1; then db_ready=1; break; fi
