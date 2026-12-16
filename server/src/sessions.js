@@ -59,7 +59,7 @@ export async function rotateRefreshSession(presentedToken,res){
   try{
     await client.query("BEGIN");
     const found=await client.query(
-      `SELECT s.id,s.user_id,s.organization_id,s.session_version,s.expires_at,s.revoked_at,s.family_id,
+      `SELECT s.id,s.user_id,s.organization_id,s.session_version,s.expires_at,s.revoked_at,s.rotated_at,s.family_id,
               u.username,u.email,u.full_name,u.password_changed_at,u.is_active,
               m.role,m.permissions,m.session_version AS current_session_version,m.is_active AS membership_active
        FROM refresh_sessions s
