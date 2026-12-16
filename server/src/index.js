@@ -1424,48 +1424,71 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   const v=parsed.data;
   if(v.objectId){
     const object=await query(
-      `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
-       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
+      \`SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))\`,
       [v.objectId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!object.rowCount)return res.status(400).json({error:"Объект недоступен или не найден"});
   }
   if(v.ticketId){
     const ticket=await query(
-      `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+      \`SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
        AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL
-         OR serviceflow_can_access_object($2,$4,t.object_id))`,
+         OR serviceflow_can_access_object($2,$4,t.object_id))\`,
       [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
     );
     if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
   }
-  const result=await query(
-    `INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at`,
-    [req.user.organization_id,req.user.id,v.objectId||null,v.ticketId||null,v.itemName,v.quantity,v.unit||"шт.",v.reason,v.comment||""]
-  );
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новый запрос на оборудование',$2,'procurement',$3)",
-    [req.user.organization_id,v.itemName,result.rows[0].id]);
-  res.status(201).json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      \`INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at\`,
+      [req.user.organization_id,req.user.id,v.objectId||null,v.ticketId||null,v.itemName,v.quantity,v.unit||"шт.",v.reason,v.comment||""]
+    );
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новый запрос на оборудование',$2,'procurement',$3)",
+      [req.user.organization_id,v.itemName,result.rows[0].id]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("procurement"), requirePermission("procurement.receive"), async (req,res) => {
-  const result=await query(
-    `UPDATE procurement_requests SET status='received',updated_at=now()
-     WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
-       AND ((requested_by=$3 AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)))))
-         OR ($5::boolean
-           AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
-     RETURNING id,status,requested_by,item_name`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
-  );
-  if(!result.rowCount)return res.status(409).json({error:"Запрос не найден, недоступен или оборудование ещё не готово к получению"});
-  await query(
-    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Получение оборудования подтверждено',$3,'procurement',$4)",
-    [req.user.organization_id,result.rows[0].requested_by,result.rows[0].item_name,result.rows[0].id]
-  );
-  res.json({id:result.rows[0].id,status:result.rows[0].status});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      \`UPDATE procurement_requests SET status='received',updated_at=now()
+       WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
+         AND ((requested_by=$3 AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)))))
+           OR ($5::boolean
+             AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
+       RETURNING id,status,requested_by,item_name\`,
+      [req.params.id,req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Запрос не найден, недоступен или оборудование ещё не готово к получению"});
+    }
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Получение оборудования подтверждено',$3,'procurement',$4)",
+      [req.user.organization_id,result.rows[0].requested_by,result.rows[0].item_name,result.rows[0].id]
+    );
+    await client.query("COMMIT");
+    res.json({id:result.rows[0].id,status:result.rows[0].status});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), requirePermission("procurement.review"), async (req,res) => {
@@ -1478,24 +1501,36 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
   if(!parsed.success)return res.status(400).json({error:"Недопустимое изменение запроса"});
   const v=parsed.data;
   if(v.status==="ready_for_pickup"&&!v.pickupLocation?.trim())return res.status(400).json({error:"Укажите место получения оборудования"});
-  const result=await query(
-    `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
-      responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
-     WHERE id=$5 AND organization_id=$6
-       AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))
-     RETURNING id,requested_by,item_name,status`,
-    [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
-  );
-  if(!result.rowCount)return res.status(404).json({error:"Запрос не найден"});
-  const p=result.rows[0];
-  const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению"};
-  await query(
-    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
-    [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||(v.status==="ready_for_pickup"?[v.pickupLocation,v.responsibleName].filter(Boolean).join(" · "):""),p.id]
-  );
-  res.json({id:p.id,status:p.status});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      \`UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
+        responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
+       WHERE id=$5 AND organization_id=$6
+         AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))
+       RETURNING id,requested_by,item_name,status\`,
+      [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Запрос не найден"});
+    }
+    const p=result.rows[0];
+    const titles={under_review:"Запрос на закупку принят в работу",needs_clarification:"Нужно уточнение по запросу",approved:"Запрос на закупку согласован",rejected:"Запрос на закупку отклонён",ordered:"Оборудование заказано",ready_for_pickup:"Оборудование поступило и готово к получению"};
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
+      [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||(v.status==="ready_for_pickup"?[v.pickupLocation,v.responsibleName].filter(Boolean).join(" · "):""),p.id]
+    );
+    await client.query("COMMIT");
+    res.json({id:p.id,status:p.status});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
-
 
 const notificationPreferenceDefaults = {
   ticket_assigned:true,
