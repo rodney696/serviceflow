@@ -59,7 +59,7 @@ run_installer() {
 
 assert_secret() {
   local file="$1" key="$2" minimum="$3" value
-  value="$(sed -n "s/^$"\{key\}=//p" "$file" | tail -n 1)"
+  value="$(sed -n "s/^${key}=//p" "$file" | tail -n 1)"
   [[ -n "$value" && ${#value} -ge "$minimum" && "$value" != replace-with-* ]] || {
     echo "Invalid generated secret: $key" >&2
     exit 1
