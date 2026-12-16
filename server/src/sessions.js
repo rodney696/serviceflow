@@ -42,6 +42,24 @@ export function clearRefreshCookie(res){
   });
 }
 
+// Expired refresh tokens can no longer be used, so their rows are not needed
+// for replay detection. Keep unexpired rotated/revoked rows until their expiry.
+export async function cleanupExpiredRefreshSessions(queryFn=query){
+  const result=await queryFn(
+    `WITH expired AS (
+       SELECT id FROM refresh_sessions
+       WHERE expires_at<=now()
+       ORDER BY expires_at
+       LIMIT 500
+     )
+     DELETE FROM refresh_sessions s
+     USING expired
+     WHERE s.id=expired.id
+     RETURNING s.id`
+  );
+  return result.rowCount??result.rows?.length??0;
+}
+
 export async function issueSession(user,membership,res,queryFn=query){
   const token=createRefreshToken();
   await queryFn(
@@ -101,6 +119,9 @@ export async function rotateRefreshSession(presentedToken,res){
     );
     await client.query("COMMIT");
     setRefreshCookie(res,nextToken);
+    await cleanupExpiredRefreshSessions().catch(error=>{
+      console.warn("Expired refresh-session cleanup failed:",error.message);
+    });
     const user={id:session.user_id};
     const membership={organization_id:session.organization_id,role:session.role,session_version:session.current_session_version};
     return {token:signToken(user,membership)};
