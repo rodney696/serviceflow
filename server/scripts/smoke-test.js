@@ -1208,7 +1208,8 @@ try{
     assert.equal(explicitFalseReport.rows[0].value,"false","report permission migration preserves explicit administrator denials when re-run");
   }finally{await migrationDb.end();}
 
-  const directCreatedUser=await call("/users",{method:"POST",token:login.token,expected:201,body:{login:"ci-direct-worker",fullName:"CI Direct Worker",password:"x",role:"employee"}});
+  const directCreationLogin=await call("/auth/login",{method:"POST",headers:{"X-Forwarded-For":"198.51.100.43"},body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
+  const directCreatedUser=await call("/users",{method:"POST",token:directCreationLogin.token,expected:201,body:{login:"ci-direct-worker",fullName:"CI Direct Worker",password:"x",role:"employee"}});
   const directUserAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     const directUserEvent=await directUserAuditDb.query(
