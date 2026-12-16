@@ -308,7 +308,7 @@ input,select,textarea,button{max-width:100%}
 }
 @media(max-width:380px){
   .topbar{gap:7px}
-  .menu-toggle{flex:0 0 30px}
+  .menu-toggle{flex:0 0 40px;width:40px;min-width:40px;height:40px;min-height:40px}
   .searchbox{min-width:0}
   .stats-grid{gap:7px}
   .stat-card,.stat-info{min-width:0}
