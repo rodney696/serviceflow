@@ -931,7 +931,7 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
     "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 AND status=$5 RETURNING id,status,non_completion_reason,completed_at",
     [parsed.data.status,reason,req.params.id,req.user.organization_id,current.rows[0].status]
   );
-  if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  if(!result.rowCount) return res.status(409).json({error:"Заявка уже изменилась. Обновите карточку и повторите действие."});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
     [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status,nonCompletionReason:reason})]);
   res.json(result.rows[0]);
