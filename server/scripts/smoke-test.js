@@ -410,6 +410,33 @@ try{
   const assignedLogin=await call("/auth/login",{method:"POST",body:{
     organizationSlug:slug,login:"assigned@example.invalid",password:"Assigned-CI-Password-2026!"
   }});
+  // Document permissions are independent: view does not imply upload or delete.
+  const permissionDocumentForm=new FormData();
+  permissionDocumentForm.append("file",new Blob(["document permission regression"],{type:"text/plain"}),"permission-check.txt");
+  const permissionDocumentUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${login.token}`},body:permissionDocumentForm
+  });
+  assert.equal(permissionDocumentUpload.status,201,"admin creates document for permission tests");
+  const permissionDocument=await permissionDocumentUpload.json();
+  const readableDocumentList=await call(`/objects/${object.id}/documents`,{token:assignedLogin.token});
+  assert.ok(readableDocumentList.items.some(item=>item.id===permissionDocument.id),"documents.view permits listing documents on accessible objects");
+  const deniedDocumentUploadForm=new FormData();
+  deniedDocumentUploadForm.append("file",new Blob(["must not upload"],{type:"text/plain"}),"denied-upload.txt");
+  const deniedDocumentUpload=await fetch(base+`/objects/${object.id}/documents`,{
+    method:"POST",headers:{Authorization:`Bearer ${assignedLogin.token}`},body:deniedDocumentUploadForm
+  });
+  assert.equal(deniedDocumentUpload.status,403,"documents.view does not imply documents.upload");
+  await call(`/objects/${object.id}/documents/${permissionDocument.id}`,{method:"DELETE",token:assignedLogin.token,expected:403});
+  const revokeDocumentViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await revokeDocumentViewDb.query("UPDATE memberships SET permissions=permissions-'documents.view' WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,assignedEmployeeId]);
+  }finally{await revokeDocumentViewDb.end();}
+  await call(`/objects/${object.id}/documents`,{token:assignedLogin.token,expected:403});
+  const restoreDocumentViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await restoreDocumentViewDb.query("UPDATE memberships SET permissions=permissions||'{\"documents.view\":true}'::jsonb WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,assignedEmployeeId]);
+  }finally{await restoreDocumentViewDb.end();}
+  await call(`/objects/${object.id}/documents/${permissionDocument.id}`,{method:"DELETE",token:login.token});
   const assignedTicketsWithoutViewAll=await call("/tickets",{token:assignedLogin.token});
   const assignedReportWithoutViewAll=await call("/reports/summary?from="+reportDate+"&to="+reportDate,{token:assignedLogin.token});
   assert.equal(assignedTicketsWithoutViewAll.items.some(item=>item.id===transferTicket.id),false,"employee cannot list a colleague's ticket without tickets.view_all");
