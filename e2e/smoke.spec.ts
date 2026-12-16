@@ -35,7 +35,7 @@ test("первый запуск, вход, создание заявки и ад
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.getByRole("button", { name: "Заявки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Заявки", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Заявки/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Новая заявка" }).click();
 
   const dialog = page.getByRole("dialog");
