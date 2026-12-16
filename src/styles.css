@@ -1539,3 +1539,22 @@ button,input,select,textarea{
     place-items:center;
   }
 }
+
+
+/* Keep inline work forms as easy to use as modal forms on touch screens. */
+@media(max-width:700px){
+  .availability-form input,
+  .availability-form select,
+  .ticket-assignment input,
+  .ticket-assignment select,
+  .maintenance-form input,
+  .maintenance-form select{
+    min-height:44px;
+  }
+  .availability-form .availability-save,
+  .ticket-assignment button,
+  .maintenance-form .form-actions button{
+    min-height:44px;
+    height:auto;
+  }
+}
