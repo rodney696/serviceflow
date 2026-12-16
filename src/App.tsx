@@ -121,17 +121,30 @@ export default function App(){
   const [form,setForm]=useState<Record<string,any>>({});
   const [auth,setAuth]=useState({login:"",password:"",setupToken:""});
   const [firstRun,setFirstRun]=useState(false);
-  const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl||maintenanceHistoryTarget||maintenanceTarget);
+  const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl);
   const modalReturnFocus=useRef<HTMLElement|null>(null);
   useEffect(()=>{
     if(!modalActive)return;
-    modalReturnFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    const dialog=document.querySelector<HTMLElement>(".modal-backdrop .modal");
+    const dialogs=Array.from(document.querySelectorAll<HTMLElement>(".modal-backdrop .modal"));
+    const dialog=dialogs[dialogs.length-1];
     if(!dialog)return;
+    if(!modalReturnFocus.current)modalReturnFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     const focusable=()=>Array.from(dialog.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null);
     const first=focusable()[0];
     (first||dialog).focus();
     const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"){
+        event.preventDefault();
+        event.stopPropagation();
+        if(inviteUrl)setInviteUrl("");
+        else if(selectedObject)setSelectedObject(null);
+        else if(selectedTicket)setSelectedTicket(null);
+        else if(selectedEmployee)setSelectedEmployee(null);
+        else if(pickupTarget)setPickupTarget(null);
+        else if(passwordModal)setPasswordModal(false);
+        else if(modal)setModal(null);
+        return;
+      }
       if(event.key!=="Tab")return;
       const items=focusable();
       if(!items.length){event.preventDefault();dialog.focus();return;}
@@ -140,10 +153,13 @@ export default function App(){
       else if(!event.shiftKey&&document.activeElement===lastItem){event.preventDefault();firstItem.focus();}
     };
     document.addEventListener("keydown",onKeyDown);
-    return ()=>{
-      document.removeEventListener("keydown",onKeyDown);
-      modalReturnFocus.current?.focus();
-    };
+    return ()=>document.removeEventListener("keydown",onKeyDown);
+  },[modalActive,modal,passwordModal,pickupTarget,selectedEmployee,selectedTicket,selectedObject,inviteUrl]);
+  useEffect(()=>{
+    if(modalActive||!modalReturnFocus.current)return;
+    const target=modalReturnFocus.current;
+    modalReturnFocus.current=null;
+    if(target.isConnected)target.focus();
   },[modalActive]);
 
   async function loadData(t:string){
