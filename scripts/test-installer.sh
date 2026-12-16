@@ -98,7 +98,9 @@ JWT_SECRET=my-custom-jwt-secret-that-is-long-enough-123456
 CUSTOM
 cp "$TMP/custom/.env" "$TMP/custom-before.env"
 run_installer "$TMP/custom"
-grep -v '^SETUP_TOKEN=' "$TMP/custom/.env" > "$TMP/custom-after-preserved.env"
+grep -Ev '^(SETUP_TOKEN|SERVICEFLOW_HOST|ACME_EMAIL)=' "$TMP/custom/.env" > "$TMP/custom-after-preserved.env"
+grep -qx 'SERVICEFLOW_HOST=1.2.3.4' "$TMP/custom/.env"
+grep -qx 'ACME_EMAIL=' "$TMP/custom/.env"
 cmp "$TMP/custom-before.env" "$TMP/custom-after-preserved.env"
 assert_secret "$TMP/custom/.env" "SETUP_TOKEN" 24
 [[ "$(stat -c '%a' "$TMP/custom/.env")" == "600" ]]
