@@ -64,6 +64,10 @@ run_installer "$TMP/fresh"
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
 done
+grep -qx 'BIND_ADDRESS=0.0.0.0' "$TMP/fresh/.env" || {
+  echo "Fresh installer must enable direct IP access by default" >&2
+  exit 1
+}
 cp "$TMP/fresh/.env" "$TMP/fresh-before.env"
 run_installer "$TMP/fresh"
 cmp "$TMP/fresh-before.env" "$TMP/fresh/.env"
@@ -89,4 +93,4 @@ cmp "$TMP/custom-before.env" "$TMP/custom-after-preserved.env"
 assert_secret "$TMP/custom/.env" "SETUP_TOKEN" 24
 [[ "$(stat -c '%a' "$TMP/custom/.env")" == "600" ]]
 
-echo "Installer tests passed: generate missing/placeholder secrets, preserve custom values, and enforce .env permissions."
+echo "Installer tests passed: generate secrets, default fresh installs to IP access, preserve existing settings, and enforce .env permissions."
