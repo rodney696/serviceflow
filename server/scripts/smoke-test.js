@@ -328,6 +328,23 @@ try{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
   assert.ok(ticket.id);
+  const ticketComment=await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:201,body:{body:"Ticket comment activity smoke test"}});
+  assert.equal(ticketComment.body,"Ticket comment activity smoke test");
+  const ticketCommentAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const commentAudit=await ticketCommentAuditDb.query(
+      "SELECT actor_id,details FROM activity_log WHERE organization_id=$1 AND entity_type='ticket' AND entity_id=$2 AND action='ticket.comment_added' ORDER BY created_at DESC LIMIT 1",
+      [initialized.organization.id,ticket.id]
+    );
+    assert.equal(commentAudit.rowCount,1,"ticket comments are recorded in the activity history");
+    assert.equal(commentAudit.rows[0].actor_id,login.user.id,"ticket comment history records its author");
+    assert.equal(commentAudit.rows[0].details.commentId,ticketComment.id,"ticket comment history references the created comment");
+    const commentNotification=await ticketCommentAuditDb.query(
+      "SELECT id FROM notifications WHERE organization_id=$1 AND entity_type='ticket' AND entity_id=$2 AND title='Новое сообщение по заявке' LIMIT 1",
+      [initialized.organization.id,ticket.id]
+    );
+    assert.equal(commentNotification.rowCount,1,"ticket comment notification is saved with the comment and history");
+  }finally{await ticketCommentAuditDb.end();}
   const pushIntegrationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     const endpoint="https://fcm.googleapis.com/fcm/send/serviceflow-ci-"+randomUUID();
