@@ -40,8 +40,8 @@ test("первый запуск, вход, создание заявки и ад
 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Новая заявка" })).toBeVisible();
-  await dialog.getByLabel("Краткое описание").fill(ticketTitle);
-  await dialog.getByLabel("Описание").fill("Создано автоматическим браузерным тестом.");
+  await dialog.getByLabel("Краткое описание", { exact: true }).fill(ticketTitle);
+  await dialog.getByLabel("Описание", { exact: true }).fill("Создано автоматическим браузерным тестом.");
   await dialog.getByLabel("Приоритет").selectOption("high");
   await dialog.getByRole("button", { name: "Сохранить" }).click();
 
@@ -51,7 +51,7 @@ test("первый запуск, вход, создание заявки и ад
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Новая заявка" }).click();
   const mobileDialog = page.getByRole("dialog");
-  const inputFontSize = await mobileDialog.getByLabel("Краткое описание").evaluate(
+  const inputFontSize = await mobileDialog.getByLabel("Краткое описание", { exact: true }).evaluate(
     element => getComputedStyle(element).fontSize
   );
   expect(inputFontSize).toBe("16px");
