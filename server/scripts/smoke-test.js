@@ -178,6 +178,10 @@ try{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
   }});
   assert.ok(object.id);
+  const objectComment=await call("/objects/"+object.id+"/comments",{method:"POST",token:login.token,expected:201,body:{body:"Object comment smoke test"}});
+  assert.equal(objectComment.body,"Object comment smoke test");
+  const objectCommentActivity=await call("/objects/"+object.id+"/activity",{token:login.token});
+  assert.ok(objectCommentActivity.items.some(item=>item.action==="object.comment"&&item.body==="Object comment smoke test"),"object comments appear in the object activity timeline");
 
   const availabilityManagerInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"availability-manager@example.invalid",fullName:"Availability Manager",role:"manager"}});
   const availabilityManagerToken=new URL("http://serviceflow.local"+availabilityManagerInvite.invitePath).searchParams.get("token");
