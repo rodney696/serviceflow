@@ -924,17 +924,38 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   if(!parsed.success) return res.status(400).json({error:"Проверьте статус и причину невыполнения"});
   if(parsed.data.status==="cancelled"&&!parsed.data.nonCompletionReason)
     return res.status(400).json({error:"Укажите причину невыполнения заявки"});
-  const current=await query("SELECT status FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!current.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   const reason=parsed.data.status==="cancelled"?parsed.data.nonCompletionReason:null;
-  const result=await query(
-    "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 AND status=$5 RETURNING id,status,non_completion_reason,completed_at",
-    [parsed.data.status,reason,req.params.id,req.user.organization_id,current.rows[0].status]
-  );
-  if(!result.rowCount) return res.status(409).json({error:"Заявка уже изменилась. Обновите карточку и повторите действие."});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status,nonCompletionReason:reason})]);
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const current=await client.query(
+      "SELECT status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!current.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Заявка не найдена"});
+    }
+    const result=await client.query(
+      "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 AND status=$5 RETURNING id,status,non_completion_reason,completed_at",
+      [parsed.data.status,reason,req.params.id,req.user.organization_id,current.rows[0].status]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Заявка уже изменилась. Обновите карточку и повторите действие."});
+    }
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fromStatus:current.rows[0].status,toStatus:parsed.data.status,nonCompletionReason:reason})]
+    );
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
@@ -967,29 +988,60 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.e
 app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({status:z.enum(["in_progress","completed"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
-  const found=await query(
-    "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2",
-    [req.params.id,req.user.organization_id]
-  );
-  if(!found.rowCount) return res.status(404).json({error:"Заявка не найдена"});
-  const ticket=found.rows[0];
-  if(ticket.assignee_id!==req.user.id) return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
-  if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status))
-    return res.status(409).json({error:"Эта заявка уже закрыта или недоступна для изменения"});
-  if(parsed.data.status==="completed"){
-    const report=await query("SELECT 1 FROM ticket_reports WHERE organization_id=$1 AND ticket_id=$2 LIMIT 1",[req.user.organization_id,ticket.id]);
-    if(!report.rowCount) return res.status(409).json({error:"Перед завершением добавьте отчёт о выполненных работах"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!found.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Заявка не найдена"});
+    }
+    const ticket=found.rows[0];
+    if(ticket.assignee_id!==req.user.id){
+      await client.query("ROLLBACK");
+      return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
+    }
+    if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status)){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Эта заявка уже закрыта или недоступна для изменения"});
+    }
+    if(parsed.data.status==="completed"){
+      const report=await client.query(
+        "SELECT 1 FROM ticket_reports WHERE organization_id=$1 AND ticket_id=$2 LIMIT 1",
+        [req.user.organization_id,ticket.id]
+      );
+      if(!report.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(409).json({error:"Перед завершением добавьте отчёт о выполненных работах"});
+      }
+    }
+    const updated=await client.query(
+      "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 AND status=$5 RETURNING id,status,completed_at",
+      [parsed.data.status,ticket.id,req.user.organization_id,req.user.id,ticket.status]
+    );
+    if(!updated.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Статус заявки уже изменился"});
+    }
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.employee_status_changed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,ticket.id,JSON.stringify({from:ticket.status,to:parsed.data.status})]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Изменён статус заявки',$2,'ticket',$3)",
+      [req.user.organization_id,"Исполнитель обновил статус заявки",ticket.id]
+    );
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
   }
-  const updated=await query(
-    "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 AND status=$5 RETURNING id,status,completed_at",
-    [parsed.data.status,ticket.id,req.user.organization_id,req.user.id,ticket.status]
-  );
-  if(!updated.rowCount) return res.status(409).json({error:"Статус заявки уже изменился"});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.employee_status_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,ticket.id,JSON.stringify({from:ticket.status,to:parsed.data.status})]);
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Изменён статус заявки',$2,'ticket',$3)",
-    [req.user.organization_id,"Исполнитель обновил статус заявки",ticket.id]);
-  res.json(updated.rows[0]);
 });
 
 app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
