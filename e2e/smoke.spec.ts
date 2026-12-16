@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 const setupToken = process.env.SERVICEFLOW_SETUP_TOKEN;
 const login = "browser-test-admin";
 const password = "browser-test-password";
-const ticketTitle = "E2E: проверка создания заявки";
+const ticketTitle = `E2E: проверка создания заявки ${Date.now()}`;
 
 test("первый запуск, вход, создание заявки, комментарий, принятие, смена статуса и адаптивность", async ({ page, browser }) => {
   expect(setupToken, "SERVICEFLOW_SETUP_TOKEN must be provided by the test environment").toBeTruthy();
@@ -79,7 +79,7 @@ test("первый запуск, вход, создание заявки, ком
   await employeeInviteDialog.getByRole("button", { name: "Создать приглашение" }).click();
   const inviteDialog = page.getByRole("dialog");
   const inviteUrl = await inviteDialog.locator('input[readonly]').inputValue();
-  expect(inviteUrl).toContain("invite=");
+  expect(inviteUrl).toContain("token=");
   const employeeContext = await browser.newContext();
   const employeePage = await employeeContext.newPage();
   await employeePage.goto(inviteUrl);
