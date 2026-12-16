@@ -34,8 +34,8 @@ if bash "$ROOT/scripts/configure-https.sh" "service.example.com" "not-an-email" 
 fi
 
 if command -v docker >/dev/null 2>&1; then
-  docker run --rm -v "$TMP/ip.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10.2-alpine caddy validate --config /etc/caddy/Caddyfile
-  docker run --rm -v "$TMP/domain.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10.2-alpine caddy validate --config /etc/caddy/Caddyfile
+  docker run --rm -v "$TMP/ip.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+  docker run --rm -v "$TMP/domain.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
 fi
 
 echo "HTTPS configuration tests passed: IP short-lived profile, DNS default profile, Caddy validation and input validation."
