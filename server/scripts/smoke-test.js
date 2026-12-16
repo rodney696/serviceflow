@@ -1332,6 +1332,7 @@ try{
     throw new Error("API did not finish graceful shutdown within five seconds after SIGTERM");
   }
   assert.equal(child.exitCode,0,`API did not exit cleanly after SIGTERM: ${childOutput}`);
-  assert.match(childOutput,/draining active requests/, "API must enter graceful shutdown before exiting");
+  assert.match(childOutput,/stopping new requests and draining active work/, "API must stop accepting requests and drain active work before exiting");
+  assert.match(childOutput,/ServiceFlow API shutdown complete/, "API must confirm graceful shutdown completed");
   await fs.rm(uploadRoot,{recursive:true,force:true});
 }
