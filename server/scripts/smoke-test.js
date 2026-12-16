@@ -5,6 +5,7 @@ import pg from "pg";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
 import { createPushDeliveryWorker } from "../src/push-delivery.js";
+import { cleanupExpiredRefreshSessions } from "../src/sessions.js";
 
 const port=Number(process.env.SMOKE_PORT||3199);
 const uploadRoot=await fs.mkdtemp("/tmp/serviceflow-smoke-uploads-");
@@ -77,6 +78,37 @@ try{
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
+
+  // Exercise the production cleanup SQL against PostgreSQL, not only a mocked query.
+  const sessionCleanupDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  const cleanupFamilyId=randomUUID();
+  try{
+    await sessionCleanupDb.query(
+      `INSERT INTO refresh_sessions(user_id,organization_id,family_id,token_hash,expires_at)
+       SELECT $1,$2,$3,md5(random()::text || clock_timestamp()::text || n::text),
+              CASE WHEN n<=501 THEN now()-interval '10 years' ELSE now()+interval '10 years' END
+       FROM generate_series(1,502) AS n`,
+      [initialized.user.id,initialized.organization.id,cleanupFamilyId]
+    );
+    const firstCleanup=await cleanupExpiredRefreshSessions(sql=>sessionCleanupDb.query(sql));
+    assert.equal(firstCleanup,500,"refresh-session cleanup deletes no more than one 500-row batch");
+    let familyRows=await sessionCleanupDb.query(
+      "SELECT count(*) FILTER(WHERE expires_at<=now())::int AS expired,count(*) FILTER(WHERE expires_at>now())::int AS active FROM refresh_sessions WHERE family_id=$1",
+      [cleanupFamilyId]
+    );
+    assert.equal(familyRows.rows[0].expired,1,"one expired row remains for the next bounded cleanup pass");
+    assert.equal(familyRows.rows[0].active,1,"unexpired refresh sessions are preserved");
+    const secondCleanup=await cleanupExpiredRefreshSessions(sql=>sessionCleanupDb.query(sql));
+    assert.equal(secondCleanup,1,"a subsequent cleanup pass removes the remaining expired row");
+    familyRows=await sessionCleanupDb.query(
+      "SELECT count(*)::int AS total FROM refresh_sessions WHERE family_id=$1",
+      [cleanupFamilyId]
+    );
+    assert.equal(familyRows.rows[0].total,1,"only the unexpired refresh session remains");
+  }finally{
+    await sessionCleanupDb.query("DELETE FROM refresh_sessions WHERE family_id=$1",[cleanupFamilyId]);
+    await sessionCleanupDb.end();
+  }
 
   const authOrigin=`http://127.0.0.1:${port}`;
   const cookieLoginResponse=await fetch(base+"/auth/login",{
