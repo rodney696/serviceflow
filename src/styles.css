@@ -1510,6 +1510,10 @@ button,input,select,textarea{
   border:0;
   border-radius:0;
 }
+.calendar-week-scroll:focus-visible{
+  outline:3px solid #477be5;
+  outline-offset:3px;
+}
 @media(min-width:641px){
   .calendar-week-scroll{overflow-x:visible}
   .calendar-week-scroll .calendar-week-grid{min-width:0}
