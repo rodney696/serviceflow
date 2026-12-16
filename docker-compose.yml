@@ -70,7 +70,7 @@ services:
     networks: [internal]
 
   caddy:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     depends_on:
       - web
