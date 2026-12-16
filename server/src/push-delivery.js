@@ -123,10 +123,11 @@ export function createPushDeliveryWorker({database=pool,sender=webpush,env=proce
         await database.query("UPDATE push_subscriptions SET last_used_at=now() WHERE id=$1",[delivery.subscription_id]);
       }catch(error){
         const statusCode=Number(error.statusCode||error.status||0),attempts=Number(delivery.attempts||0)+1;
+        const failureReason=statusCode?`Push service returned HTTP ${statusCode}`:"Push service request failed";
         const permanent=statusCode===404||statusCode===410||(statusCode>=400&&statusCode<500&&statusCode!==429);
         if(statusCode===404||statusCode===410)await database.query("UPDATE push_subscriptions SET disabled_at=now() WHERE id=$1",[delivery.subscription_id]);
         if(permanent||attempts>=8){
-          await database.query("UPDATE push_notification_deliveries SET status='failed',attempts=$2,last_error=$3 WHERE id=$1",[delivery.id,attempts,String(error.message||"Push delivery failed").slice(0,500)]);
+          await database.query("UPDATE push_notification_deliveries SET status='failed',attempts=$2,last_error=$3 WHERE id=$1",[delivery.id,attempts,failureReason]);
         }else{
           await database.query("UPDATE push_notification_deliveries SET attempts=$2,next_attempt_at=now()+make_interval(secs=>$3),last_error=$4 WHERE id=$1",[delivery.id,attempts,retryDelaySeconds(attempts),String(error.message||"Push delivery failed").slice(0,500)]);
         }
