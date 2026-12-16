@@ -337,6 +337,12 @@ jobs:
         run: npm run test:e2e
       - name: Clean up browser test stack
         if: always()
+        env:
+          POSTGRES_PASSWORD: browser-test-database-password
+          JWT_SECRET: browser-test-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: browser-test-one-time-setup-token-long-enough
+          BIND_ADDRESS: 127.0.0.1
+          WEB_PORT: 8080
         run: docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
       - name: Clean up PostgreSQL service
         if: always()
