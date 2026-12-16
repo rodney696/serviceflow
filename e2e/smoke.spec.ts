@@ -33,8 +33,8 @@ test("первый запуск, вход, создание заявки и ад
 
   await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(page.getByRole("button", { name: /^Заявки(?:\\s+\\d+)?$/ })).toBeVisible();
-  await page.getByRole("button", { name: /^Заявки(?:\\s+\\d+)?$/ }).click();
+  await expect(page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
   await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Новая заявка" }).click();
 
@@ -58,7 +58,7 @@ test("первый запуск, вход, создание заявки и ад
 
   await mobileDialog.getByRole("button", { name: "Закрыть окно" }).click();
   await page.getByRole("button", { name: "Открыть меню" }).click();
-  await expect(page.getByRole("button", { name: /^Заявки(?:\\s+\\d+)?$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ })).toBeVisible();
 
   for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
