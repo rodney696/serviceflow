@@ -1726,3 +1726,21 @@ button,input,select,textarea{
     transition: transform .22s ease, visibility 0s step-start;
   }
 }
+
+
+/* Preserve usable day-cell targets on the narrowest phones without widening the page. */
+.calendar-month-grid:focus-visible{
+  outline:3px solid #477be5;
+  outline-offset:3px;
+}
+@media(max-width:380px){
+  .calendar-month-grid{
+    overflow-x:auto;
+    overscroll-behavior-x:contain;
+    -webkit-overflow-scrolling:touch;
+  }
+  .calendar-month-grid .calendar-weekdays,
+  .calendar-month-grid .calendar-month-days{
+    min-width:308px;
+  }
+}
