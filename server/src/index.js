@@ -11,7 +11,7 @@ import cors from "cors";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
-import { requireAuth, requirePermission, signToken } from "./auth.js";
+import { requireAuth, requirePermission } from "./auth.js";
 import { issueSession, rotateRefreshSession, revokeRefreshSession, clearRefreshCookie, readRefreshCookie } from "./sessions.js";
 import { validateEnvironment } from "./config.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
@@ -37,7 +37,11 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: (origin, callback) => callback(null, !origin || runtimeConfig.origins.includes(origin)), credentials: true }));
+app.use(cors((req,callback)=>{
+  const origin=req.header("Origin");
+  const credentialedOrigin=Boolean(origin&&runtimeConfig.origins.includes(origin));
+  callback(null,{origin:!origin||credentialedOrigin,credentials:credentialedOrigin});
+}));
 
 // Per-process IP limit for the single-instance self-hosted deployment.
 // Apply it before parsing request bodies to reject excess traffic as early as possible.

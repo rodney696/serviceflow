@@ -19,7 +19,7 @@ export function readRefreshCookie(req){
   for(const part of header.split(";")){
     const separator=part.indexOf("=");
     if(separator<0)continue;
-    if(part.slice(0,separator).trim()===COOKIE_NAME)return decodeURIComponent(part.slice(separator+1).trim());
+    if(part.slice(0,separator).trim()===COOKIE_NAME){try{return decodeURIComponent(part.slice(separator+1).trim());}catch{return "";}}
   }
   return "";
 }
