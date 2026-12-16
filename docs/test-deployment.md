@@ -44,12 +44,28 @@ git rev-parse HEAD
 ```bash
 cd /opt/serviceflow-test
 sudo cp .env.example .env
-sudo sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 32)|" .env
-sudo sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 48)|" .env
-sudo sed -i "s|^SETUP_TOKEN=.*|SETUP_TOKEN=$(openssl rand -hex 24)|" .env
-sudo sed -i 's|^BIND_ADDRESS=.*|BIND_ADDRESS=127.0.0.1|' .env
-sudo sed -i 's|^WEB_PORT=.*|WEB_PORT=18080|' .env
-sudo chmod 600 .env
+sudo python3 - <<'PY'
+from pathlib import Path
+import re
+import secrets
+
+path = Path(".env")
+content = path.read_text()
+values = {
+    "POSTGRES_PASSWORD": secrets.token_hex(32),
+    "JWT_SECRET": secrets.token_hex(48),
+    "SETUP_TOKEN": secrets.token_hex(24),
+    "BIND_ADDRESS": "127.0.0.1",
+    "WEB_PORT": "18080",
+}
+for key, value in values.items():
+    pattern = rf"^{re.escape(key)}=.*$"
+    content, count = re.subn(pattern, f"{key}={value}", content, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"Ожидалась ровно одна строка {key}= в .env, найдено: {count}")
+path.write_text(content)
+path.chmod(0o600)
+PY
 ```
 
 Проверить, что значения секретов не остались шаблонными, не выводя сами секреты в терминал или чат:
