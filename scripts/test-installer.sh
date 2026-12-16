@@ -18,6 +18,7 @@ if [[ "$1" == "compose" ]]; then
   case " $* " in
     *" version "*) exit 0 ;;
     *" config --quiet "*) exit 0 ;;
+    *" run --rm --no-deps caddy validate "*) exit 0 ;;
     *" up "*) exit 0 ;;
   esac
 fi
