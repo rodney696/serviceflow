@@ -48,7 +48,7 @@ copy_installer() {
 
 run_installer() {
   local target="$1"
-  (cd "$target" && SERVICEFLOW_HOST=203.0.113.10 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  (cd "$target" && SERVICEFLOW_HOST=1.2.3.4 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
@@ -66,7 +66,7 @@ run_installer "$TMP/fresh"
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
 done
-grep -qx 'SERVICEFLOW_HOST=203.0.113.10' "$TMP/fresh/.env"
+grep -qx 'SERVICEFLOW_HOST=1.2.3.4' "$TMP/fresh/.env"
 grep -q 'profile shortlived' "$TMP/fresh/Caddyfile" || {
   echo "Fresh IP installation must configure the short-lived ACME profile" >&2
   exit 1
