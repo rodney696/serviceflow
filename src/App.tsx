@@ -167,6 +167,10 @@ export default function App(){
     const dialogs=Array.from(document.querySelectorAll<HTMLElement>(".modal-backdrop .modal"));
     const dialog=dialogs[dialogs.length-1];
     if(!dialog)return;
+    const previousBodyOverflow=document.body.style.overflow;
+    const previousDocumentOverflow=document.documentElement.style.overflow;
+    document.body.style.overflow="hidden";
+    document.documentElement.style.overflow="hidden";
     if(!modalReturnFocus.current)modalReturnFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     const focusable=()=>Array.from(dialog.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null);
     const first=focusable()[0];
@@ -192,7 +196,11 @@ export default function App(){
       else if(!event.shiftKey&&document.activeElement===lastItem){event.preventDefault();firstItem.focus();}
     };
     document.addEventListener("keydown",onKeyDown);
-    return ()=>document.removeEventListener("keydown",onKeyDown);
+    return ()=>{
+      document.removeEventListener("keydown",onKeyDown);
+      document.body.style.overflow=previousBodyOverflow;
+      document.documentElement.style.overflow=previousDocumentOverflow;
+    };
   },[modalActive,modal,passwordModal,pickupTarget,selectedEmployee,selectedTicket,selectedObject,inviteUrl]);
   useEffect(()=>{
     if(modalActive||!modalReturnFocus.current)return;
