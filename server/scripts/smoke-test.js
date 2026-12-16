@@ -866,6 +866,23 @@ try{
   assert.equal(claimedTicket.status,"accepted","employee can claim an unassigned ticket without a JSON body");
   assert.equal(claimedTicket.assignee_id,assignedLogin.user.id,"claimed ticket is assigned to the employee");
   await call("/tickets/"+claimableTicket.id+"/claim",{method:"POST",token:assignedLogin.token,expected:409});
+  const claimNotificationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const claimNotice=await claimNotificationDb.query(
+      "SELECT category FROM notifications WHERE organization_id=$1 AND entity_type='ticket' AND entity_id=$2 AND title='Назначена заявка' ORDER BY created_at DESC LIMIT 1",
+      [initialized.organization.id,claimableTicket.id]
+    );
+    assert.equal(claimNotice.rows[0]?.category,"ticket_assigned","claiming a ticket creates a ticket-assigned notification");
+  }finally{await claimNotificationDb.end();}
+  await call("/tickets/"+claimableTicket.id+"/status",{method:"PATCH",token:login.token,body:{status:"in_progress"}});
+  const statusNotificationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const statusNotice=await statusNotificationDb.query(
+      "SELECT category FROM notifications WHERE organization_id=$1 AND entity_type='ticket' AND entity_id=$2 AND title='Изменён статус заявки' ORDER BY created_at DESC LIMIT 1",
+      [initialized.organization.id,claimableTicket.id]
+    );
+    assert.equal(statusNotice.rows[0]?.category,"ticket_status","manual ticket status changes create a status notification");
+  }finally{await statusNotificationDb.end();}
   const restrictedProcurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
     itemName:"Restricted object spare part",quantity:1,unit:"шт.",objectId:restrictedObject.id,reason:"Access scope test"
   }});
