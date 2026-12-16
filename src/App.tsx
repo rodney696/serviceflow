@@ -161,6 +161,7 @@ export default function App(){
   const [firstRun,setFirstRun]=useState(false);
   const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl);
   const modalReturnFocus=useRef<HTMLElement|null>(null);
+  useEffect(()=>{if(active==="Настройки"&&token)void loadPushDevices();},[active,token]);
   useEffect(()=>{
     if(!modalActive)return;
     const dialogs=Array.from(document.querySelectorAll<HTMLElement>(".modal-backdrop .modal"));
