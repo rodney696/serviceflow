@@ -446,8 +446,9 @@ try{
     await completionDateDb.query("UPDATE tickets SET created_at=$1::date - interval '1 day' WHERE id=$2",[reportDate,completedDuringPeriodTicket.id]);
   }finally{await completionDateDb.end();}
   await call(`/tickets/${completedDuringPeriodTicket.id}/status`,{method:"PATCH",token:login.token,body:{status:"completed"}});
+  await call(`/tickets/${completedDuringPeriodTicket.id}/status`,{method:"PATCH",token:login.token,body:{status:"in_progress"}});
   const periodReport=await call(`/reports/summary?from=${reportDate}&to=${reportDate}`,{token:login.token});
-  assert.ok(periodReport.completed_in_period>=1,"period report counts tickets completed in the selected period even when they were created earlier");
+  assert.ok(periodReport.completed_in_period>=1,"period report counts a ticket completed in the selected period even when it was created earlier and later reopened");
   assert.ok(periodReport.non_completion_reasons.some(item=>item.reason===cancellationReason),"period report includes the reason a ticket was not completed");
   const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI restricted object",address:"Restricted street 2",notes:"Object scope smoke test"
