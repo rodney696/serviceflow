@@ -1635,3 +1635,32 @@ button,input,select,textarea{
     line-height:1.3;
   }
 }
+
+
+/* Keep long ticket titles, object names, and assignees readable inside the table scroller. */
+.ticket-table-wrap td:nth-child(2),
+.ticket-table-wrap td:nth-child(3),
+.ticket-table-wrap td:nth-child(5){
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:normal;
+  vertical-align:top;
+}
+.ticket-table-wrap td:nth-child(2){
+  width:260px;
+  max-width:260px;
+}
+.ticket-table-wrap td:nth-child(3),
+.ticket-table-wrap td:nth-child(5){
+  width:160px;
+  max-width:160px;
+}
+.ticket-table-wrap .ticket-open{
+  display:block;
+  width:100%;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:normal;
+  line-height:1.4;
+}
