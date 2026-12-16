@@ -1309,41 +1309,47 @@ app.put("/api/settings/role-object-access",requireAuth,requirePermission("users.
 
 app.patch("/api/users/:id/permissions", requireAuth, requirePermission("users.manage_permissions"), async (req,res) => {
   if(req.params.id===req.user.id&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять собственные права"});
-  const parsed=z.object({
-    role:z.enum(["manager","dispatcher","employee"]).optional(),
-    permissions:z.record(z.string(),z.boolean())
-  }).safeParse(req.body);
+  const parsed=z.object({role:z.enum(["manager","dispatcher","employee"]).optional(),permissions:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))return res.status(400).json({error:"Проверьте набор прав"});
-  const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
-  if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя изменять права другого администратора"});
-  if(target.rows[0].role==="admin"&&parsed.data.role)return res.status(400).json({error:"Нельзя изменить роль администратора через управление сотрудниками"});
-  const result=await query(
-    `UPDATE memberships SET permissions=$1,role=COALESCE($2,role),permissions_customized=true
-     WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions`,
-    [JSON.stringify(parsed.data.permissions),parsed.data.role||null,req.params.id,req.user.organization_id]
-  );
-  if(!result.rowCount)return res.status(404).json({error:"Пользователь не найден в организации"});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.permissions_changed','user',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({role:result.rows[0].role,permissions:result.rows[0].permissions})]);
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const target=await client.query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Пользователь не найден в организации"});}
+    if(target.rows[0].role==="admin"&&req.user.role!=="admin"){await client.query("ROLLBACK");return res.status(403).json({error:"Нельзя изменять права другого администратора"});}
+    if(target.rows[0].role==="admin"&&parsed.data.role){await client.query("ROLLBACK");return res.status(400).json({error:"Нельзя изменить роль администратора через управление сотрудниками"});}
+    const result=await client.query(
+      "UPDATE memberships SET permissions=$1,role=COALESCE($2,role),permissions_customized=true WHERE user_id=$3 AND organization_id=$4 RETURNING user_id,role,permissions",
+      [JSON.stringify(parsed.data.permissions),parsed.data.role||null,req.params.id,req.user.organization_id]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.permissions_changed','user',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({role:result.rows[0].role,permissions:result.rows[0].permissions})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.patch("/api/users/:id/active", requireAuth, requirePermission("users.manage"), async (req,res) => {
   const parsed=z.object({isActive:z.boolean()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите состояние учётной записи"});
   if(req.params.id===req.user.id&&!parsed.data.isActive)return res.status(400).json({error:"Нельзя заблокировать собственную учётную запись"});
-  const target=await query("SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!target.rowCount)return res.status(404).json({error:"Пользователь не найден"});
-  if(target.rows[0].role==="admin"&&req.user.role!=="admin")return res.status(403).json({error:"Нельзя блокировать учётную запись администратора"});
-  const result=await query(
-    `UPDATE memberships SET is_active=$1,
-       session_version=session_version+CASE WHEN is_active AND $1=false THEN 1 ELSE 0 END
-     WHERE user_id=$2 AND organization_id=$3 RETURNING user_id,is_active`,
-    [parsed.data.isActive,req.params.id,req.user.organization_id]
-  );
-  if(!result.rowCount)return res.status(404).json({error:"Пользователь не найден"});
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const target=await client.query("SELECT role,is_active FROM memberships WHERE user_id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Пользователь не найден"});}
+    if(target.rows[0].role==="admin"&&req.user.role!=="admin"){await client.query("ROLLBACK");return res.status(403).json({error:"Нельзя блокировать учётную запись администратора"});}
+    const result=await client.query(
+      "UPDATE memberships SET is_active=$1,session_version=session_version+CASE WHEN is_active AND $1=false THEN 1 ELSE 0 END WHERE user_id=$2 AND organization_id=$3 RETURNING user_id,is_active",
+      [parsed.data.isActive,req.params.id,req.user.organization_id]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.activation_changed','user',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({wasActive:target.rows[0].is_active,isActive:result.rows[0].is_active})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"), async (req,res) => {
