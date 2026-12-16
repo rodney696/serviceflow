@@ -130,6 +130,14 @@ try{
   await call("/users/"+initialized.user.id+"/active",{method:"PATCH",token:login.token,expected:400,body:{isActive:false}});
   await call("/users/"+initialized.user.id+"/permissions",{method:"PATCH",token:login.token,expected:400,body:{role:"manager",permissions:{}}});
 
+  const defaultNotificationPreferences=await call("/notifications/preferences",{token:login.token});
+  assert.equal(defaultNotificationPreferences.preferences.ticket_assigned,true,"notification categories are enabled by default");
+  assert.equal(defaultNotificationPreferences.preferences.procurement,true,"procurement notifications are enabled by default");
+  const savedNotificationPreferences={...defaultNotificationPreferences.preferences,ticket_comments:false,procurement:false};
+  const updatedNotificationPreferences=await call("/notifications/preferences",{method:"PUT",token:login.token,body:{preferences:savedNotificationPreferences}});
+  assert.equal(updatedNotificationPreferences.preferences.ticket_comments,false,"a user can disable a notification category");
+  assert.equal((await call("/notifications/preferences",{token:login.token})).preferences.procurement,false,"notification preferences persist between requests");
+  await call("/notifications/preferences",{method:"PUT",token:login.token,expected:400,body:{preferences:{ticket_comments:"off"}}});
   const settings=await call("/settings",{token:login.token});
   assert.equal(settings.modules.reports,false);
   await call("/maintenance/plans",{token:login.token,expected:404});
