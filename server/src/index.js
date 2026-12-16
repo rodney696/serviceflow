@@ -1375,6 +1375,52 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
   res.json({id:p.id,status:p.status});
 });
 
+
+const notificationPreferenceDefaults = {
+  ticket_assigned:true,
+  ticket_reassigned:true,
+  ticket_status:true,
+  ticket_comments:true,
+  ticket_reports:true,
+  object_updates:true,
+  maintenance:true,
+  procurement:true,
+  system:true
+};
+const notificationPreferenceSchema=z.object({
+  ticket_assigned:z.boolean(),
+  ticket_reassigned:z.boolean(),
+  ticket_status:z.boolean(),
+  ticket_comments:z.boolean(),
+  ticket_reports:z.boolean(),
+  object_updates:z.boolean(),
+  maintenance:z.boolean(),
+  procurement:z.boolean(),
+  system:z.boolean()
+}).strict();
+
+app.get("/api/notifications/preferences",requireAuth,async(req,res)=>{
+  const result=await query(
+    "SELECT preferences FROM notification_preferences WHERE organization_id=$1 AND user_id=$2",
+    [req.user.organization_id,req.user.id]
+  );
+  res.json({preferences:{...notificationPreferenceDefaults,...(result.rows[0]?.preferences||{})}});
+});
+
+app.put("/api/notifications/preferences",requireAuth,async(req,res)=>{
+  const parsed=notificationPreferenceSchema.safeParse(req.body?.preferences);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте настройки уведомлений"});
+  const result=await query(
+    `INSERT INTO notification_preferences(organization_id,user_id,preferences)
+     VALUES($1,$2,$3::jsonb)
+     ON CONFLICT(organization_id,user_id)
+     DO UPDATE SET preferences=EXCLUDED.preferences,updated_at=now()
+     RETURNING preferences`,
+    [req.user.organization_id,req.user.id,JSON.stringify(parsed.data)]
+  );
+  res.json({preferences:{...notificationPreferenceDefaults,...result.rows[0].preferences}});
+});
+
 app.get("/api/notifications", requireAuth, async (req,res) => {
   const result=await query(
     `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at
