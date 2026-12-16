@@ -209,14 +209,14 @@ export default function App(){
       if(results[3].status==="fulfilled")setNotifications(results[3].value.items||[]);
       if(results[4].status==="fulfilled")setNotificationPreferences(results[4].value.preferences||{});
       if(results[5].status==="fulfilled")setEmployees(results[5].value.items||[]);
-      if(results[6].status==="fulfilled")setPurchases(results[5].value.items||[]);
-      if(results[7].status==="fulfilled"){const settingsData=results[6].value;setModules({...defaultModules,...settingsData.modules});}
-      if(results[8].status==="fulfilled")setDocuments(results[7].value.items||[]);
-      if(results[9].status==="fulfilled")setFeedback(results[8].value.items||[]);
-      if(results[10].status==="fulfilled")setReportSummary(results[9].value);
-      if(results[11].status==="fulfilled")setMaintenancePlans(results[10].value.items||[]);
-      if(results[12].status==="fulfilled")setTeamWorkload(results[11].value.items||[]);
-      if(results[13].status==="fulfilled")setTransferOffers(results[12].value.items||[]);
+      if(results[6].status==="fulfilled")setPurchases(results[6].value.items||[]);
+      if(results[7].status==="fulfilled"){const settingsData=results[7].value;setModules({...defaultModules,...settingsData.modules});}
+      if(results[8].status==="fulfilled")setDocuments(results[8].value.items||[]);
+      if(results[9].status==="fulfilled")setFeedback(results[9].value.items||[]);
+      if(results[10].status==="fulfilled")setReportSummary(results[10].value);
+      if(results[11].status==="fulfilled")setMaintenancePlans(results[11].value.items||[]);
+      if(results[12].status==="fulfilled")setTeamWorkload(results[12].value.items||[]);
+      if(results[13].status==="fulfilled")setTransferOffers(results[13].value.items||[]);
     }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
     finally{setLoading(false);}
   }
