@@ -226,7 +226,12 @@
 .calendar-agenda>h3{width:100%;}
 @media(max-width:640px){
  .calendar-toolbar{align-items:flex-start}
+ .calendar-nav-button,.calendar-today-button{min-height:40px;height:40px}
+ .calendar-nav-button{width:40px;flex:0 0 40px}
  .calendar-navigation{flex-wrap:wrap}
+ .calendar-view-switch button{min-height:40px;height:40px}
+ .calendar-week-heading{min-height:40px}
+
  .calendar-navigation>b{width:100%;margin:2px 0 0 3px}
  .calendar-view-switch{width:100%}
  .calendar-view-switch button{flex:1}
