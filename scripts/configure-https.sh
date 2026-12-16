@@ -15,6 +15,21 @@ if [[ "$host" =~ ^[0-9.]+$ ]]; then
   for octet in "${octets[@]}"; do
     [[ "$octet" =~ ^(0|[1-9][0-9]{0,2})$ ]] && ((10#$octet <= 255)) || { echo "Invalid IPv4 address." >&2; exit 2; }
   done
+  first="${octets[0]}"
+  second="${octets[1]}"
+  third="${octets[2]}"
+  if (( first == 0 || first == 10 || first == 127 || first >= 224 )) ||
+     (( first == 169 && second == 254 )) ||
+     (( first == 172 && second >= 16 && second <= 31 )) ||
+     (( first == 192 && second == 168 )) ||
+     (( first == 100 && second >= 64 && second <= 127 )) ||
+     (( first == 192 && second == 0 )) ||
+     (( first == 198 && (second == 18 || second == 19) )) ||
+     (( first == 198 && second == 51 && third == 100 )) ||
+     (( first == 203 && second == 0 && third == 113 )); then
+    echo "A publicly routable IPv4 address is required for a trusted IP certificate." >&2
+    exit 2
+  fi
   is_ipv4=1
 else
   [[ "$host" =~ ^[A-Za-z0-9.-]+$ && "$host" != .* && "$host" != *. && "$host" != *..* ]] || {
