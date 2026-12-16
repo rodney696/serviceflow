@@ -55,7 +55,10 @@ jobs:
             if (!worker.includes("/api/")) {
               throw new Error("Service worker must bypass API requests");
             }
-            console.log("PWA manifest, icons, iOS metadata and API cache exclusion are valid.");
+            for (const marker of ['addEventListener("push"', 'addEventListener("notificationclick"']) {
+              if (!worker.includes(marker)) throw new Error("Service worker push handling is missing: " + marker);
+            }
+            console.log("PWA manifest, icons, iOS metadata, API cache exclusion and push handlers are valid.");
           '
       - name: Install API dependencies
         working-directory: server

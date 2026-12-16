@@ -1421,6 +1421,70 @@ app.put("/api/notifications/preferences",requireAuth,async(req,res)=>{
   res.json({preferences:{...notificationPreferenceDefaults,...result.rows[0].preferences}});
 });
 
+
+const pushSubscriptionSchema=z.object({
+  endpoint:z.string().url().max(2048).refine(value=>new URL(value).protocol==="https:"),
+  expirationTime:z.number().int().positive().nullable().optional(),
+  keys:z.object({
+    p256dh:z.string().min(40).max(200).regex(/^[A-Za-z0-9_-]+$/),
+    auth:z.string().min(16).max(100).regex(/^[A-Za-z0-9_-]+$/)
+  }).strict()
+}).strict();
+
+app.get("/api/push/config",requireAuth,(_req,res)=>{
+  res.json({enabled:Boolean(runtimeConfig.vapidPublicKey),publicKey:runtimeConfig.vapidPublicKey||null});
+});
+
+app.get("/api/push/subscriptions",requireAuth,async(req,res)=>{
+  const result=await query(
+    `SELECT id,device_label,user_agent,created_at,last_used_at
+     FROM push_subscriptions
+     WHERE organization_id=$1 AND user_id=$2 AND disabled_at IS NULL
+     ORDER BY created_at DESC`,
+    [req.user.organization_id,req.user.id]
+  );
+  res.json({items:result.rows});
+});
+
+app.post("/api/push/subscriptions",requireAuth,async(req,res)=>{
+  if(!runtimeConfig.vapidPublicKey)return res.status(503).json({error:"Push-уведомления ещё не настроены администратором"});
+  const parsed=z.object({
+    subscription:pushSubscriptionSchema,
+    deviceLabel:z.string().trim().min(1).max(80).optional()
+  }).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные push-подписки"});
+  const userAgent=String(req.get("user-agent")||"").slice(0,500);
+  const detectedLabel=parsed.data.deviceLabel||(
+    /iPhone|iPad|iPod/i.test(userAgent)?"Apple iPhone/iPad":
+    /Android/i.test(userAgent)?"Android":
+    /Windows/i.test(userAgent)?"Компьютер Windows":
+    /Macintosh|Mac OS/i.test(userAgent)?"Компьютер Mac":"Это устройство"
+  );
+  const {endpoint,keys}=parsed.data.subscription;
+  const result=await query(
+    `INSERT INTO push_subscriptions(organization_id,user_id,endpoint,p256dh,auth,device_label,user_agent)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       organization_id=EXCLUDED.organization_id,user_id=EXCLUDED.user_id,
+       p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,device_label=EXCLUDED.device_label,
+       user_agent=EXCLUDED.user_agent,disabled_at=NULL,last_used_at=NULL
+     RETURNING id,device_label,created_at,last_used_at`,
+    [req.user.organization_id,req.user.id,endpoint,keys.p256dh,keys.auth,detectedLabel,userAgent]
+  );
+  res.status(201).json({item:result.rows[0]});
+});
+
+app.delete("/api/push/subscriptions/:id",requireAuth,async(req,res)=>{
+  const result=await query(
+    `UPDATE push_subscriptions SET disabled_at=now()
+     WHERE id=$1 AND organization_id=$2 AND user_id=$3 AND disabled_at IS NULL
+     RETURNING id`,
+    [req.params.id,req.user.organization_id,req.user.id]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Подписка устройства не найдена"});
+  res.json({removed:true,id:req.params.id});
+});
+
 app.get("/api/notifications", requireAuth, async (req,res) => {
   const result=await query(
     `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at

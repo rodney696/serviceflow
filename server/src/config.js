@@ -39,6 +39,26 @@ export function validateEnvironment(env = process.env) {
     errors.push("DB_POOL_SIZE: должно быть целым числом от 1 до 100");
   }
 
+  const vapidPublicKey=(env.VAPID_PUBLIC_KEY||"").trim();
+  const vapidPrivateKey=(env.VAPID_PRIVATE_KEY||"").trim();
+  const vapidSubject=(env.VAPID_SUBJECT||"").trim();
+  const pushConfigured=Boolean(vapidPublicKey||vapidPrivateKey||vapidSubject);
+  if(pushConfigured){
+    if(!vapidPublicKey||!vapidPrivateKey||!vapidSubject){
+      errors.push("VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY и VAPID_SUBJECT должны быть заданы вместе");
+    }else{
+      try{
+        const publicBytes=Buffer.from(vapidPublicKey,"base64url");
+        const privateBytes=Buffer.from(vapidPrivateKey,"base64url");
+        if(publicBytes.length!==65||publicBytes[0]!==4)errors.push("VAPID_PUBLIC_KEY: ожидается публичный ключ P-256 в base64url");
+        if(privateBytes.length!==32)errors.push("VAPID_PRIVATE_KEY: ожидается приватный ключ P-256 в base64url");
+        if(!/^mailto:.+|^https:\/\/.+/.test(vapidSubject))errors.push("VAPID_SUBJECT: укажите mailto: адрес или HTTPS URL");
+      }catch{
+        errors.push("VAPID: некорректный формат ключей");
+      }
+    }
+  }
+
   const origins = [];
   const rawOrigins = env.CORS_ORIGIN?.trim() || "";
   if (rawOrigins) {
@@ -76,5 +96,5 @@ export function validateEnvironment(env = process.env) {
     throw new Error("Некорректная конфигурация ServiceFlow:\\n- " + errors.join("\\n- "));
   }
 
-  return { port, poolSize, origins };
+  return { port, poolSize, origins, vapidPublicKey: pushConfigured && !errors.length ? vapidPublicKey : "" };
 }

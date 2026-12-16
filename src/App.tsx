@@ -101,6 +101,9 @@ export default function App(){
   const [objectDocuments,setObjectDocuments]=useState<any[]>([]);
   const [notifications,setNotifications]=useState<Notice[]>([]);
   const [notificationPreferences,setNotificationPreferences]=useState<Record<string,boolean>>({ticket_assigned:true,ticket_reassigned:true,ticket_status:true,ticket_comments:true,ticket_reports:true,object_updates:true,maintenance:true,procurement:true,system:true});
+  const [pushDevices,setPushDevices]=useState<any[]>([]);
+  const [pushEnabled,setPushEnabled]=useState(false);
+  const [pushPermission,setPushPermission]=useState<NotificationPermission>(typeof Notification!=="undefined"?Notification.permission:"default");
   const [employees,setEmployees]=useState<any[]>([]);
   const [teamWorkload,setTeamWorkload]=useState<any[]>([]);
   const [availabilityTargetId,setAvailabilityTargetId]=useState("");
@@ -457,6 +460,54 @@ export default function App(){
       setNotice(plan.is_active?"Регламент приостановлен":"Регламент возобновлён");await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось изменить регламент");}
   }
+
+  async function loadPushDevices(){
+    try{
+      const config=await request("/push/config",token);
+      setPushEnabled(Boolean(config.enabled&&config.publicKey));
+      const data=await request("/push/subscriptions",token);
+      setPushDevices(data.items||[]);
+      if(typeof Notification!=="undefined")setPushPermission(Notification.permission);
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить устройства для push-уведомлений");}
+  }
+  async function enablePushOnThisDevice(){
+    try{
+      if(!("serviceWorker" in navigator)||!("PushManager" in window)||typeof Notification==="undefined"){
+        setNotice("Этот браузер не поддерживает push-уведомления. На iPhone откройте установленное приложение с экрана «Домой».");
+        return;
+      }
+      const config=await request("/push/config",token);
+      if(!config.enabled||!config.publicKey){
+        setNotice("Push-уведомления ещё не настроены администратором системы");
+        return;
+      }
+      const permission=await Notification.requestPermission();
+      setPushPermission(permission);
+      if(permission!=="granted"){
+        setNotice(permission==="denied"?"Разрешение на уведомления запрещено в настройках браузера":"Вы не разрешили уведомления");
+        return;
+      }
+      const registration=await navigator.serviceWorker.ready;
+      let subscription=await registration.pushManager.getSubscription();
+      if(!subscription){
+        const applicationServerKey=Uint8Array.from(atob(config.publicKey.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-config.publicKey.length%4)%4)),c=>c.charCodeAt(0));
+        subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
+      }
+      await request("/push/subscriptions",token,{method:"POST",body:JSON.stringify({subscription:subscription.toJSON()})});
+      await loadPushDevices();
+      setNotice("Уведомления включены на этом устройстве");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось включить push-уведомления");}
+  }
+  async function removePushDevice(device:any){
+    try{
+      await request("/push/subscriptions/"+device.id,token,{method:"DELETE"});
+      const registration=await navigator.serviceWorker?.getRegistration();
+      const subscription=await registration?.pushManager.getSubscription();
+      if(subscription&&device.endpoint&&subscription.endpoint===device.endpoint)await subscription.unsubscribe();
+      await loadPushDevices();
+      setNotice("Устройство отключено от push-уведомлений");
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отключить устройство");}
+  }
   async function saveNotificationPreferences(){
     try{
       const data=await request("/notifications/preferences",token,{method:"PUT",body:JSON.stringify({preferences:notificationPreferences})});
@@ -610,7 +661,7 @@ export default function App(){
         {active==="Отчёты"&&<section className="reports-page"><section className="panel report-period-panel"><div className="panel-head"><div className="panel-title"><CalendarDays/><h2>Период отчёта</h2></div><button className="secondary-action compact" onClick={refreshReportSummary}>Применить</button></div><div className="form-two report-period-fields"><label>С даты<input type="date" value={reportFrom} max={reportTo} onChange={e=>setReportFrom(e.target.value)}/></label><label>По дату<input type="date" value={reportTo} min={reportFrom} onChange={e=>setReportTo(e.target.value)}/></label></div></section><div className="stats-grid"><StatCard icon={ClipboardList} label="Создано заявок" value={String(reportSummary.total)} change="За выбранный период" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(reportSummary.in_progress)} change="По состоянию заявок периода" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(reportSummary.completed)} change="Завершено за период" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(reportSummary.overdue)} change="Активные заявки с истёкшим сроком" tone="amber"/></div><section className="panel report-status-panel"><div className="panel-head"><div className="panel-title"><ChartNoAxesColumn/><h2>Состояние заявок</h2></div></div><div className="report-status-list">{[{key:"new",label:"Новые",tone:"blue"},{key:"accepted",label:"Приняты",tone:"violet"},{key:"in_progress",label:"В работе",tone:"amber"},{key:"waiting_equipment",label:"Ожидают оборудование",tone:"teal"},{key:"completed",label:"Выполнены",tone:"green"},{key:"cancelled",label:"Отменены",tone:"gray"}].map(row=><div className="report-status-row" key={row.key}><span>{row.label}</span><div className="report-bar"><i className={row.tone} style={{width:((reportSummary[row.key]||0)/Math.max(reportSummary.total,1)*100)+"%"}}/></div><b>{reportSummary[row.key]||0}</b></div>)}</div></section><section className="panel report-status-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Причины невыполнения</h2></div></div><div className="report-status-list">{(reportSummary.non_completion_reasons||[]).map((row:any)=><div className="report-status-row" key={row.reason}><span>{row.reason}</span><div className="report-bar"><i className="gray" style={{width:((row.count||0)/Math.max(reportSummary.cancelled||0,1)*100)+"%"}}/></div><b>{row.count}</b></div>)}{(!reportSummary.non_completion_reasons||reportSummary.non_completion_reasons.length===0)&&<EmptyState text="За выбранный период невыполненных заявок нет."/>}</div></section><div className="report-today-card"><CalendarDays size={18}/><span>Плановых выездов на сегодня</span><b>{reportSummary.planned_today}</b></div></section>}
         {active==="Обратная связь"&&<section className="panel feedback-panel"><div className="panel-head"><div className="panel-title"><LifeBuoy/><h2>Обратная связь ({feedback.length})</h2></div><button className="text-button" onClick={()=>loadData(token)}><RefreshCw size={14}/> Обновить</button></div><div className="feedback-list">{feedback.map(item=><button type="button" className="feedback-row" key={item.entity_type+"-"+item.id} onClick={()=>{if(item.entity_type==="ticket"){const ticket=tickets.find(t=>t.id===item.entity_id);if(ticket)openTicket(ticket);}else{const object=objects.find(o=>o.id===item.entity_id);if(object)openObject(object);}}}><span className={"feedback-kind "+(item.entity_type==="ticket"?"ticket":"object")}>{item.entity_type==="ticket"?"Заявка":"Объект"}</span><span className="feedback-copy"><b>{item.subject}</b><span>{item.body}</span><small>{item.author_name||"Сотрудник"} · {new Date(item.created_at).toLocaleString("ru-RU")}</small></span><ArrowUpRight size={15}/></button>)}{feedback.length===0&&<EmptyState text="Сообщения и замечания по заявкам и объектам появятся здесь."/>}</div></section>}
         {active==="Документы"&&<section className="panel documents-panel"><div className="panel-head"><div className="panel-title"><FileText/><h2>Документы организации ({documents.length})</h2></div></div><div className="document-library">{documents.map(doc=><article className="document-library-row" key={doc.id}><div className="document-library-icon"><FileText size={17}/></div><div className="document-library-copy"><b>{doc.original_name}</b><span>{doc.object_name} · {Math.ceil(Number(doc.file_size)/1024)} КБ</span><small>{doc.uploaded_by||"Сотрудник"} · {new Date(doc.created_at).toLocaleString("ru-RU")}</small></div><button className="claim-button" onClick={()=>downloadDocument(doc.object_id,doc.id,doc.original_name)}>Скачать</button></article>)}{documents.length===0&&<EmptyState text="Документы объектов появятся здесь после загрузки в карточки."/>}</div></section>}
-        {active==="Настройки"&&<section className="panel settings-panel"><div className="panel-head"><div className="panel-title"><Settings/><h2>Настройки организации</h2></div></div><div className="settings-module-list notification-preferences"><h3>Мои уведомления</h3><p>Выберите, о каких событиях получать уведомления внутри ServiceFlow. Эти настройки личные и не меняют права доступа.</p>{[
+        {active==="Настройки"&&<section className="panel settings-panel"><div className="panel-head"><div className="panel-title"><Settings/><h2>Настройки организации</h2></div></div><div className="settings-module-list notification-preferences"><h3>Мои уведомления</h3><p>Выберите, о каких событиях получать уведомления внутри ServiceFlow. Эти настройки личные и не меняют права доступа.</p><div className="push-device-settings"><h4>Уведомления на устройствах</h4><p>Разрешите push на этом телефоне или компьютере. Список подключённых устройств виден только вам.</p><div className="form-actions"><button className="primary-action" type="button" onClick={enablePushOnThisDevice} disabled={!pushEnabled}>Включить на этом устройстве</button><button className="secondary-action" type="button" onClick={loadPushDevices}>Обновить список</button></div><small>{!pushEnabled?"Push-сервис пока не настроен.":pushPermission==="granted"?"Разрешение браузера: включено":pushPermission==="denied"?"Разрешение браузера запрещено":"Браузер ещё не спрашивал разрешение."}</small>{pushDevices.map(device=><div className="settings-module-option" key={device.id}><span><b>{device.device_label}</b><small>Подключено: {new Date(device.created_at).toLocaleString("ru-RU")}</small></span><button className="text-button" type="button" onClick={()=>removePushDevice(device)}>Отключить</button></div>)}{pushDevices.length===0&&<small>Пока нет подключённых устройств.</small>}</div>{[
 {key:"ticket_assigned",label:"Назначение заявки",description:"Когда новая заявка назначена мне"},
 {key:"ticket_reassigned",label:"Переназначение заявок",description:"Когда меня назначают или снимают с заявки"},
 {key:"ticket_status",label:"Изменение статуса и сроков",description:"Принятие, выполнение, завершение и изменение плана"},
