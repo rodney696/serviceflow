@@ -1,0 +1,119 @@
+import { createHash, randomBytes } from "node:crypto";
+import { pool, query } from "./db.js";
+import { signToken } from "./auth.js";
+
+const COOKIE_NAME="sf_refresh";
+const SESSION_DAYS=30;
+const SESSION_MS=SESSION_DAYS*24*60*60*1000;
+
+export function createRefreshToken(){
+  return randomBytes(32).toString("base64url");
+}
+
+export function hashRefreshToken(token){
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function readRefreshCookie(req){
+  const header=req.headers.cookie||"";
+  for(const part of header.split(";")){
+    const separator=part.indexOf("=");
+    if(separator<0)continue;
+    if(part.slice(0,separator).trim()===COOKIE_NAME)return decodeURIComponent(part.slice(separator+1).trim());
+  }
+  return "";
+}
+
+export function setRefreshCookie(res,token){
+  res.cookie(COOKIE_NAME,token,{
+    httpOnly:true,
+    secure:process.env.NODE_ENV==="production",
+    sameSite:"lax",
+    path:"/api/auth",
+    maxAge:SESSION_MS
+  });
+}
+
+export function clearRefreshCookie(res){
+  res.clearCookie(COOKIE_NAME,{
+    httpOnly:true,
+    secure:process.env.NODE_ENV==="production",
+    sameSite:"lax",
+    path:"/api/auth"
+  });
+}
+
+export async function issueSession(user,membership,res,queryFn=query){
+  const token=createRefreshToken();
+  await queryFn(
+    `INSERT INTO refresh_sessions(user_id,organization_id,token_hash,session_version,expires_at)
+     VALUES($1,$2,$3,$4,now()+($5::text||' days')::interval)`,
+    [user.id,membership.organization_id,hashRefreshToken(token),Number(membership.session_version??0),SESSION_DAYS]
+  );
+  setRefreshCookie(res,token);
+  return signToken(user,membership);
+}
+
+export async function rotateRefreshSession(presentedToken,res){
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      `SELECT s.id,s.user_id,s.organization_id,s.session_version,s.expires_at,s.revoked_at,s.family_id,
+              u.username,u.email,u.full_name,u.password_changed_at,u.is_active,
+              m.role,m.permissions,m.session_version AS current_session_version,m.is_active AS membership_active
+       FROM refresh_sessions s
+       JOIN users u ON u.id=s.user_id
+       JOIN memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id
+       WHERE s.token_hash=$1 FOR UPDATE OF s`,
+      [hashRefreshToken(presentedToken)]
+    );
+    if(!found.rowCount){
+      await client.query("ROLLBACK");
+      clearRefreshCookie(res);
+      return null;
+    }
+    const session=found.rows[0];
+    if(session.revoked_at){
+      await client.query("ROLLBACK");
+      return {rotated:true};
+    }
+    if(new Date(session.expires_at).getTime()<=Date.now()||!session.is_active||!session.membership_active||
+       Number(session.session_version)!==Number(session.current_session_version)){
+      await client.query("UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=$1",[session.family_id]);
+      await client.query("COMMIT");
+      clearRefreshCookie(res);
+      return null;
+    }
+    if(session.password_changed_at&&new Date(session.password_changed_at).getTime()>Date.now()-SESSION_MS){
+      // session_version is the authoritative revocation check; password_changed_at is retained as defence in depth.
+      const issued=await client.query("SELECT created_at FROM refresh_sessions WHERE id=$1",[session.id]);
+      if(issued.rowCount&&new Date(issued.rows[0].created_at)<new Date(session.password_changed_at)){
+        await client.query("UPDATE refresh_sessions SET revoked_at=now() WHERE family_id=$1",[session.family_id]);
+        await client.query("COMMIT");
+        clearRefreshCookie(res);
+        return null;
+      }
+    }
+    const nextToken=createRefreshToken();
+    await client.query("UPDATE refresh_sessions SET revoked_at=now(),last_used_at=now() WHERE id=$1",[session.id]);
+    await client.query(
+      `INSERT INTO refresh_sessions(user_id,organization_id,family_id,token_hash,session_version,expires_at)
+       VALUES($1,$2,$3,$4,$5,now()+($6::text||' days')::interval)`,
+      [session.user_id,session.organization_id,session.family_id,hashRefreshToken(nextToken),Number(session.current_session_version),SESSION_DAYS]
+    );
+    await client.query("COMMIT");
+    setRefreshCookie(res,nextToken);
+    const user={id:session.user_id};
+    const membership={organization_id:session.organization_id,role:session.role,session_version:session.current_session_version};
+    return {token:signToken(user,membership)};
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{client.release();}
+}
+
+export async function revokeRefreshSession(token){
+  if(!token)return;
+  await query("UPDATE refresh_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE token_hash=$1",[hashRefreshToken(token)]);
+}

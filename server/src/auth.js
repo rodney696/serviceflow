@@ -14,7 +14,7 @@ export function signToken(user, membership) {
     org: membership.organization_id,
     role: membership.role,
     sv: membership.session_version ?? 0
-  }, secret(), { expiresIn: process.env.JWT_TTL || "8h", issuer: "serviceflow" });
+  }, secret(), { expiresIn: process.env.ACCESS_TOKEN_TTL || "15m", issuer: "serviceflow" });
 }
 
 export function createRequireAuth({

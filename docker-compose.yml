@@ -25,7 +25,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-serviceflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-serviceflow}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SETUP_TOKEN: ${SETUP_TOKEN:?Set SETUP_TOKEN in .env}
-      JWT_TTL: ${JWT_TTL:-8h}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       UPLOAD_DIR: /app/uploads
     depends_on:

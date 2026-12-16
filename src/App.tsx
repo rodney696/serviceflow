@@ -40,11 +40,37 @@ const permissionOptions=[{key:"tickets.view",label:"Просмотр заяво�
 const defaultModules:Record<string,boolean>={maintenance:false,procurement:true,documents:true,feedback:true,reports:false,calendar:true};
 const moduleLabels:Record<string,string>={maintenance:"Обслуживание",procurement:"Запросы оборудования",documents:"Документы объектов",feedback:"Обратная связь",reports:"Отчёты",calendar:"Календарь"};
 const purchaseStatus:Record<string,string>={new:"Новый",under_review:"На рассмотрении",needs_clarification:"Нужно уточнение",approved:"Согласован",rejected:"Отклонён",ordered:"Заказан",ready_for_pickup:"Готов к получению",received:"Получен"};
+let refreshInFlight:Promise<string>|null=null;
+async function refreshAccessToken():Promise<string>{
+  if(!refreshInFlight){
+    refreshInFlight=(async()=>{
+      const response=await fetch(API+"/auth/refresh",{method:"POST",credentials:"include"});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new ApiError(data.error||"Не удалось продлить сессию",response.status);
+      sessionStorage.setItem("sf-token",data.token);
+      window.dispatchEvent(new Event("sf-auth-refreshed"));
+      return data.token as string;
+    })().finally(()=>{refreshInFlight=null;});
+  }
+  return refreshInFlight;
+}
 async function request(path:string,token:string,options:RequestInit={}) {
-  const headers=new Headers(options.headers);
-  if(typeof options.body==="string")headers.set("Content-Type","application/json");
-  if(token)headers.set("Authorization","Bearer "+token);
-  const response=await fetch(API+path,{...options,headers});
+  const execute=(accessToken:string)=> {
+    const headers=new Headers(options.headers);
+    if(typeof options.body==="string")headers.set("Content-Type","application/json");
+    if(accessToken)headers.set("Authorization","Bearer "+accessToken);
+    return fetch(API+path,{...options,headers,credentials:"include"});
+  };
+  let accessToken=sessionStorage.getItem("sf-token")||token;
+  let response=await execute(accessToken);
+  if(response.status===401&&accessToken&&!path.endsWith("/auth/refresh")&&!path.endsWith("/auth/login")){
+    try{
+      accessToken=await refreshAccessToken();
+      response=await execute(accessToken);
+    }catch{
+      // Keep the original API response; the caller handles a genuine expired/revoked session.
+    }
+  }
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new ApiError(data.error||"Не удалось выполнить запрос",response.status);
   return data;
@@ -212,7 +238,17 @@ export default function App(){
     request("/setup/status","").then((d)=>{setSetup(d.initialized);setFirstRun(!d.initialized);}).catch(()=>setSetup(true));
   },[]);
   useEffect(()=>{
-    if(!token)return;
+    const syncRefreshedToken=()=>{const refreshed=sessionStorage.getItem("sf-token");if(refreshed)setToken(refreshed);};
+    window.addEventListener("sf-auth-refreshed",syncRefreshedToken);
+    if(!token){
+      let active=true;
+      request("/auth/refresh","").then(data=>{
+        if(!active)return;
+        sessionStorage.setItem("sf-token",data.token);
+        setToken(data.token);
+      }).catch(()=>{});
+      return ()=>{active=false;window.removeEventListener("sf-auth-refreshed",syncRefreshedToken);};
+    }
     let active=true;
     request("/auth/me",token).then((u)=>{
       if(!active)return;
@@ -232,7 +268,7 @@ export default function App(){
       // Keep the token so a page reload can retry restoring the session.
       setNotice("Не удалось проверить сессию из-за ошибки соединения или сервера. Данные входа сохранены — обновите страницу после восстановления соединения.");
     });
-    return ()=>{active=false;};
+    return ()=>{active=false;window.removeEventListener("sf-auth-refreshed",syncRefreshedToken);};
   },[token]);
   async function acceptInvite(e:FormEvent){
     e.preventDefault();
@@ -479,7 +515,7 @@ export default function App(){
       sessionStorage.removeItem("sf-token");setToken("");setUser(null);setPasswordModal(false);setPasswordDraft({currentPassword:"",newPassword:"",confirmPassword:""});setAuth(current=>({...current,password:""}));setNotice("Пароль изменён. Войдите с новым паролем.");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось изменить пароль");}
   }
-  function logout(){sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
+  async function logout(){try{await request("/auth/logout",token,{method:"POST"});}catch{}sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
   async function createEmployee(){
     try{const data=await request("/users/invitations",token,{method:"POST",body:JSON.stringify({fullName:form.fullName,role:form.role||"employee"})});setModal(null);setForm({});setInviteUrl(window.location.origin+data.invitePath);setNotice("Приглашение создано");}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось создать приглашение");}

@@ -12,6 +12,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { pool, query, migrate } from "./db.js";
 import { requireAuth, requirePermission, signToken } from "./auth.js";
+import { issueSession, rotateRefreshSession, revokeRefreshSession, clearRefreshCookie, readRefreshCookie } from "./sessions.js";
 import { validateEnvironment } from "./config.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
@@ -36,7 +37,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: (origin, callback) => callback(null, !origin || runtimeConfig.origins.includes(origin)) }));
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || runtimeConfig.origins.includes(origin)), credentials: true }));
 
 // Per-process IP limit for the single-instance self-hosted deployment.
 // Apply it before parsing request bodies to reject excess traffic as early as possible.
@@ -160,6 +161,13 @@ app.get("/api/setup/status", async (_req,res) => {
   res.json({initialized:result.rows[0].initialized});
 });
 
+function isTrustedAuthOrigin(req) {
+  const origin=req.get("origin");
+  if(!origin)return false;
+  const sameOrigin=`${req.protocol}://${req.get("host")}`;
+  return origin===sameOrigin||runtimeConfig.origins.includes(origin);
+}
+
 function isSetupTokenValid(candidate) {
   const expected = process.env.SETUP_TOKEN || "";
   if (expected.length < 24 || typeof candidate !== "string") return false;
@@ -199,7 +207,8 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
       [org.rows[0].id, user.rows[0].id]
     );
     await client.query("COMMIT");
-    res.status(201).json({ user: { id:user.rows[0].id,login:user.rows[0].username,fullName:user.rows[0].full_name,role:"admin" }, organization: { id: org.rows[0].id, name: "ServiceFlow" }, token: signToken(user.rows[0], membership.rows[0]) });
+    const token=await issueSession(user.rows[0],membership.rows[0],res);
+    res.status(201).json({ user: { id:user.rows[0].id,login:user.rows[0].username,fullName:user.rows[0].full_name,role:"admin" }, organization: { id: org.rows[0].id, name: "ServiceFlow" }, token });
   } catch (error) {
     await client.query("ROLLBACK");
     if (error.code === "23505") return res.status(409).json({ error: "Первоначальная настройка уже выполнена" });
@@ -227,7 +236,27 @@ app.post("/api/auth/login", authLimiter, async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.password_hash))) {
     return res.status(401).json({ error: "Неверный логин или пароль" });
   }
-  res.json({ token: signToken(user, user), user: { id:user.id,login:user.username,fullName:user.full_name,role:user.role } });
+  const token=await issueSession(user,user,res);
+  res.json({ token, user: { id:user.id,login:user.username,fullName:user.full_name,role:user.role } });
+});
+
+const refreshLimiter=rateLimit({windowMs:15*60*1000,limit:60,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"Слишком частые попытки продления сессии. Повторите позже."}});
+
+app.post("/api/auth/refresh",refreshLimiter,async(req,res)=>{
+  if(!isTrustedAuthOrigin(req))return res.status(403).json({error:"Источник запроса не подтверждён"});
+  const refreshToken=readRefreshCookie(req);
+  if(!refreshToken){clearRefreshCookie(res);return res.status(401).json({error:"Сессия завершилась. Войдите снова."});}
+  const result=await rotateRefreshSession(refreshToken,res);
+  if(!result)return res.status(401).json({error:"Сессия завершилась или была отозвана. Войдите снова."});
+  if(result.rotated)return res.status(409).json({error:"Сессия уже обновляется в другой вкладке. Повторите запрос."});
+  res.json({token:result.token});
+});
+
+app.post("/api/auth/logout",async(req,res)=>{
+  if(!isTrustedAuthOrigin(req))return res.status(403).json({error:"Источник запроса не подтверждён"});
+  await revokeRefreshSession(readRefreshCookie(req));
+  clearRefreshCookie(res);
+  res.json({loggedOut:true});
 });
 
 app.get("/api/auth/me", requireAuth, (req,res) => {
@@ -249,6 +278,7 @@ app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) =>
     await client.query("BEGIN");
     await client.query("UPDATE users SET password_hash=$1,password_changed_at=now() WHERE id=$2",[passwordHash,req.user.id]);
     await client.query("UPDATE memberships SET session_version=session_version+1 WHERE user_id=$1",[req.user.id]);
+    await client.query("UPDATE refresh_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL",[req.user.id]);
     await client.query("COMMIT");
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
@@ -256,6 +286,7 @@ app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) =>
   }finally{
     client.release();
   }
+  clearRefreshCookie(res);
   res.json({changed:true,reauthenticationRequired:true});
 });
 
@@ -1235,7 +1266,8 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
     await client.query("COMMIT");
     const u=created.rows[0],m=membership.rows[0];
-    res.status(201).json({token:signToken(u,m),user:{id:u.id,login:u.username,fullName:u.full_name,role:m.role}});
+    const accessToken=await issueSession(u,m,res);
+    res.status(201).json({token:accessToken,user:{id:u.id,login:u.username,fullName:u.full_name,role:m.role}});
   }catch(error){await client.query("ROLLBACK");if(error.code==="23505")return res.status(409).json({error:"Такой логин уже занят"});console.error("invite acceptance failed",error.message);res.status(500).json({error:"Не удалось принять приглашение"});}
   finally{client.release();}
 });
