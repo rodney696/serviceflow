@@ -1393,3 +1393,16 @@ button,input,select,textarea{
     margin-left:4px!important;
   }
 }
+
+
+/* Prevent wrapped mobile panel actions from clipping their labels. */
+@media(max-width:420px){
+  .panel-head>.primary-action,
+  .panel-head>.secondary-action{
+    height:auto!important;
+    min-height:40px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    line-height:1.25;
+  }
+}
