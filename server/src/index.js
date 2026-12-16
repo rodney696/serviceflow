@@ -1483,6 +1483,8 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
     );
     await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новый запрос на оборудование',$2,'procurement',$3)",
       [req.user.organization_id,v.itemName,result.rows[0].id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'procurement.request_created','procurement',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({itemName:v.itemName,quantity:v.quantity,unit:v.unit||"шт.",objectId:v.objectId||null,ticketId:v.ticketId||null})]);
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   }catch(error){
@@ -1514,6 +1516,8 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Получение оборудования подтверждено',$3,'procurement',$4)",
       [req.user.organization_id,result.rows[0].requested_by,result.rows[0].item_name,result.rows[0].id]
     );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'procurement.received_confirmed','procurement',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({itemName:result.rows[0].item_name})]);
     await client.query("COMMIT");
     res.json({id:result.rows[0].id,status:result.rows[0].status});
   }catch(error){
@@ -1555,6 +1559,8 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'procurement',$5)",
       [req.user.organization_id,p.requested_by,titles[v.status],v.decisionComment||(v.status==="ready_for_pickup"?[v.pickupLocation,v.responsibleName].filter(Boolean).join(" · "):""),p.id]
     );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'procurement.status_changed','procurement',$3,$4)",
+      [req.user.organization_id,req.user.id,p.id,JSON.stringify({status:p.status,decisionComment:v.decisionComment||"",pickupLocation:v.pickupLocation||null,responsibleName:v.responsibleName||null})]);
     await client.query("COMMIT");
     res.json({id:p.id,status:p.status});
   }catch(error){
