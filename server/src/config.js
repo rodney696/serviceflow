@@ -53,7 +53,7 @@ export function validateEnvironment(env = process.env) {
         if(publicBytes.length!==65||publicBytes[0]!==4)errors.push("VAPID_PUBLIC_KEY: ожидается публичный ключ P-256 в base64url");
         if(privateBytes.length!==32)errors.push("VAPID_PRIVATE_KEY: ожидается приватный ключ P-256 в base64url");
         let validSubject=false;
-        if(/^mailto:[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(vapidSubject))validSubject=true;
+        if(/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vapidSubject))validSubject=true;
         else{
           try{
             const subjectUrl=new URL(vapidSubject);
