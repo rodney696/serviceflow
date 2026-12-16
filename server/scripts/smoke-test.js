@@ -87,7 +87,7 @@ try{
       `INSERT INTO refresh_sessions(user_id,organization_id,family_id,token_hash,expires_at)
        SELECT $1,$2,$3,md5(random()::text || clock_timestamp()::text || n::text),
               CASE WHEN n<=501 THEN now()-interval '10 years' ELSE now()+interval '10 years' END
-       FROM generate_series(1,502) AS n`,
+       FROM generate_series(1,502) AS series(n)`,
       [initialized.user.id,initialized.organization.id,cleanupFamilyId]
     );
     const firstCleanup=await cleanupExpiredRefreshSessions(sql=>sessionCleanupDb.query(sql));
