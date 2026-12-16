@@ -1577,3 +1577,20 @@ button,input,select,textarea{
 @media(max-width:700px){
   .push-device-settings .text-button{min-height:44px;padding:8px 10px}
 }
+
+
+/* Keep customer contact editing comfortable on phones. */
+@media(max-width:700px){
+  .customer-contact-form input,
+  .customer-contact-form select{
+    min-height:44px;
+  }
+  .customer-contact-form .form-actions button,
+  .customer-add-contact{
+    min-height:44px;
+    height:auto;
+  }
+  .customer-contact-form .form-actions>*{
+    flex:1 1 140px;
+  }
+}
