@@ -1508,3 +1508,29 @@ button,input,select,textarea{
   .calendar-week-scroll{overflow-x:visible}
   .calendar-week-scroll .calendar-week-grid{min-width:0}
 }
+
+
+/* Comfortable touch targets for forms and dialogs on phones. */
+@media(max-width:700px){
+  .modal input:not([type="checkbox"]):not([type="radio"]),
+  .modal select,
+  .modal .ticket-schedule-form input{
+    min-height:44px;
+  }
+  .modal .primary-action,
+  .modal .secondary-action{
+    min-height:44px;
+    height:auto;
+    padding-top:10px;
+    padding-bottom:10px;
+  }
+  .modal-head>button{
+    flex:0 0 44px;
+    width:44px;
+    min-width:44px;
+    height:44px;
+    min-height:44px;
+    display:grid;
+    place-items:center;
+  }
+}
