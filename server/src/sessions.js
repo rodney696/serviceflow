@@ -29,7 +29,7 @@ export function setRefreshCookie(res,token){
     secure:process.env.NODE_ENV==="production",
     sameSite:"lax",
     path:"/api/auth",
-    maxAge:SESSION_MS
+    maxAge:SESSION_DAYS*24*60*60*1000
   });
 }
 
