@@ -451,7 +451,6 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
 }
 @media(max-width:560px){
   .tickets-panel>.panel-head{
-    flex-wrap:nowrap;
     gap:8px;
   }
   .tickets-panel>.panel-head .panel-title{
@@ -1154,9 +1153,6 @@ body,#root,.app-shell,.main-area,.page-content{
   min-width:0;
   max-width:100%;
 }
-body{
-  overflow-x:hidden;
-}
 img,svg,video,canvas{
   max-width:100%;
 }
@@ -1419,5 +1415,21 @@ button,input,select,textarea{
     white-space:normal;
     overflow-wrap:anywhere;
     line-height:1.25;
+  }
+}
+
+
+/* Consistent touch targets for the mobile application header. */
+@media(max-width:700px){
+  .topbar>.icon-button,
+  .topbar>.menu-toggle{
+    display:grid;
+    place-items:center;
+    flex:0 0 40px;
+    width:40px;
+    min-width:40px;
+    height:40px;
+    min-height:40px;
+    padding:0;
   }
 }
