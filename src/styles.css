@@ -326,10 +326,7 @@ input,select,textarea,button{max-width:100%}
 .object-copy b,.object-copy span,.event-copy b,.event-copy span,.notification-row p,.notification-row small,.maintenance-row-main,.ticket-row,.employee-row{overflow-wrap:anywhere;word-break:normal}
 .modal label,.auth-card label,.permission-option,.notice-banner,.panel-title{min-width:0}
 .modal input,.modal select,.modal textarea,.auth-card input{min-width:0;max-width:100%}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #6c98ef;outline-offset:2px}
-@media(prefers-reduced-motion:reduce){
-  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
+/* Focus visibility and reduced-motion behavior are defined in the consolidated accessibility rules below. */
 
 
 /* Accessibility baseline: readable type, contrast, keyboard focus and mobile tables */
