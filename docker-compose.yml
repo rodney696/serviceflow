@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.25
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-serviceflow}
@@ -70,7 +70,7 @@ services:
     networks: [internal]
 
   backup:
-    image: alpine:3.20
+    image: alpine:3.25.1
     profiles: ["backup"]
     entrypoint: ["sh", "-c"]
     command: ["sleep infinity"]
