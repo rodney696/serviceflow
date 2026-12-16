@@ -204,6 +204,10 @@ try{
     nextDueAt:"2027-01-15"
   }});
   assert.equal(maintenancePlan.interval_days,90);
+  const maintenanceUpdated=await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,body:{description:"Updated during smoke test"}});
+  assert.equal(maintenanceUpdated.description,"Updated during smoke test","maintenance plan updates are persisted");
+  const maintenanceActivity=await call("/objects/"+object.id+"/activity",{token:login.token});
+  assert.ok(maintenanceActivity.items.some(item=>item.action==="maintenance.plan_updated"&&item.details?.planId===maintenancePlan.id),"maintenance plan edits appear in object activity history");
   await call("/maintenance/plans/"+maintenancePlan.id,{method:"PATCH",token:login.token,expected:400,body:{nextDueAt:"2027-02-30"}});
   await call("/maintenance/plans/"+maintenancePlan.id+"/complete",{method:"POST",token:login.token,expected:400,body:{workDone:"Invalid date regression",nextDueAt:"2027-02-30"}});
   const maintenanceList=await call("/maintenance/plans",{token:login.token});
