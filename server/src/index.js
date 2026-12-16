@@ -1021,30 +1021,26 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
 });
 
 app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
-  const parsed=z.object({
-    plannedAt:z.string().datetime().nullable(),
-    deadlineAt:z.string().datetime().nullable()
-  }).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Укажите корректные дату и время"});
+  const parsed=z.object({plannedAt:z.string().datetime().nullable(),deadlineAt:z.string().datetime().nullable()}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите корректные дату и время"});
   const {plannedAt,deadlineAt}=parsed.data;
-  if(plannedAt&&deadlineAt&&new Date(deadlineAt)<new Date(plannedAt))
-    return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
-  const result=await query(
-    `UPDATE tickets SET planned_at=$1,deadline_at=$2,updated_at=now()
-     WHERE id=$3 AND organization_id=$4
-     RETURNING id,planned_at,deadline_at`,
-    [plannedAt,deadlineAt,req.params.id,req.user.organization_id]
-  );
-  if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
-  await query(
-    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.schedule_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({planned_at:plannedAt,deadline_at:deadlineAt})]
-  );
-  await query(
-    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Обновлён план заявки',$2,'ticket',$3)",
-    [req.user.organization_id,"Изменены плановый выезд или срок выполнения",result.rows[0].id]
-  );
-  res.json(result.rows[0]);
+  if(plannedAt&&deadlineAt&&new Date(deadlineAt)<new Date(plannedAt))return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      "UPDATE tickets SET planned_at=$1,deadline_at=$2,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,planned_at,deadline_at",
+      [plannedAt,deadlineAt,req.params.id,req.user.organization_id]
+    );
+    if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.schedule_changed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({planned_at:plannedAt,deadline_at:deadlineAt})]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Обновлён план заявки',$2,'ticket',$3)",
+      [req.user.organization_id,"Изменены плановый выезд или срок выполнения",result.rows[0].id]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
@@ -1119,65 +1115,47 @@ app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view
 });
 
 app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
-  const parsed=z.object({
-    findings:z.string().max(5000).optional(),
-    workDone:z.string().trim().min(2).max(10000),
-    remainingWork:z.string().max(5000).optional(),
-    nextSteps:z.string().max(5000).optional(),
-    resolutionType:z.enum(["fixed_onsite","resolved_remotely","self_resolved","cancelled","not_resolved"])
-  }).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Заполните результат выполненных работ"});
-  const owns=await query(
-    "SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2",
-    [req.params.id,req.user.organization_id]
-  );
-  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
-  if(req.user.role!=="admin"&&req.user.permissions?.["tickets.report_any"]!==true&&owns.rows[0].assignee_id!==req.user.id)
-    return res.status(403).json({error:"Отчёт по чужой заявке запрещён настройками прав"});
-  const v=parsed.data;
-  const result=await query(
-    `INSERT INTO ticket_reports(organization_id,ticket_id,author_id,findings,work_done,remaining_work,next_steps,resolution_type)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-     RETURNING id,findings,work_done,remaining_work,next_steps,resolution_type,created_at`,
-    [req.user.organization_id,req.params.id,req.user.id,v.findings||"",v.workDone,v.remainingWork||"",v.nextSteps||"",v.resolutionType]
-  );
-  await query(
-    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.report_added','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({resolutionType:v.resolutionType})]
-  );
-  await query(
-    "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен отчёт по заявке',$2,'ticket',$3)",
-    [req.user.organization_id,"По заявке добавлен отчёт о выполненных работах",req.params.id]
-  );
-  res.status(201).json(result.rows[0]);
-});
-
-app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
-  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
-  const result=await query(
-    `SELECT c.id,c.body,c.created_at,u.full_name AS author_name
-     FROM ticket_comments c LEFT JOIN users u ON u.id=c.author_id
-     WHERE c.organization_id=$1 AND c.ticket_id=$2 ORDER BY c.created_at`,
-    [req.user.organization_id,req.params.id]
-  );
-  res.json({items:result.rows});
+  const parsed=z.object({findings:z.string().max(5000).optional(),workDone:z.string().trim().min(2).max(10000),remainingWork:z.string().max(5000).optional(),nextSteps:z.string().max(5000).optional(),resolutionType:z.enum(["fixed_onsite","resolved_remotely","self_resolved","cancelled","not_resolved"])}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Заполните результат выполненных работ"});
+  const v=parsed.data,client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const owns=await client.query("SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!owns.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    if(req.user.role!=="admin"&&req.user.permissions?.["tickets.report_any"]!==true&&owns.rows[0].assignee_id!==req.user.id){
+      await client.query("ROLLBACK");return res.status(403).json({error:"Отчёт по чужой заявке запрещён настройками прав"});
+    }
+    const result=await client.query(
+      "INSERT INTO ticket_reports(organization_id,ticket_id,author_id,findings,work_done,remaining_work,next_steps,resolution_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,findings,work_done,remaining_work,next_steps,resolution_type,created_at",
+      [req.user.organization_id,req.params.id,req.user.id,v.findings||"",v.workDone,v.remainingWork||"",v.nextSteps||"",v.resolutionType]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.report_added','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({resolutionType:v.resolutionType})]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен отчёт по заявке',$2,'ticket',$3)",
+      [req.user.organization_id,"По заявке добавлен отчёт о выполненных работах",req.params.id]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
-  if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
-  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
-  const result=await query(
-    "INSERT INTO ticket_comments(organization_id,ticket_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
-    [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
-  );
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новое сообщение по заявке',$2,'ticket',$3)",
-    [req.user.organization_id,parsed.data.body.slice(0,180),req.params.id]);
-  res.status(201).json(result.rows[0]);
+  if(!parsed.success)return res.status(400).json({error:"Комментарий не должен быть пустым"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const owns=await client.query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!owns.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    const result=await client.query("INSERT INTO ticket_comments(organization_id,ticket_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
+      [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новое сообщение по заявке',$2,'ticket',$3)",
+      [req.user.organization_id,parsed.data.body.slice(0,180),req.params.id]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
-
 
 app.post("/api/users", requireAuth, requirePermission("users.invite"), async (req,res) => {
   const parsed=z.object({
