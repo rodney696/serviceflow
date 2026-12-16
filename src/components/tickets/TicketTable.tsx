@@ -6,9 +6,10 @@ type TicketTableProps = {
   rows:Ticket[];
   onClaim?:(id:string)=>void;
   onOpen?:(ticket:Ticket)=>void;
+  emptyText?:string;
 };
 
-export function TicketTable({rows,onClaim,onOpen}:TicketTableProps) {
+export function TicketTable({rows,onClaim,onOpen,emptyText="Пока пусто"}:TicketTableProps) {
   return <div className="table-wrap ticket-table-wrap" role="region" aria-label="Таблица заявок" tabIndex={0}><table>
     <thead><tr><th scope="col">Номер</th><th scope="col">Заявка</th><th scope="col">Объект</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th><th scope="col">Действия</th></tr></thead>
     <tbody>{rows.map(ticket=><tr key={ticket.id}>
@@ -22,6 +23,6 @@ export function TicketTable({rows,onClaim,onOpen}:TicketTableProps) {
         {ticket.status==="new"&&!ticket.assignee_name&&onClaim&&<button type="button" className="claim-button" aria-label={`Принять заявку №${ticket.number}: ${ticket.title}`} onClick={()=>onClaim(ticket.id)}>Принять</button>}
         {onOpen&&<button type="button" className="claim-button" aria-label={`Открыть заявку №${ticket.number}: ${ticket.title}`} onClick={()=>onOpen(ticket)}>Открыть</button>}
       </div></td>
-    </tr>)}{rows.length===0&&<tr className="table-empty-row"><td colSpan={7}><EmptyState text="Пока пусто"/></td></tr>}</tbody>
+    </tr>)}{rows.length===0&&<tr className="table-empty-row"><td colSpan={7}><EmptyState text={emptyText}/></td></tr>}</tbody>
   </table></div>;
 }
