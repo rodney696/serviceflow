@@ -13,6 +13,8 @@ test("первый запуск, вход, создание заявки и ад
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  // Wait until the asynchronous setup-status request has selected the auth screen.
+  await expect(page.getByLabel("Логин")).toBeVisible();
   const setupHeading = page.getByRole("heading", { name: "Первоначальная настройка" });
   if (await setupHeading.isVisible().catch(() => false)) {
     await expect(page.getByLabel("Логин")).toBeVisible();
