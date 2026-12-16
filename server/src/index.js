@@ -16,6 +16,7 @@ import { issueSession, rotateRefreshSession, revokeRefreshSession, clearRefreshC
 import { validateEnvironment } from "./config.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
+import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
 
 const runtimeConfig = validateEnvironment();
 
@@ -1423,7 +1424,14 @@ app.put("/api/notifications/preferences",requireAuth,async(req,res)=>{
 
 
 const pushSubscriptionSchema=z.object({
-  endpoint:z.string().url().max(2048).refine(value=>new URL(value).protocol==="https:"),
+  endpoint:z.string().url().max(2048).refine(value=>{
+    const url=new URL(value),host=url.hostname.toLowerCase();
+    return url.protocol==="https:"&&(
+      host==="fcm.googleapis.com"||host==="web.push.apple.com"||
+      host.endsWith(".push.services.mozilla.com")||host==="push.services.mozilla.com"||
+      host.endsWith(".notify.windows.com")||host.endsWith(".push.services.opera.com")
+    );
+  }),
   expirationTime:z.number().int().positive().nullable().optional(),
   keys:z.object({
     p256dh:z.string().min(40).max(200).regex(/^[A-Za-z0-9_-]+$/),
@@ -1542,6 +1550,7 @@ app.use((err,_req,res,_next)=>{
 });
 const port=runtimeConfig.port;
 await migrate();
+startPushDeliveryWorker();
 const server=app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
 let shuttingDown=false;
 async function shutdown(signal){
@@ -1551,6 +1560,7 @@ async function shutdown(signal){
   }
   shuttingDown=true;
   console.log(`ServiceFlow API received ${signal}; draining active requests...`);
+  await stopPushDeliveryWorker();
   const forceExit=setTimeout(()=>{
     console.error("Graceful shutdown timed out; forcing process exit.");
     process.exit(1);
