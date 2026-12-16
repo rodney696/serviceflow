@@ -675,9 +675,16 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        (SELECT count(*)::int FROM created WHERE status='in_progress') AS in_progress,
        (SELECT count(*)::int FROM created WHERE status='waiting_equipment') AS waiting_equipment,
        (SELECT count(*)::int FROM created WHERE status='completed') AS completed,
-       (SELECT count(*)::int FROM tickets t WHERE t.organization_id=$1 AND t.completed_at >= $2::date AND t.completed_at < $3::date + interval '1 day'
-         AND ($6::boolean OR t.assignee_id=$5)
-         AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))) AS completed_in_period,
+       (SELECT count(DISTINCT a.entity_id)::int
+        FROM activity_log a
+        JOIN tickets t ON t.id=a.entity_id AND t.organization_id=a.organization_id
+        WHERE a.organization_id=$1 AND a.entity_type='ticket'
+          AND a.action IN ('ticket.status_changed','ticket.employee_status_changed')
+          AND COALESCE(a.details->>'toStatus',a.details->>'to')='completed'
+          AND a.created_at >= $2::date
+          AND a.created_at < $3::date + interval '1 day'
+          AND ($6::boolean OR t.assignee_id=$5)
+          AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))) AS completed_in_period,
        (SELECT count(*)::int FROM created WHERE status='cancelled') AS cancelled,
        (SELECT count(*)::int FROM created WHERE deadline_at<now() AND status NOT IN ('completed','cancelled')) AS overdue,
        (SELECT count(*)::int FROM created WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day') AS planned_today,
@@ -921,8 +928,8 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   if(!current.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   const reason=parsed.data.status==="cancelled"?parsed.data.nonCompletionReason:null;
   const result=await query(
-    "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,status,non_completion_reason,completed_at",
-    [parsed.data.status,reason,req.params.id,req.user.organization_id]
+    "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 AND status=$5 RETURNING id,status,non_completion_reason,completed_at",
+    [parsed.data.status,reason,req.params.id,req.user.organization_id,current.rows[0].status]
   );
   if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.status_changed','ticket',$3,$4)",
@@ -974,8 +981,8 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
     if(!report.rowCount) return res.status(409).json({error:"Перед завершением добавьте отчёт о выполненных работах"});
   }
   const updated=await query(
-    "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 RETURNING id,status,completed_at",
-    [parsed.data.status,ticket.id,req.user.organization_id,req.user.id]
+    "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 AND status=$5 RETURNING id,status,completed_at",
+    [parsed.data.status,ticket.id,req.user.organization_id,req.user.id,ticket.status]
   );
   if(!updated.rowCount) return res.status(409).json({error:"Статус заявки уже изменился"});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.employee_status_changed','ticket',$3,$4)",
