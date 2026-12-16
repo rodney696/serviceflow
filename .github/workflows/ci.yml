@@ -104,7 +104,8 @@ jobs:
         run: node scripts/smoke-test.js
       - name: Test self-host installer and backup safety
         run: |
-          bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
+          bash -n install.sh scripts/configure-https.sh scripts/test-https-config.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
+          bash scripts/test-https-config.sh
           sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
       - name: Test real PostgreSQL and uploads backup roundtrip
@@ -136,9 +137,15 @@ jobs:
               const config = JSON.parse(input);
               const port = config.services?.web?.ports?.find(item => Number(item.target) === 8080);
               if (!port || port.host_ip !== "127.0.0.1") {
-                throw new Error("ServiceFlow web port must bind to 127.0.0.1 by default");
+                throw new Error("ServiceFlow web port must remain loopback-only behind HTTPS");
               }
-              console.log("Web port 8080 is bound to 127.0.0.1 by default.");
+              const caddyPorts = config.services?.caddy?.ports ?? [];
+              for (const [target, protocol] of [[80, "tcp"], [443, "tcp"], [443, "udp"]]) {
+                if (!caddyPorts.some(item => Number(item.target) === target && item.protocol === protocol)) {
+                  throw new Error("Caddy must publish " + target + "/" + protocol);
+                }
+              }
+              console.log("Only Caddy publishes public HTTP/HTTPS; the app web port remains loopback-only.");
             });
           '
       - name: Build frontend container
@@ -317,6 +324,11 @@ jobs:
           set -Eeuo pipefail
           docker tag serviceflow-api:ci serviceflow-api
           docker tag serviceflow-web:ci serviceflow-web
+          cat > Caddyfile <<'CADDY'
+          http://localhost {
+            reverse_proxy web:8080
+          }
+          CADDY
           docker compose up -d --no-build
           for attempt in $(seq 1 60); do
             if curl --silent --fail http://127.0.0.1:8080/api/setup/status >/dev/null; then
