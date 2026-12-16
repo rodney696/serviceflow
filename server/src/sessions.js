@@ -4,6 +4,8 @@ import { signToken } from "./auth.js";
 
 const COOKIE_NAME="sf_refresh";
 const SESSION_DAYS=30;
+const EXPIRED_SESSION_CLEANUP_INTERVAL_MS=60*60*1000;
+let lastExpiredSessionCleanupAt=0;
 
 export function createRefreshToken(){
   return randomBytes(32).toString("base64url");
@@ -58,6 +60,17 @@ export async function cleanupExpiredRefreshSessions(queryFn=query){
      RETURNING s.id`
   );
   return result.rowCount??result.rows?.length??0;
+}
+
+export async function cleanupExpiredRefreshSessionsIfDue(queryFn=query,now=Date.now()){
+  if(now-lastExpiredSessionCleanupAt<EXPIRED_SESSION_CLEANUP_INTERVAL_MS)return 0;
+  lastExpiredSessionCleanupAt=now;
+  try{
+    return await cleanupExpiredRefreshSessions(queryFn);
+  }catch(error){
+    lastExpiredSessionCleanupAt=0;
+    throw error;
+  }
 }
 
 export async function issueSession(user,membership,res,queryFn=query){
@@ -119,7 +132,7 @@ export async function rotateRefreshSession(presentedToken,res){
     );
     await client.query("COMMIT");
     setRefreshCookie(res,nextToken);
-    await cleanupExpiredRefreshSessions().catch(error=>{
+    await cleanupExpiredRefreshSessionsIfDue().catch(error=>{
       console.warn("Expired refresh-session cleanup failed:",error.message);
     });
     const user={id:session.user_id};
