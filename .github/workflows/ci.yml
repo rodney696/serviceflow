@@ -55,7 +55,7 @@ jobs:
             if (!worker.includes("/api/")) {
               throw new Error("Service worker must bypass API requests");
             }
-            for (const marker of ['addEventListener("push"', 'addEventListener("notificationclick"']) {
+            for (const marker of ["addEventListener(\"push\"", "addEventListener(\"notificationclick\""]) {
               if (!worker.includes(marker)) throw new Error("Service worker push handling is missing: " + marker);
             }
             console.log("PWA manifest, icons, iOS metadata, API cache exclusion and push handlers are valid.");
