@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 REPO_URL="${SERVICEFLOW_REPO_URL:-https://github.com/rodney696/serviceflow.git}"
+REPO_BRANCH="${SERVICEFLOW_REPO_BRANCH:-main}"
 INSTALL_DIR="${SERVICEFLOW_INSTALL_DIR:-/opt/serviceflow}"
 DOCKER_INSTALL_URL="https://get.docker.com"
 
@@ -75,16 +76,37 @@ else
   else
     mkdir -p "$(dirname "$INSTALL_DIR")"
     log "Загружаю ServiceFlow из GitHub в $INSTALL_DIR"
-    git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+    git clone --depth 1 --branch "$REPO_BRANCH" --single-branch "$REPO_URL" "$INSTALL_DIR"
     ROOT="$INSTALL_DIR"
   fi
 fi
 
 cd "$ROOT"
 [[ -f docker-compose.yml && -f .env.example ]] || die "В $ROOT не найдены файлы docker-compose.yml и .env.example."
+created_env=0
 if [[ ! -f .env ]]; then
   cp .env.example .env
+  created_env=1
   log "Создан .env из шаблона."
+fi
+
+# Fresh installs are reachable by IP by default. Existing .env is never silently changed.
+if [[ "$created_env" -eq 1 ]]; then
+  requested_bind="${SERVICEFLOW_BIND_ADDRESS:-0.0.0.0}"
+  case "$requested_bind" in
+    127.0.0.1|0.0.0.0) ;;
+    *) die "SERVICEFLOW_BIND_ADDRESS должен быть 127.0.0.1 или 0.0.0.0." ;;
+  esac
+  tmp_env="$(mktemp "$PWD/.env.XXXXXX")"
+  awk -v value="$requested_bind" '
+    BEGIN { prefix="BIND_ADDRESS="; found=0 }
+    index($0,prefix)==1 { print prefix value; found=1; next }
+    { print }
+    END { if (!found) print prefix value }
+  ' .env > "$tmp_env"
+  chmod 600 "$tmp_env"
+  mv -f -- "$tmp_env" .env
+  log "Внешний доступ: BIND_ADDRESS=$requested_bind."
 fi
 
 ensure_secret() {
@@ -133,7 +155,14 @@ web_port="${web_port:-8080}"
 printf '\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
-echo "Локальный адрес: http://127.0.0.1:${web_port} (доступен только на сервере)"
+bind_address="$(sed -n 's/^BIND_ADDRESS=//p' .env | tail -n 1)"
+if [[ "$bind_address" == "0.0.0.0" ]]; then
+  echo "Адрес в локальной сети и интернете: http://<IP-АДРЕС-СЕРВЕРА>:$web_port"
+  echo "Для доступа извне разрешите TCP-порт $web_port в firewall VDS/провайдера."
+  echo "ВНИМАНИЕ: HTTP не шифрует логин, пароль и данные. Для постоянной эксплуатации настройте HTTPS."
+else
+  echo "Локальный адрес: http://127.0.0.1:$web_port (доступен только на сервере)."
+fi
 setup_token="$(sed -n 's/^SETUP_TOKEN=//p' .env | tail -n 1)"
 echo "Код первоначальной настройки: ${setup_token}"
 echo "Введите этот код на странице первого запуска. После создания администратора он больше не понадобится."
