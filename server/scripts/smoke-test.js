@@ -753,6 +753,19 @@ try{
   await call("/notifications/"+peerProcurementNotificationId+"/read",{method:"PATCH",token:scopedManagerLogin.token});
   const receivedByManager=await call("/procurement/"+peerProcurementRequest.id+"/confirm-received",{method:"POST",token:scopedManagerLogin.token});
   assert.equal(receivedByManager.status,"received","procurement.receive plus procurement.view_all allows receiving a colleague's request");
+  const procurementAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const procurementEvents=await procurementAuditDb.query(
+      "SELECT actor_id,action,details FROM activity_log WHERE organization_id=$1 AND entity_type='procurement' AND entity_id=$2 AND action IN ('procurement.request_created','procurement.status_changed','procurement.received_confirmed') ORDER BY created_at",
+      [initialized.organization.id,peerProcurementRequest.id]
+    );
+    assert.deepEqual(procurementEvents.rows.map(row=>row.action),["procurement.request_created","procurement.status_changed","procurement.received_confirmed"],"procurement request, decision and receipt are all recorded in order");
+    assert.equal(procurementEvents.rows[0].actor_id,assignedLogin.user.id,"procurement creation history identifies the requester");
+    assert.equal(procurementEvents.rows[0].details.itemName,"CI peer procurement visibility","procurement creation history records the item");
+    assert.equal(procurementEvents.rows[1].actor_id,login.user.id,"procurement status history identifies the reviewer");
+    assert.equal(procurementEvents.rows[1].details.status,"ready_for_pickup","procurement status history records the new status");
+    assert.equal(procurementEvents.rows[2].actor_id,scopedManagerLogin.user.id,"procurement receipt history identifies the confirmer");
+  }finally{await procurementAuditDb.end();}
   const managerTicketsWithViewAll=await call("/tickets",{token:scopedManagerLogin.token});
   assert.ok(managerTicketsWithViewAll.items.some(item=>item.id===ticket.id),"manager with tickets.view_all can see team tickets");
   await call("/tickets/"+ticket.id+"/reports",{method:"POST",token:scopedManagerLogin.token,expected:403,body:{workDone:"Peer task report",resolutionType:"fixed_onsite"}});
