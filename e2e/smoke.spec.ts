@@ -4,6 +4,7 @@ const setupToken = process.env.SERVICEFLOW_SETUP_TOKEN;
 const login = "browser-test-admin";
 const password = "browser-test-password";
 const ticketTitle = `E2E: проверка создания заявки ${Date.now()}`;
+const employeeLogin = `browser-test-employee-${Date.now()}`;
 
 test("первый запуск, вход, создание заявки, комментарий, принятие, смена статуса и адаптивность", async ({ page, browser }) => {
   expect(setupToken, "SERVICEFLOW_SETUP_TOKEN must be provided by the test environment").toBeTruthy();
@@ -83,7 +84,7 @@ test("первый запуск, вход, создание заявки, ком
   const employeeContext = await browser.newContext();
   const employeePage = await employeeContext.newPage();
   await employeePage.goto(inviteUrl);
-  await employeePage.getByLabel("Логин").fill("browser-test-employee");
+  await employeePage.getByLabel("Логин").fill(employeeLogin);
   await employeePage.getByLabel("Пароль").fill("browser-test-employee-password");
   await employeePage.getByRole("button", { name: "Принять приглашение" }).click();
   await expect(employeePage.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
