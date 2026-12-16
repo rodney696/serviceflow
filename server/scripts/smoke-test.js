@@ -75,6 +75,40 @@ try{
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
+
+  const authOrigin=`http://127.0.0.1:${port}`;
+  const cookieLoginResponse=await fetch(base+"/auth/login",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","Origin":authOrigin},
+    body:JSON.stringify({organizationSlug:slug,login:"admin",password})
+  });
+  assert.equal(cookieLoginResponse.status,200,"login creates a refresh session");
+  const initialSetCookie=cookieLoginResponse.headers.get("set-cookie")||"";
+  const initialCookie=initialSetCookie.split(";")[0];
+  assert.match(initialCookie,/^sf_refresh=/,"refresh token is stored in its own cookie");
+  assert.match(initialSetCookie,/HttpOnly/i,"refresh cookie is inaccessible to browser JavaScript");
+  assert.match(initialSetCookie,/SameSite=Lax/i,"refresh cookie uses SameSite=Lax");
+
+  const refreshResponse=await fetch(base+"/auth/refresh",{
+    method:"POST",headers:{Origin:authOrigin,Cookie:initialCookie}
+  });
+  assert.equal(refreshResponse.status,200,"active refresh token issues a new access token");
+  const refreshed=await refreshResponse.json();
+  assert.ok(refreshed.token);
+  const rotatedSetCookie=refreshResponse.headers.get("set-cookie")||"";
+  const rotatedCookie=rotatedSetCookie.split(";")[0];
+  assert.match(rotatedCookie,/^sf_refresh=/);
+  assert.notEqual(rotatedCookie,initialCookie,"refresh token rotates after use");
+  assert.equal((await call("/auth/me",{token:refreshed.token})).role,"admin");
+
+  const logoutResponse=await fetch(base+"/auth/logout",{
+    method:"POST",headers:{Origin:authOrigin,Cookie:rotatedCookie}
+  });
+  assert.equal(logoutResponse.status,200,"logout revokes the active refresh token");
+  const afterLogout=await fetch(base+"/auth/refresh",{
+    method:"POST",headers:{Origin:authOrigin,Cookie:rotatedCookie}
+  });
+  assert.equal(afterLogout.status,401,"a logged-out refresh token cannot create a new session");
   for(let attempt=0;attempt<10;attempt++){
     const response=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"198.51.100.40"},body:JSON.stringify({organizationSlug:slug,login:"admin",password:"incorrect-password"})});
     assert.equal(response.status,401,"failed login attempts are counted for the originating client IP");

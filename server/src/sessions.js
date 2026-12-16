@@ -76,7 +76,9 @@ export async function rotateRefreshSession(presentedToken,res){
     const session=found.rows[0];
     if(session.revoked_at){
       await client.query("ROLLBACK");
-      return {rotated:true};
+      if(session.rotated_at)return {rotated:true};
+      clearRefreshCookie(res);
+      return null;
     }
     if(new Date(session.expires_at).getTime()<=Date.now()||!session.is_active||!session.membership_active||
        Number(session.session_version)!==Number(session.current_session_version)){
@@ -96,7 +98,7 @@ export async function rotateRefreshSession(presentedToken,res){
       }
     }
     const nextToken=createRefreshToken();
-    await client.query("UPDATE refresh_sessions SET revoked_at=now(),last_used_at=now() WHERE id=$1",[session.id]);
+    await client.query("UPDATE refresh_sessions SET revoked_at=now(),rotated_at=now(),last_used_at=now() WHERE id=$1",[session.id]);
     await client.query(
       `INSERT INTO refresh_sessions(user_id,organization_id,family_id,token_hash,session_version,expires_at)
        VALUES($1,$2,$3,$4,$5,now()+($6::text||' days')::interval)`,

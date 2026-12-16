@@ -18,3 +18,5 @@ CREATE INDEX IF NOT EXISTS refresh_sessions_family_idx
   ON refresh_sessions(family_id);
 CREATE INDEX IF NOT EXISTS refresh_sessions_expiry_idx
   ON refresh_sessions(expires_at);
+
+ALTER TABLE refresh_sessions ADD COLUMN IF NOT EXISTS rotated_at timestamptz;
