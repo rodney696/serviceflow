@@ -55,7 +55,7 @@ test("первый запуск, вход, создание заявки, ком
   await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
 
   // Exercise the ticket detail and comment flow, not only ticket creation.
-  const ticketOpenName = new RegExp("^Открыть заявку №.*" + ticketTitle.replace(/[.*+?^\\x24{}()|[\\]\\\\]/g, "\\\\$&") + "$");
+  const ticketOpenName = new RegExp("^Открыть заявку №.*" + ticketTitle + "$");
   await page.getByRole("button", { name: ticketOpenName }).last().click();
   const ticketDialog = page.getByRole("dialog");
   await expect(ticketDialog.getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
