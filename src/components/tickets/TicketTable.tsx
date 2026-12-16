@@ -10,16 +10,16 @@ type TicketTableProps = {
 
 export function TicketTable({rows,onClaim,onOpen}:TicketTableProps) {
   return <div className="table-wrap"><table>
-    <thead><tr><th>Номер</th><th>Заявка</th><th>Объект</th><th>Статус</th><th>Исполнитель</th><th>Срок</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Номер</th><th scope="col">Заявка</th><th scope="col">Объект</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th><th scope="col">Действия</th></tr></thead>
     <tbody>{rows.map(ticket=><tr key={ticket.id}>
       <td className="ticket-id">#{ticket.number}</td>
-      <td><button className="ticket-open" onClick={()=>onOpen?.(ticket)}>{ticket.title}</button></td>
+      <td><button type="button" className="ticket-open" onClick={()=>onOpen?.(ticket)}>{ticket.title}</button></td>
       <td>{ticket.object_name||"—"}</td>
       <td><span className={"status "+(statusTone[ticket.status]||"gray")}>{statusNames[ticket.status]||ticket.status}</span></td>
       <td>{ticket.assignee_name||"Не назначен"}</td>
       <td>{ticket.deadline_at?new Date(ticket.deadline_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—"}</td>
       <td><div className="ticket-row-actions">
-        {ticket.status==="new"&&!ticket.assignee_name&&onClaim&&<button className="claim-button" onClick={()=>onClaim(ticket.id)}>Принять</button>}
+        {ticket.status==="new"&&!ticket.assignee_name&&onClaim&&<button type="button" className="claim-button" onClick={()=>onClaim(ticket.id)}>Принять</button>}
         {onOpen&&<button className="claim-button" onClick={()=>onOpen(ticket)}>Открыть</button>}
       </div></td>
     </tr>)}{rows.length===0&&<tr className="table-empty-row"><td colSpan={7}><EmptyState text="Пока пусто"/></td></tr>}</tbody>
