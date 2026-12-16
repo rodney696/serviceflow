@@ -812,6 +812,11 @@ try{
   assert.equal(isolatedTickets.items.length,0,"tickets must be isolated by organization");
   assert.equal(isolatedObjects.items.length,0,"objects must be isolated by organization");
   await call(`/objects/${object.id}`,{token:isolatedLogin.token,expected:404});
+  await call(`/objects/${object.id}/activity`,{token:isolatedLogin.token,expected:404});
+  await call(`/objects/${object.id}/comments`,{method:"POST",token:isolatedLogin.token,expected:404,body:{body:"Cross-organization comment must be rejected"}});
+  await call(`/maintenance/plans/${maintenancePlan.id}/visits`,{token:isolatedLogin.token,expected:200});
+  const foreignMaintenanceVisits=await call(`/maintenance/plans/${maintenancePlan.id}/visits`,{token:isolatedLogin.token});
+  assert.equal(foreignMaintenanceVisits.items.length,0,"maintenance visit history is isolated by organization");
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:isolatedLogin.token,expected:404,body:{plannedAt,deadlineAt}});
   await call(`/objects/${object.id}/documents`,{token:isolatedLogin.token,expected:404});
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:isolatedLogin.token,expected:404});
