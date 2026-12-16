@@ -40,7 +40,7 @@ jobs:
         with:
           node-version: 22
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
       - name: Build frontend
@@ -72,7 +72,7 @@ jobs:
           '
       - name: Install API dependencies
         working-directory: server
-        run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
+        run: npm ci --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
       - name: Audit API production dependencies
         working-directory: server
         run: npm audit --omit=dev --audit-level=high
