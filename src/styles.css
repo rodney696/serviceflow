@@ -1594,3 +1594,44 @@ button,input,select,textarea{
     flex:1 1 140px;
   }
 }
+
+
+/* Prevent long device labels, dates, and feedback titles from widening mobile panels. */
+.settings-module-option{
+  min-width:0;
+}
+.settings-module-option>span{
+  flex:1 1 auto;
+  min-width:0;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.settings-module-option>span>b,
+.settings-module-option>span>small{
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+.settings-module-option>button{
+  flex:0 1 auto;
+  min-width:0;
+  max-width:100%;
+  white-space:normal;
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+.feedback-copy b{
+  min-width:0;
+  overflow-wrap:anywhere;
+  word-break:normal;
+}
+@media(max-width:380px){
+  .settings-module-option{
+    gap:9px;
+    padding:11px 10px;
+  }
+  .settings-module-option>button{
+    max-width:42%;
+    font-size:10px;
+    line-height:1.3;
+  }
+}
