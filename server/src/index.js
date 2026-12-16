@@ -1424,18 +1424,18 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   const v=parsed.data;
   if(v.objectId){
     const object=await query(
-      \`SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
-       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))\`,
+      `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
+       AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
       [v.objectId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!object.rowCount)return res.status(400).json({error:"Объект недоступен или не найден"});
   }
   if(v.ticketId){
     const ticket=await query(
-      \`SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+      `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
        AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL
-         OR serviceflow_can_access_object($2,$4,t.object_id))\`,
+         OR serviceflow_can_access_object($2,$4,t.object_id))`,
       [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
     );
     if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
@@ -1444,8 +1444,8 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      \`INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at\`,
+      `INSERT INTO procurement_requests(organization_id,requested_by,object_id,ticket_id,item_name,quantity,unit,reason,comment)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,item_name,quantity,unit,reason,status,created_at`,
       [req.user.organization_id,req.user.id,v.objectId||null,v.ticketId||null,v.itemName,v.quantity,v.unit||"шт.",v.reason,v.comment||""]
     );
     await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новый запрос на оборудование',$2,'procurement',$3)",
@@ -1465,12 +1465,12 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      \`UPDATE procurement_requests SET status='received',updated_at=now()
+      `UPDATE procurement_requests SET status='received',updated_at=now()
        WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
          AND ((requested_by=$3 AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)))))
            OR ($5::boolean
              AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
-       RETURNING id,status,requested_by,item_name\`,
+       RETURNING id,status,requested_by,item_name`,
       [req.params.id,req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
     );
     if(!result.rowCount){
@@ -1505,11 +1505,11 @@ app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), req
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      \`UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
+      `UPDATE procurement_requests SET status=$1,pickup_location=COALESCE($2,pickup_location),
         responsible_name=COALESCE($3,responsible_name),decision_comment=COALESCE($4,decision_comment),updated_at=now()
        WHERE id=$5 AND organization_id=$6
          AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $7='admin' OR serviceflow_can_access_object($6,$8,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))
-       RETURNING id,requested_by,item_name,status\`,
+       RETURNING id,requested_by,item_name,status`,
       [v.status,v.pickupLocation??null,v.responsibleName??null,v.decisionComment??null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!result.rowCount){
