@@ -32,17 +32,12 @@ ServiceFlow web :8080 -> API :3000 -> PostgreSQL :5432
 4. Запускает ServiceFlow и Caddy.
 5. Показывает защищённый URL и одноразовый `SETUP_TOKEN`.
 
-Можно заранее передать адрес без интерактивного вопроса:
-
-```bash
-SERVICEFLOW_HOST=service.example.com curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh | sudo -E bash
-```
-
-При запуске через pipe переменная должна быть экспортирована в окружение команды bash. Пример для root:
+Можно заранее передать адрес без интерактивного вопроса (команда выполняется от root):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh | SERVICEFLOW_HOST=service.example.com bash
 ```
+
 
 ## Сертификаты
 
