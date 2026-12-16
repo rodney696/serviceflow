@@ -13,6 +13,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Clear stale Docker Hub credentials
@@ -328,6 +329,7 @@ jobs:
           docker compose logs --tail=100
           exit 1
       - name: Install Chromium for browser tests
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium
       - name: Run real browser smoke tests
         env:
