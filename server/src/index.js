@@ -876,44 +876,100 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
 });
 
 app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
-  const result=await query(
-    `UPDATE tickets SET assignee_id=$1,status='accepted',updated_at=now()
-     WHERE id=$2 AND organization_id=$3 AND status='new' AND assignee_id IS NULL
-     RETURNING id,status,assignee_id`,
-    [req.user.id,req.params.id,req.user.organization_id]
-  );
-  if(!result.rowCount) return res.status(409).json({error:"Заявка уже принята другим сотрудником или недоступна"});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.claimed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromStatus:"new",toStatus:"accepted",assigneeId:req.user.id})]);
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      `UPDATE tickets SET assignee_id=$1,status='accepted',updated_at=now()
+       WHERE id=$2 AND organization_id=$3 AND status='new' AND assignee_id IS NULL
+       RETURNING id,status,assignee_id`,
+      [req.user.id,req.params.id,req.user.organization_id]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Заявка уже принята другим сотрудником или недоступна"});
+    }
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.claimed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromStatus:"new",toStatus:"accepted",assigneeId:req.user.id})]
+    );
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({assigneeId:z.string().uuid().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректного исполнителя"});
-  const ticket=await query("SELECT id,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
-  if(!ticket.rowCount)return res.status(404).json({error:"Заявка не найдена"});
-  if(["completed","cancelled"].includes(ticket.rows[0].status))return res.status(409).json({error:"Нельзя менять исполнителя завершённой или отменённой заявки"});
-  if(!parsed.data.assigneeId&&["in_progress","waiting_equipment"].includes(ticket.rows[0].status))return res.status(409).json({error:"Сначала назначьте другого исполнителя или измените статус заявки"});
-  if(parsed.data.assigneeId){
-    const member=await query(
-      "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true AND (m.role='admin' OR (m.permissions @> '{\"tickets.view\":true}'::jsonb)) AND serviceflow_can_access_object($2,$1,$3)",
-      [parsed.data.assigneeId,req.user.organization_id,ticket.rows[0].object_id]
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const ticket=await client.query(
+      "SELECT id,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
     );
-    if(!member.rowCount)return res.status(400).json({error:"Исполнитель не найден, не имеет права просматривать заявки, заблокирован или не имеет доступа к объекту"});
+    if(!ticket.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Заявка не найдена"});
+    }
+    const current=ticket.rows[0];
+    if(["completed","cancelled"].includes(current.status)){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Нельзя менять исполнителя завершённой или отменённой заявки"});
+    }
+    if(!parsed.data.assigneeId&&["in_progress","waiting_equipment"].includes(current.status)){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Сначала назначьте другого исполнителя или измените статус заявки"});
+    }
+    if(parsed.data.assigneeId){
+      const member=await client.query(
+        "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true AND (m.role='admin' OR (m.permissions @> '{\"tickets.view\":true}'::jsonb)) AND serviceflow_can_access_object($2,$1,$3)",
+        [parsed.data.assigneeId,req.user.organization_id,current.object_id]
+      );
+      if(!member.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(400).json({error:"Исполнитель не найден, не имеет права просматривать заявки, заблокирован или не имеет доступа к объекту"});
+      }
+    }
+    const result=await client.query(
+      `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
+       WHERE id=$2 AND organization_id=$3 AND assignee_id IS NOT DISTINCT FROM $4::uuid AND status=$5
+       RETURNING id,status,assignee_id`,
+      [parsed.data.assigneeId,req.params.id,req.user.organization_id,current.assignee_id,current.status]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Заявка уже изменилась другим сотрудником. Обновите карточку и повторите назначение."});
+    }
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromAssigneeId:current.assignee_id,toAssigneeId:parsed.data.assigneeId,fromStatus:current.status,toStatus:result.rows[0].status})]
+    );
+    if(current.assignee_id&&current.assignee_id!==parsed.data.assigneeId){
+      await client.query(
+        "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Изменён исполнитель заявки','Вас сняли с исполнения заявки','ticket',$3)",
+        [req.user.organization_id,current.assignee_id,req.params.id]
+      );
+    }
+    if(parsed.data.assigneeId&&current.assignee_id!==parsed.data.assigneeId){
+      await client.query(
+        "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",
+        [req.user.organization_id,parsed.data.assigneeId,req.params.id]
+      );
+    }
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
   }
-  const result=await query(
-    `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
-     WHERE id=$2 AND organization_id=$3 AND assignee_id IS NOT DISTINCT FROM $4::uuid AND status=$5
-     RETURNING id,status,assignee_id`,
-    [parsed.data.assigneeId,req.params.id,req.user.organization_id,ticket.rows[0].assignee_id,ticket.rows[0].status]
-  );
-  if(!result.rowCount)return res.status(409).json({error:"Заявка уже изменилась другим сотрудником. Обновите карточку и повторите назначение."});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromAssigneeId:ticket.rows[0].assignee_id,toAssigneeId:parsed.data.assigneeId,fromStatus:ticket.rows[0].status,toStatus:result.rows[0].status})]);
-  if(ticket.rows[0].assignee_id&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Изменён исполнитель заявки','Вас сняли с исполнения заявки','ticket',$3)",[req.user.organization_id,ticket.rows[0].assignee_id,req.params.id]);
-  if(parsed.data.assigneeId&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Назначена заявка','Вам назначена заявка','ticket',$3)",[req.user.organization_id,parsed.data.assigneeId,req.params.id]);
-  res.json(result.rows[0]);
 });
 
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
