@@ -395,6 +395,10 @@ try{
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
       ["Isolated CI Organization","isolated-ci"]
     );
+    await database.query(
+      "INSERT INTO organization_settings(organization_id,modules) VALUES($1,$2::jsonb)",
+      [organization.rows[0].id,JSON.stringify({maintenance:true,procurement:true,documents:true,feedback:true,reports:false,calendar:true})]
+    );
     const passwordHash=await bcrypt.hash("Isolated-CI-Password-2026!",12);
     const isolatedUser=await database.query(
       "INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",
