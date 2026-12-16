@@ -9,7 +9,7 @@ type TicketTableProps = {
 };
 
 export function TicketTable({rows,onClaim,onOpen}:TicketTableProps) {
-  return <div className="table-wrap"><table>
+  return <div className="table-wrap" role="region" aria-label="Таблица заявок" tabIndex={0}><table>
     <thead><tr><th scope="col">Номер</th><th scope="col">Заявка</th><th scope="col">Объект</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th><th scope="col">Действия</th></tr></thead>
     <tbody>{rows.map(ticket=><tr key={ticket.id}>
       <td className="ticket-id">#{ticket.number}</td>
