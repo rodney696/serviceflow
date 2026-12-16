@@ -354,6 +354,23 @@ try{
   const invitationOne=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker One",role:"employee"}});
   const invitationTwo=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{fullName:"CI Worker Two",role:"employee"}});
   const workerOne=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationOne.invitePath.split("token=")[1],login:"ci-worker-one",password:"x"}});
+  const invitationAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const createdEvent=await invitationAuditDb.query(
+      "SELECT actor_id,details FROM activity_log WHERE organization_id=$1 AND action='user.invitation_created' AND entity_id=$2",
+      [initialized.organization.id,invitationOne.id]
+    );
+    assert.equal(createdEvent.rowCount,1,"creating an invitation is recorded in the activity history");
+    assert.equal(createdEvent.rows[0].actor_id,initialized.user.id,"the invitation history identifies its creator");
+    assert.equal(createdEvent.rows[0].details.fullName,"CI Worker One","the invitation history records the invited employee");
+    const acceptedEvent=await invitationAuditDb.query(
+      "SELECT actor_id,entity_id,details FROM activity_log WHERE organization_id=$1 AND action='user.invitation_accepted' AND details->>'invitationId'=$2",
+      [initialized.organization.id,invitationOne.id]
+    );
+    assert.equal(acceptedEvent.rowCount,1,"accepting an invitation is recorded in the activity history");
+    assert.equal(acceptedEvent.rows[0].actor_id,workerOne.user.id,"the acceptance history identifies the new account");
+    assert.equal(acceptedEvent.rows[0].entity_id,workerOne.user.id,"the acceptance event is linked to the created employee");
+  }finally{await invitationAuditDb.end();}
   const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
   await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:false}});
   await call("/auth/me",{token:workerOne.token,expected:401});
