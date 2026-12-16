@@ -165,7 +165,7 @@ trap - EXIT
 log "Проверяю конфигурацию Docker Compose."
 docker compose -f docker-compose.yml config --quiet
 log "Проверяю синтаксис конфигурации Caddy."
-docker compose -f docker-compose.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.yml run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile
 log "Собираю и запускаю ServiceFlow."
 docker compose -f docker-compose.yml up -d --build
 
