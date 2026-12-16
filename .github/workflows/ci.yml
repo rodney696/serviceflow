@@ -39,10 +39,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Generate reproducible npm lockfiles
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix server
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
       - name: Audit frontend dependencies
@@ -309,12 +305,3 @@ jobs:
       - name: Clean up PostgreSQL service
         if: always()
         run: docker rm -f serviceflow-ci-postgres >/dev/null 2>&1 || true
-      - name: Export generated lockfiles for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: serviceflow-npm-lockfiles
-          path: |
-            package-lock.json
-            server/package-lock.json
-          if-no-files-found: error
-          retention-days: 1
