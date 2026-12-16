@@ -438,7 +438,16 @@ try{
   await call(`/tickets/${cancelledTicket.id}/status`,{method:"PATCH",token:login.token,body:{status:"cancelled",nonCompletionReason:cancellationReason}});
   await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:true}}});
   const reportDate=new Date().toISOString().slice(0,10);
+  const completedDuringPeriodTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI completion date report",description:"Verify completion date differs from creation date",objectId:object.id,priority:"normal"
+  }});
+  const completionDateDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await completionDateDb.query("UPDATE tickets SET created_at=$1::date - interval '1 day' WHERE id=$2",[reportDate,completedDuringPeriodTicket.id]);
+  }finally{await completionDateDb.end();}
+  await call(`/tickets/${completedDuringPeriodTicket.id}/status`,{method:"PATCH",token:login.token,body:{status:"completed"}});
   const periodReport=await call(`/reports/summary?from=${reportDate}&to=${reportDate}`,{token:login.token});
+  assert.ok(periodReport.completed_in_period>=1,"period report counts tickets completed in the selected period even when they were created earlier");
   assert.ok(periodReport.non_completion_reasons.some(item=>item.reason===cancellationReason),"period report includes the reason a ticket was not completed");
   const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI restricted object",address:"Restricted street 2",notes:"Object scope smoke test"
