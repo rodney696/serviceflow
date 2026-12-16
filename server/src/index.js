@@ -1483,6 +1483,7 @@ app.post("/api/push/subscriptions",requireAuth,async(req,res)=>{
 });
 
 app.delete("/api/push/subscriptions/:id",requireAuth,async(req,res)=>{
+  if(!z.string().uuid().safeParse(req.params.id).success)return res.status(404).json({error:"Подписка устройства не найдена"});
   const result=await query(
     `UPDATE push_subscriptions SET disabled_at=now()
      WHERE id=$1 AND organization_id=$2 AND user_id=$3 AND disabled_at IS NULL

@@ -34,7 +34,9 @@ test("push worker sends a generic payload only to subscriptions allowed by its v
   assert.equal(configured,1);
   assert.equal(sent,1);
   assert.ok(calls.some(call=>call.sql.includes("SET status='sent'")));
-  assert.ok(calls.find(call=>call.sql.includes("FROM notifications n")).sql.includes("serviceflow_can_access_object"));
+  const visibilityQuery=calls.find(call=>call.sql.includes("FROM notifications n")).sql;
+  assert.ok(visibilityQuery.includes("serviceflow_can_access_object"));
+  assert.ok(visibilityQuery.includes("np.preferences->>n.category"),"delivery honors each employee notification category preferences");
   await worker.stop();
 });
 
