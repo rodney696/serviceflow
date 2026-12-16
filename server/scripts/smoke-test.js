@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import pg from "pg";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
+import { createPushDeliveryWorker } from "../src/push-delivery.js";
 
 const port=Number(process.env.SMOKE_PORT||3199);
 const uploadRoot=await fs.mkdtemp("/tmp/serviceflow-smoke-uploads-");
@@ -293,6 +295,41 @@ try{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
   assert.ok(ticket.id);
+  const pushIntegrationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const endpoint="https://fcm.googleapis.com/fcm/send/serviceflow-ci-"+randomUUID();
+    const subscription=await pushIntegrationDb.query(
+      `INSERT INTO push_subscriptions(organization_id,user_id,endpoint,p256dh,auth,device_label)
+       VALUES($1,$2,$3,$4,$5,'CI mock device') RETURNING id`,
+      [initialized.organization.id,login.user.id,endpoint,Buffer.alloc(65,7).toString("base64url"),Buffer.alloc(16,8).toString("base64url")]
+    );
+    const pushNotification=await pushIntegrationDb.query(
+      `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
+       VALUES($1,NULL,'PRIVATE CI ticket title','Private ticket details','ticket',$2) RETURNING id`,
+      [initialized.organization.id,ticket.id]
+    );
+    let sentPayload="";
+    const mockPushSender={
+      setVapidDetails(){},
+      async sendNotification(_subscription,payload){sentPayload=payload;}
+    };
+    const pushWorker=createPushDeliveryWorker({
+      database:pushIntegrationDb,sender:mockPushSender,
+      env:{VAPID_PUBLIC_KEY:"mock-public",VAPID_PRIVATE_KEY:"mock-private",VAPID_SUBJECT:"mailto:ci@example.com"},
+      logger:{error(){}}
+    });
+    await pushWorker.processNotification(pushNotification.rows[0].id);
+    assert.ok(sentPayload,"push worker sends an eligible notification through the mock sender");
+    assert.equal(sentPayload.includes("PRIVATE CI ticket title"),false,"push payload does not expose notification titles");
+    assert.equal(sentPayload.includes("Private ticket details"),false,"push payload does not expose notification bodies");
+    const delivered=await pushIntegrationDb.query(
+      "SELECT status FROM push_notification_deliveries WHERE notification_id=$1 AND subscription_id=$2",
+      [pushNotification.rows[0].id,subscription.rows[0].id]
+    );
+    assert.equal(delivered.rows[0]?.status,"sent","eligible push delivery is persisted as sent");
+    await pushIntegrationDb.query("DELETE FROM push_subscriptions WHERE id=$1",[subscription.rows[0].id]);
+    await pushWorker.stop();
+  }finally{await pushIntegrationDb.end();}
   const ticketHistory=await call(`/tickets/${ticket.id}/history`,{token:login.token});
   assert.ok(ticketHistory.items.some(event=>event.action==="ticket.created"&&event.actor_name==="Администратор"),"ticket history shows who created it");
 

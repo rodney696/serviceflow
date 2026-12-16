@@ -170,7 +170,7 @@ export function createPushDeliveryWorker({database=pool,sender=webpush,env=proce
     timer=null;
     if(activeRun)await activeRun.catch(()=>{});
   }
-  return {start,stop,runOnce};
+  return {start,stop,runOnce,processNotification};
 }
 const worker=createPushDeliveryWorker();
 export const startPushDeliveryWorker=()=>worker.start();
