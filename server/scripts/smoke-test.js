@@ -402,7 +402,7 @@ try{
     );
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
-      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true,"documents.view":true,"documents.upload":true,"documents.delete":true,"users.view":true,"users.manage":true,"users.manage_permissions":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true})]
+      [organization.rows[0].id,isolatedUser.rows[0].id,JSON.stringify({"tickets.view":true,"tickets.edit":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"documents.delete":true,"users.view":true,"users.manage":true,"users.manage_permissions":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true})]
     );
   }finally{await database.end();}
 
