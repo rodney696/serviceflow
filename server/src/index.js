@@ -19,15 +19,15 @@ import ticketCollaborationRouter from "./ticket-collaboration.js";
 const runtimeConfig = validateEnvironment();
 
 const defaultRolePermissions = {
-  employee: {"tickets.view":true,"tickets.view_all":false,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
-  dispatcher: {"tickets.view":true,"tickets.view_all":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-  manager: {"tickets.view":true,"tickets.view_all":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
+  employee: {"tickets.view":true,"tickets.view_all":false,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.view_all":false,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
+  dispatcher: {"tickets.view":true,"tickets.view_all":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
+  manager: {"tickets.view":true,"tickets.view_all":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true}
 };
 const allowedPermissionKeys = new Set([
   "tickets.view","tickets.view_all","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage",
   "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
-  "procurement.view","procurement.create","procurement.review","procurement.receive",
+  "procurement.view","procurement.view_all","procurement.create","procurement.review","procurement.receive",
   "maintenance.view","maintenance.manage","maintenance.complete"
 ]);
 const app = express();
@@ -100,6 +100,9 @@ function isPathInside(root,candidate){
 
 function hasTeamTicketAccess(user){
   return user?.role==="admin"||(user?.permissions?.["tickets.view"]===true&&user?.permissions?.["tickets.view_all"]===true);
+}
+function hasTeamProcurementAccess(user){
+  return user?.role==="admin"||(user?.permissions?.["procurement.view"]===true&&user?.permissions?.["procurement.view_all"]===true);
 }
 async function requireTicketVisibility(req,res,next){
   const result=await query(
@@ -1245,11 +1248,11 @@ app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePe
      JOIN users u ON u.id=p.requested_by
      LEFT JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
      LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
-     WHERE p.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR p.requested_by=$2)
+     WHERE p.organization_id=$1 AND ($4::boolean OR p.requested_by=$2)
        AND (COALESCE(p.object_id,t.object_id) IS NULL OR $3='admin'
          OR serviceflow_can_access_object($1,$2,COALESCE(p.object_id,t.object_id)))
      ORDER BY p.created_at DESC LIMIT 300`,
-    [req.user.organization_id,req.user.id,req.user.role]
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
   );
   res.json({items:result.rows});
 });
@@ -1299,10 +1302,10 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
     `UPDATE procurement_requests SET status='received',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status='ready_for_pickup'
        AND ((requested_by=$3 AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)))))
-         OR ($4 IN ('admin','manager','dispatcher')
+         OR ($5::boolean
            AND (COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(object_id,(SELECT t.object_id FROM tickets t WHERE t.id=procurement_requests.ticket_id AND t.organization_id=procurement_requests.organization_id))))))
      RETURNING id,status,requested_by,item_name`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role]
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
   );
   if(!result.rowCount)return res.status(409).json({error:"Запрос не найден, недоступен или оборудование ещё не готово к получению"});
   await query(
@@ -1353,9 +1356,9 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
            AND ($3='admin' OR t.object_id IS NULL
              OR serviceflow_can_access_object($1,$2,t.object_id))))
          OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($4::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$2) AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
-         OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($3 IN ('admin','manager','dispatcher') OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
+         OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($6::boolean OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
      ORDER BY n.created_at DESC LIMIT 50`,
-    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user)]
+    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user)]
   );
   res.json({items:result.rows});
 });
@@ -1371,8 +1374,8 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
        OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($5::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$3) AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
-       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($4 IN ('admin','manager','dispatcher') OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user)]
+       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($7::boolean OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user)]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
   if(found.rows[0].user_id===null){
