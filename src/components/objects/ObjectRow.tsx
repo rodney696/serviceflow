@@ -9,8 +9,8 @@ type ObjectRowProps = {
 
 export function ObjectRow({name,address,notes,onClick}:ObjectRowProps) {
   return <button type="button" className="object-row object-row-button" onClick={onClick}>
-    <div className="object-thumb">{name.slice(0,1).toUpperCase()}</div>
-    <div className="object-copy"><b>{name}</b><span><MapPin size={12}/>{address}{notes?" · "+notes:""}</span></div>
+    <span className="object-thumb">{name.slice(0,1).toUpperCase()}</span>
+    <span className="object-copy"><b>{name}</b><span><MapPin size={12}/>{address}{notes?" · "+notes:""}</span></span>
     <ArrowUpRight size={15}/>
   </button>;
 }
