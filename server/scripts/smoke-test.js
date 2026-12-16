@@ -188,6 +188,21 @@ try{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
   }});
   assert.ok(object.id);
+  const objectCreationAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const objectCreationAudit=await objectCreationAuditDb.query(
+      "SELECT actor_id,details FROM activity_log WHERE organization_id=$1 AND action='object.created' AND entity_id=$2 ORDER BY created_at DESC LIMIT 1",
+      [initialized.organization.id,object.id]
+    );
+    assert.equal(objectCreationAudit.rowCount,1,"object creation is recorded in the activity history");
+    assert.equal(objectCreationAudit.rows[0].actor_id,login.user.id,"object creation history records the acting administrator");
+    assert.equal(objectCreationAudit.rows[0].details.name,object.name,"object creation history records the object name");
+    const objectCreationNotification=await objectCreationAuditDb.query(
+      "SELECT id FROM notifications WHERE organization_id=$1 AND entity_type='object' AND entity_id=$2 AND title='Добавлен новый объект' LIMIT 1",
+      [initialized.organization.id,object.id]
+    );
+    assert.equal(objectCreationNotification.rowCount,1,"object creation notification is saved with the new object");
+  }finally{await objectCreationAuditDb.end();}
   const objectComment=await call("/objects/"+object.id+"/comments",{method:"POST",token:login.token,expected:201,body:{body:"Object comment smoke test"}});
   assert.equal(objectComment.body,"Object comment smoke test");
   const objectCommentActivity=await call("/objects/"+object.id+"/activity",{token:login.token});
