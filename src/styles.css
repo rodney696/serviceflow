@@ -1691,3 +1691,12 @@ button,input,select,textarea{
   .procurement-table-wrap td:nth-child(4),
   .procurement-table-wrap td:nth-child(6){width:150px;max-width:150px}
 }
+
+
+/* Keep notification actions and timestamps inside narrow phone layouts. */
+@media(max-width:560px){
+  .notification-row{flex-wrap:wrap;align-items:flex-start}
+  .notification-row .event-copy{flex:1 1 calc(100% - 48px);min-width:0}
+  .notification-row>time{margin-left:43px;white-space:normal;overflow-wrap:anywhere}
+  .notification-row .notification-read{min-height:40px;margin-left:auto;white-space:normal}
+}
