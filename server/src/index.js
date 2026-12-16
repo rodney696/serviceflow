@@ -1206,6 +1206,8 @@ app.post("/api/users", requireAuth, requirePermission("users.invite"), async (re
     await client.query("BEGIN");
     const created=await client.query("INSERT INTO users(username,email,full_name,password_hash) VALUES($1,NULL,$2,$3) RETURNING id,username,full_name",[parsed.data.login,parsed.data.fullName,hash]);
     const member=await client.query("INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4) RETURNING role",[req.user.organization_id,created.rows[0].id,parsed.data.role,JSON.stringify(permissions)]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.created','user',$3,$4)",
+      [req.user.organization_id,req.user.id,created.rows[0].id,JSON.stringify({login:created.rows[0].username,fullName:created.rows[0].full_name,role:member.rows[0].role})]);
     await client.query("COMMIT");
     res.status(201).json({...created.rows[0],role:member.rows[0].role});
   }catch(error){
