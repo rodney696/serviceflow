@@ -1664,3 +1664,30 @@ button,input,select,textarea{
   word-break:normal;
   line-height:1.4;
 }
+
+
+/* Keep long procurement values readable without widening the page on phones. */
+.procurement-table-wrap table{
+  min-width:760px;
+}
+.procurement-table-wrap td:nth-child(1),
+.procurement-table-wrap td:nth-child(2),
+.procurement-table-wrap td:nth-child(4),
+.procurement-table-wrap td:nth-child(6){
+  white-space:normal;
+  overflow-wrap:anywhere;
+  word-break:normal;
+  vertical-align:top;
+}
+.procurement-table-wrap td:nth-child(1){width:220px;max-width:220px}
+.procurement-table-wrap td:nth-child(2){width:170px;max-width:170px}
+.procurement-table-wrap td:nth-child(4){width:150px;max-width:150px}
+.procurement-table-wrap td:nth-child(6){width:190px;max-width:190px}
+.procurement-table-wrap .table-sub{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.procurement-table-wrap .inline-status{max-width:100%;width:100%;min-width:0}
+@media(max-width:700px){
+  .procurement-table-wrap td:nth-child(1){width:200px;max-width:200px}
+  .procurement-table-wrap td:nth-child(2),
+  .procurement-table-wrap td:nth-child(4),
+  .procurement-table-wrap td:nth-child(6){width:150px;max-width:150px}
+}
