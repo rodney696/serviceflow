@@ -725,7 +725,18 @@ try{
     await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[visibleCustomer.id,initialized.organization.id,object.id]);
     await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[hiddenCustomer.id,initialized.organization.id,restrictedObject.id]);
   }finally{await customerScopeDb.end();}
-  await call(`/customers/${visibleCustomer.id}/contacts`,{method:"POST",token:login.token,expected:201,body:{fullName:"Visible Customer Contact",position:"Dispatcher"}});
+  const visibleCustomerContact=await call(`/customers/${visibleCustomer.id}/contacts`,{method:"POST",token:login.token,expected:201,body:{fullName:"Visible Customer Contact",position:"Dispatcher"}});
+  const customerAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const customerEvents=await customerAuditDb.query(
+      "SELECT actor_id,action,entity_id,details FROM activity_log WHERE organization_id=$1 AND entity_type='customer' AND entity_id=$2 AND action IN ('customer.created','customer.contact_created') ORDER BY created_at",
+      [initialized.organization.id,visibleCustomer.id]
+    );
+    assert.deepEqual(customerEvents.rows.map(row=>row.action),["customer.created","customer.contact_created"],"customer and responsible contact creation are recorded in history");
+    assert.ok(customerEvents.rows.every(row=>row.actor_id===login.user.id),"customer history records the acting administrator");
+    assert.equal(customerEvents.rows[0].details.name,visibleCustomer.name,"customer history records the customer name");
+    assert.equal(customerEvents.rows[1].details.contactId,visibleCustomerContact.id,"contact history links the created responsible person");
+  }finally{await customerAuditDb.end();}
   const assignedCustomers=await call("/customers",{token:assignedLogin.token});
   const visibleCustomerForEmployee=assignedCustomers.items.find(customer=>customer.id===visibleCustomer.id);
   assert.ok(visibleCustomerForEmployee,"employee can see a customer linked to an accessible object");
