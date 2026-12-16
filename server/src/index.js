@@ -891,10 +891,10 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
       [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null]
     );
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,result.rows[0].id,contactId]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",[req.user.organization_id,result.rows[0].name,result.rows[0].id]);
     await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",[req.user.organization_id,result.rows[0].name,result.rows[0].id]);
   res.status(201).json(result.rows[0]);
 });
 
