@@ -1376,14 +1376,26 @@ button,input,select,textarea{
 }
 
 
-/* Keep the employee directory usable when names and action buttons are long. */
-@media(max-width:640px){
+/* Keep employee and object directory rows readable on tablets and phones. */
+@media(max-width:850px){
   .objects-panel>.object-row{
     flex-wrap:wrap;
     row-gap:8px;
   }
   .objects-panel>.object-row>.object-copy{
     flex:1 1 calc(100% - 48px);
+    min-width:0;
+  }
+  .objects-panel>.object-row>.object-copy b,
+  .objects-panel>.object-row>.object-copy span{
+    white-space:normal;
+    overflow:visible;
+    text-overflow:clip;
+    overflow-wrap:anywhere;
+  }
+  .objects-panel>.object-row>.object-copy span{
+    min-width:0;
+    flex-wrap:wrap;
   }
   .objects-panel>.object-row>.status,
   .objects-panel>.object-row>.claim-button{
