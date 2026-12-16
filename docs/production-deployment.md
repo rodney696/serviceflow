@@ -58,7 +58,7 @@ IP-сертификаты Let's Encrypt короткоживущие. Поэто
 ```bash
 cd /opt/serviceflow
 bash scripts/configure-https.sh service.example.com "$(sed -n 's/^ACME_EMAIL=//p' .env | tail -n 1)" Caddyfile
-docker compose up -d caddy
+docker compose restart caddy
 ```
 
 После получения сертификата используйте `https://service.example.com`. Не удаляйте volumes и не выполняйте `docker compose down -v`: там хранятся данные приложения и состояние сертификатов.
