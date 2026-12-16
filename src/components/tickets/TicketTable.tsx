@@ -20,7 +20,7 @@ export function TicketTable({rows,onClaim,onOpen}:TicketTableProps) {
       <td>{ticket.deadline_at?new Date(ticket.deadline_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—"}</td>
       <td><div className="ticket-row-actions">
         {ticket.status==="new"&&!ticket.assignee_name&&onClaim&&<button type="button" className="claim-button" onClick={()=>onClaim(ticket.id)}>Принять</button>}
-        {onOpen&&<button className="claim-button" onClick={()=>onOpen(ticket)}>Открыть</button>}
+        {onOpen&&<button type="button" className="claim-button" onClick={()=>onOpen(ticket)}>Открыть</button>}
       </div></td>
     </tr>)}{rows.length===0&&<tr className="table-empty-row"><td colSpan={7}><EmptyState text="Пока пусто"/></td></tr>}</tbody>
   </table></div>;
