@@ -173,6 +173,16 @@ try{
   await call("/reports/summary",{token:login.token});
   await call("/procurement",{token:login.token,expected:404});
   await call("/settings/modules",{method:"PATCH",token:login.token,body:{modules:{reports:false,procurement:true,maintenance:true}}});
+  const moduleHistoryDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const moduleHistory=await moduleHistoryDb.query(
+      "SELECT details FROM activity_log WHERE organization_id=$1 AND action='organization.modules_updated' ORDER BY created_at DESC LIMIT 1",
+      [initialized.organization.id]
+    );
+    assert.equal(moduleHistory.rowCount,1,"module updates are recorded in the activity history");
+    assert.equal(moduleHistory.rows[0].details.modules.reports,false,"the activity record stores the committed module settings");
+    assert.equal(moduleHistory.rows[0].details.modules.procurement,true,"the activity record reflects the final module state");
+  }finally{await moduleHistoryDb.end();}
 
   const object=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
