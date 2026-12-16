@@ -141,6 +141,7 @@ export default function App(){
   const [rolePermissionLoaded,setRolePermissionLoaded]=useState(false);
   const [pickupTarget,setPickupTarget]=useState<Purchase|null>(null);
   const [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);
+  const [assigningTicketId,setAssigningTicketId]=useState<string|null>(null);
   const [scheduleDraft,setScheduleDraft]=useState({plannedAt:"",deadlineAt:""});
   const [ticketReports,setTicketReports]=useState<any[]>([]);
   const [ticketHistory,setTicketHistory]=useState<any[]>([]);
@@ -413,14 +414,26 @@ export default function App(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отметить уведомление прочитанным");}
   }
   async function assignTicket(assigneeId:string){
-    if(!selectedTicket)return;
+    if(!selectedTicket||assigningTicketId===selectedTicket.id)return;
+    const ticketId=selectedTicket.id;
+    setAssigningTicketId(ticketId);
     try{
-      const data=await request("/tickets/"+selectedTicket.id+"/assignee",token,{method:"PATCH",body:JSON.stringify({assigneeId:assigneeId||null})});
+      const data=await request("/tickets/"+ticketId+"/assignee",token,{method:"PATCH",body:JSON.stringify({assigneeId:assigneeId||null})});
       const selected=employees.find(e=>e.id===data.assignee_id);
       const updated={...selectedTicket,assignee_id:data.assignee_id,assignee_name:selected?.full_name||"" ,status:data.status};
       setSelectedTicket(updated);setTickets(items=>items.map(item=>item.id===updated.id?updated:item));
       setNotice("Исполнитель заявки обновлён");await loadData(token);
-    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось назначить исполнителя");}
+    }catch(err){
+      if(err instanceof ApiError&&err.status===409&&err.message.includes("уже изменилась")){
+        try{
+          const refreshed=await request("/tickets",token);
+          const latest=(refreshed.items||[]).find((item:Ticket)=>item.id===ticketId);
+          setTickets(refreshed.items||[]);
+          if(latest)await openTicket(latest);
+          setNotice("Заявка уже изменилась другим сотрудником. Карточка обновлена.");
+        }catch(refreshError){setNotice(refreshError instanceof Error?refreshError.message:"Не удалось обновить карточку заявки");}
+      }else setNotice(err instanceof Error?err.message:"Не удалось назначить исполнителя");
+    }finally{setAssigningTicketId(null);}
   }
   async function sendTicketTransfer(){
     if(!selectedTicket||!transferTarget)return;
@@ -717,7 +730,7 @@ export default function App(){
          <label>Срок выполнения<input type="datetime-local" value={scheduleDraft.deadlineAt} onChange={e=>setScheduleDraft({...scheduleDraft,deadlineAt:e.target.value})}/></label></div>
          <button className="secondary-action" type="submit">Сохранить план и сроки</button>
        </form>}
-       {(user.role==="admin"||user.permissions?.["tickets.assign"])&&<section className="ticket-assignment"><label>Исполнитель<select value={selectedTicket.assignee_id||""} onChange={e=>assignTicket(e.target.value)}><option value="">Не назначен — доступна для принятия</option>{assignableEmployees.map(employee=>{const workload=teamWorkload.find(person=>person.id===employee.id);const availability=workload?.availability_status==="busy"?"занят другой работой":workload?.availability_status==="unavailable"?"недоступен":workload?"свободен":"загрузка не отображается";return <option key={employee.id} value={employee.id}>{employee.full_name}{workload? ` · ${availability} · заявок в работе: ${workload.active}` : ` · ${availability}`}</option>;})}</select></label><small>Можно назначить сотрудника вручную или оставить заявку свободной — тогда её сможет принять любой сотрудник.</small></section>}
+       {(user.role==="admin"||user.permissions?.["tickets.assign"])&&<section className="ticket-assignment"><label>Исполнитель<select value={selectedTicket.assignee_id||""} disabled={assigningTicketId===selectedTicket.id} onChange={e=>assignTicket(e.target.value)}><option value="">Не назначен — доступна для принятия</option>{assignableEmployees.map(employee=>{const workload=teamWorkload.find(person=>person.id===employee.id);const availability=workload?.availability_status==="busy"?"занят другой работой":workload?.availability_status==="unavailable"?"недоступен":workload?"свободен":"загрузка не отображается";return <option key={employee.id} value={employee.id}>{employee.full_name}{workload? ` · ${availability} · заявок в работе: ${workload.active}` : ` · ${availability}`}</option>;})}</select></label><small>Можно назначить сотрудника вручную или оставить заявку свободной — тогда её сможет принять любой сотрудник.</small></section>}
       <div className="ticket-detail-summary"><b>{selectedTicket.title}</b><p>{selectedTicket.description||"Описание не добавлено."}</p><span className={"status "+(statusTone[selectedTicket.status]||"gray")}>{statusNames[selectedTicket.status]||selectedTicket.status}</span><small>Исполнитель: {selectedTicket.assignee_name||"Не назначен"}</small></div>
       <section className="ticket-reports"><h3>История распределения</h3>{ticketHistory.map(event=><article key={event.id}><b>{event.actor_name||"Сотрудник"}</b><small>{new Date(event.created_at).toLocaleString("ru-RU")}</small><p>{event.action==="ticket.created"?"Создал заявку":event.action==="ticket.claimed"?"Самостоятельно принял свободную заявку":event.action==="ticket.transferred"?"Принял переданную заявку":event.from_name?"Переназначил заявку с "+event.from_name+" на "+(event.to_name||"свободную заявку"):"Назначил исполнителя: "+(event.to_name||"не назначен")}</p></article>)}{ticketHistory.length===0&&<EmptyState text="История распределения пока пуста."/>}</section>
       {selectedTicket.non_completion_reason&&<p className="ticket-noncompletion-reason"><b>Причина невыполнения:</b> {selectedTicket.non_completion_reason}</p>}
