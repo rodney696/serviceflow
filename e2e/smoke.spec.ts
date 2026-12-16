@@ -105,6 +105,8 @@ test("первый запуск, вход, создание заявки, ком
   await employeeTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
   await employeeContext.close();
 
+  // Return the administrator to the tickets page before checking the mobile request form.
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Новая заявка" }).click();
   const mobileDialog = page.getByRole("dialog");
