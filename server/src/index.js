@@ -1798,25 +1798,35 @@ async function shutdown(signal){
     process.exit(1);
   }
   shuttingDown=true;
-  console.log(`ServiceFlow API received ${signal}; draining active requests...`);
+  console.log(`ServiceFlow API received ${signal}; stopping new requests and draining active work...`);
   const forceExit=setTimeout(()=>{
-    console.error("Graceful shutdown timed out; forcing process exit.");
+    console.error("Graceful shutdown timed out after 30 seconds; forcing process exit.");
     process.exit(1);
-  },8000);
+  },30000);
   forceExit.unref();
-  await stopPushDeliveryWorker();
-  server.close(async(error)=>{
-    clearTimeout(forceExit);
-    if(error){
-      console.error("HTTP server shutdown failed:",error.message);
-      process.exitCode=1;
-    }
-    try{await pool.end();}
-    catch(dbError){
-      console.error("Database pool shutdown failed:",dbError.message);
-      process.exitCode=1;
-    }
+
+  const httpClosed=new Promise(resolve=>{
+    server.close(error=>{
+      if(error){
+        console.error("HTTP server shutdown failed:",error.message);
+        process.exitCode=1;
+      }
+      resolve();
+    });
   });
+  const workerStopped=stopPushDeliveryWorker().catch(error=>{
+    console.error("Push worker shutdown failed:",error.message);
+    process.exitCode=1;
+  });
+
+  await Promise.all([httpClosed,workerStopped]);
+  try{await pool.end();}
+  catch(dbError){
+    console.error("Database pool shutdown failed:",dbError.message);
+    process.exitCode=1;
+  }
+  clearTimeout(forceExit);
+  console.log("ServiceFlow API shutdown complete.");
 }
 process.on("SIGTERM",()=>void shutdown("SIGTERM"));
 process.on("SIGINT",()=>void shutdown("SIGINT"));
