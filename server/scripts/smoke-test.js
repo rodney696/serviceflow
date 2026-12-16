@@ -921,7 +921,19 @@ try{
     sessionVersionsBefore=await passwordSessionDb.query("SELECT organization_id,session_version FROM memberships WHERE user_id=$1 ORDER BY organization_id",[login.user.id]);
   }finally{await passwordSessionDb.end();}
   assert.ok(sessionVersionsBefore.rowCount>0,"password owner has at least one organization membership");
+  const passwordCookieLogin=await fetch(base+"/auth/login",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","Origin":authOrigin},
+    body:JSON.stringify({organizationSlug:slug,login:"admin",password})
+  });
+  assert.equal(passwordCookieLogin.status,200,"password-change fixture has a live refresh session");
+  const passwordRefreshCookie=(passwordCookieLogin.headers.get("set-cookie")||"").split(";")[0];
+  assert.match(passwordRefreshCookie,/^sf_refresh=/);
   await call("/auth/password",{method:"PATCH",token:login.token,body:{currentPassword:password,newPassword:"ServiceFlow-New-Password-2026!"}});
+  const refreshAfterPasswordChange=await fetch(base+"/auth/refresh",{
+    method:"POST",headers:{Origin:authOrigin,Cookie:passwordRefreshCookie}
+  });
+  assert.equal(refreshAfterPasswordChange.status,401,"changing a password revokes refresh sessions");
   const passwordSessionVerifyDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     const sessionVersionsAfter=await passwordSessionVerifyDb.query("SELECT organization_id,session_version FROM memberships WHERE user_id=$1 ORDER BY organization_id",[login.user.id]);

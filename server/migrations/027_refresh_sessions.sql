@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS refresh_sessions (
   token_hash char(64) NOT NULL UNIQUE,
   session_version integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
+  rotated_at timestamptz,
   last_used_at timestamptz,
   expires_at timestamptz NOT NULL,
   revoked_at timestamptz
@@ -19,4 +20,3 @@ CREATE INDEX IF NOT EXISTS refresh_sessions_family_idx
 CREATE INDEX IF NOT EXISTS refresh_sessions_expiry_idx
   ON refresh_sessions(expires_at);
 
-ALTER TABLE refresh_sessions ADD COLUMN IF NOT EXISTS rotated_at timestamptz;
