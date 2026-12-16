@@ -302,12 +302,22 @@ app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
   const allowed=new Set(["maintenance","procurement","documents","feedback","reports","calendar"]);
   if(Object.entries(parsed.data.modules).some(([key,value])=>!allowed.has(key)&&!(key==="maintenance"&&value===false)))return res.status(400).json({error:"Этот модуль пока недоступен для включения"});
-  await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
-  const result=await query("UPDATE organization_settings SET modules=modules||$1::jsonb,updated_at=now() WHERE organization_id=$2 RETURNING modules,updated_at",
-    [JSON.stringify(parsed.data.modules),req.user.organization_id]);
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'organization.modules_updated','organization',$3,$4)",
-    [req.user.organization_id,req.user.id,req.user.organization_id,JSON.stringify({modules:result.rows[0].modules})]);
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    const result=await client.query("UPDATE organization_settings SET modules=modules||$1::jsonb,updated_at=now() WHERE organization_id=$2 RETURNING modules,updated_at",
+      [JSON.stringify(parsed.data.modules),req.user.organization_id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'organization.modules_updated','organization',$3,$4)",
+      [req.user.organization_id,req.user.id,req.user.organization_id,JSON.stringify({modules:result.rows[0].modules})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{
+    client.release();
+  }
 });
 
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
