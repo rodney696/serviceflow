@@ -65,6 +65,12 @@ test("первый запуск, вход, создание заявки, ком
   await expect(ticketDialog.getByText(comment, { exact: true })).toBeVisible();
   await ticketDialog.getByRole("button", { name: "Закрыть окно" }).click();
 
+  // Reopen the ticket to verify the comment was persisted and loaded from the API.
+  await page.getByRole("button", { name: ticketOpenName }).last().click();
+  const reopenedTicketDialog = page.getByRole("dialog");
+  await expect(reopenedTicketDialog.getByText(comment, { exact: true })).toBeVisible();
+  await reopenedTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Новая заявка" }).click();
   const mobileDialog = page.getByRole("dialog");
