@@ -328,6 +328,27 @@ try{
     title:"CI test ticket",description:"Verify ticket creation",objectId:object.id,priority:"normal"
   }});
   assert.ok(ticket.id);
+  const commentRollbackBody="Ticket comment must roll back with failed activity";
+  const commentRollbackDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await commentRollbackDb.query("CREATE OR REPLACE FUNCTION serviceflow_ci_fail_ticket_comment_activity() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.action = ''ticket.comment_added'' THEN RAISE EXCEPTION ''intentional CI comment transaction rollback probe''; END IF; RETURN NEW; END;'");
+    await commentRollbackDb.query("CREATE TRIGGER serviceflow_ci_fail_ticket_comment_activity BEFORE INSERT ON activity_log FOR EACH ROW EXECUTE FUNCTION serviceflow_ci_fail_ticket_comment_activity()");
+    await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:500,body:{body:commentRollbackBody}});
+    const rolledBackComment=await commentRollbackDb.query(
+      "SELECT count(*)::int AS count FROM ticket_comments WHERE organization_id=$1 AND ticket_id=$2 AND body=$3",
+      [initialized.organization.id,ticket.id,commentRollbackBody]
+    );
+    assert.equal(rolledBackComment.rows[0].count,0,"ticket comment is rolled back when activity history insertion fails");
+    const rolledBackNotification=await commentRollbackDb.query(
+      "SELECT count(*)::int AS count FROM notifications WHERE organization_id=$1 AND entity_type='ticket' AND entity_id=$2 AND body=$3",
+      [initialized.organization.id,ticket.id,commentRollbackBody]
+    );
+    assert.equal(rolledBackNotification.rows[0].count,0,"ticket comment notification is rolled back with the failed comment");
+  }finally{
+    await commentRollbackDb.query("DROP TRIGGER IF EXISTS serviceflow_ci_fail_ticket_comment_activity ON activity_log");
+    await commentRollbackDb.query("DROP FUNCTION IF EXISTS serviceflow_ci_fail_ticket_comment_activity()");
+    await commentRollbackDb.end();
+  }
   const ticketComment=await call(`/tickets/${ticket.id}/comments`,{method:"POST",token:login.token,expected:201,body:{body:"Ticket comment activity smoke test"}});
   assert.equal(ticketComment.body,"Ticket comment activity smoke test");
   const ticketCommentAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
