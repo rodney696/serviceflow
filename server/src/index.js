@@ -1146,6 +1146,18 @@ app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.com
   finally{client.release();}
 });
 
+app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
+  const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
+  const result=await query(
+    `SELECT c.id,c.body,c.created_at,u.full_name AS author_name
+     FROM ticket_comments c LEFT JOIN users u ON u.id=c.author_id
+     WHERE c.organization_id=$1 AND c.ticket_id=$2 ORDER BY c.created_at`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({items:result.rows});
+});
+
 app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Комментарий не должен быть пустым"});
