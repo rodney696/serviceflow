@@ -161,6 +161,24 @@ export default function App(){
   const [firstRun,setFirstRun]=useState(false);
   const modalActive=Boolean(modal||passwordModal||pickupTarget||selectedEmployee||selectedTicket||selectedObject||inviteUrl);
   const modalReturnFocus=useRef<HTMLElement|null>(null);
+  const mobileMenuTrigger=useRef<HTMLButtonElement|null>(null);
+  useEffect(()=>{
+    if(!mobileOpen||modalActive)return;
+    const navigation=document.getElementById("primary-navigation");
+    const firstItem=navigation?.querySelector<HTMLElement>("nav button:not([disabled])");
+    firstItem?.focus();
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape")return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMobileOpen(false);
+    };
+    document.addEventListener("keydown",onKeyDown);
+    return ()=>{
+      document.removeEventListener("keydown",onKeyDown);
+      mobileMenuTrigger.current?.focus();
+    };
+  },[mobileOpen,modalActive]);
   useEffect(()=>{if(active==="Настройки"&&token)void loadPushDevices();},[active,token]);
   useEffect(()=>{
     if(!modalActive)return;
@@ -632,7 +650,7 @@ export default function App(){
     </aside>
     {mobileOpen&&<button className="scrim" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"/>}
     <main className="main-area">
-      <header className="topbar"><button className="menu-toggle" aria-label="Открыть меню" aria-controls="primary-navigation" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu/></button><div className="searchbox"><Search size={18}/><input aria-label="Поиск по заявкам" placeholder="Поиск по заявкам…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="icon-button notification-button" aria-label="Уведомления" onClick={()=>setActive("Уведомления")}><Bell/>{notifications.filter(n=>!n.read_at).length>0&&<i>{notifications.filter(n=>!n.read_at).length}</i>}</button><div className="profile"><div className="avatar">{user.fullName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase()}</div><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div><button className="icon-button" title="Сменить пароль" aria-label="Сменить пароль" onClick={()=>setPasswordModal(true)}><KeyRound size={18}/></button><button type="button" className="icon-button" title="Выйти" aria-label="Выйти из аккаунта" onClick={logout}><LogOut size={18}/></button></header>
+      <header className="topbar"><button ref={mobileMenuTrigger} type="button" className="menu-toggle" aria-label="Открыть меню" aria-controls="primary-navigation" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu/></button><div className="searchbox"><Search size={18}/><input aria-label="Поиск по заявкам" placeholder="Поиск по заявкам…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="icon-button notification-button" aria-label="Уведомления" onClick={()=>setActive("Уведомления")}><Bell/>{notifications.filter(n=>!n.read_at).length>0&&<i>{notifications.filter(n=>!n.read_at).length}</i>}</button><div className="profile"><div className="avatar">{user.fullName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase()}</div><div><b>{user.fullName}</b><span>{user.role==="admin"?"Администратор":user.role}</span></div></div><button className="icon-button" title="Сменить пароль" aria-label="Сменить пароль" onClick={()=>setPasswordModal(true)}><KeyRound size={18}/></button><button type="button" className="icon-button" title="Выйти" aria-label="Выйти из аккаунта" onClick={logout}><LogOut size={18}/></button></header>
       <div className="page-content">
         <section className="welcome-row"><div><div className="eyebrow">{new Intl.DateTimeFormat("ru-RU",{weekday:"long",day:"numeric",month:"long"}).format(today).toUpperCase()}</div><h1>{active==="Главная"?"Добро пожаловать, "+user.fullName.split(" ")[0]+"!":active}</h1><p>Все важные рабочие процессы — в одном месте.</p></div></section>
         {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true"><span>{notice}</span><button type="button" aria-label="Закрыть уведомление" onClick={()=>setNotice("")}><X size={16}/></button></div>}
