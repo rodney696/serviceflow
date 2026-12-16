@@ -37,11 +37,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors((req,callback)=>{
-  const origin=req.header("Origin");
-  const credentialedOrigin=Boolean(origin&&runtimeConfig.origins.includes(origin));
-  callback(null,{origin:!origin||credentialedOrigin,credentials:credentialedOrigin});
-}));
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || runtimeConfig.origins.includes(origin)) }));
 
 // Per-process IP limit for the single-instance self-hosted deployment.
 // Apply it before parsing request bodies to reject excess traffic as early as possible.
