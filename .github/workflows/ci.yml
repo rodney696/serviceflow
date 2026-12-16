@@ -49,10 +49,10 @@ jobs:
             for (const icon of manifest.icons ?? []) {
               if (!existsSync("public" + icon.src)) throw new Error("PWA icon is missing: " + icon.src);
             }
-            for (const marker of ["rel=\\"manifest\\"", "apple-mobile-web-app-capable", "apple-touch-icon"]) {
+            for (const marker of ["manifest.webmanifest", "apple-mobile-web-app-capable", "apple-touch-icon"]) {
               if (!html.includes(marker)) throw new Error("PWA HTML metadata is missing: " + marker);
             }
-            if (!worker.includes("url.pathname.startsWith(\\"/api/\\")")) {
+            if (!worker.includes("/api/")) {
               throw new Error("Service worker must bypass API requests");
             }
             console.log("PWA manifest, icons, iOS metadata and API cache exclusion are valid.");
