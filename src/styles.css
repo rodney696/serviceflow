@@ -283,14 +283,11 @@ input,select,textarea,button{max-width:100%}
     visibility:hidden;
     transition:transform .22s ease,visibility 0s linear .22s;
     padding-top:max(25px,calc(env(safe-area-inset-top) + 12px));
+    padding-bottom:max(18px,env(safe-area-inset-bottom));
   }
   .sidebar.open{
     visibility:visible;
     transition:transform .22s ease,visibility 0s;
-  }
-  .sidebar{
-    padding-top:max(25px,calc(env(safe-area-inset-top) + 12px));
-    padding-bottom:max(18px,env(safe-area-inset-bottom));
   }
   .topbar{
     height:auto;
