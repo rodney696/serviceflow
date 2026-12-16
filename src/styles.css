@@ -1756,3 +1756,12 @@ button,input,select,textarea{
     min-width:308px;
   }
 }
+
+
+/* Align calendar legend and day-view back button with the content gutter. */
+.calendar-legend{
+  padding-left:16px;
+}
+.calendar-day-details>.calendar-back-button{
+  margin-left:16px;
+}
