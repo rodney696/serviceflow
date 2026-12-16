@@ -109,6 +109,7 @@ try{
   const availabilityManagerAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:availabilityManagerToken,login:"availabilitymanager",password:"x"}});
   const availabilityManager=await call("/auth/me",{token:availabilityManagerAccepted.token});
   assert.equal(availabilityManager.permissions["team.availability.manage"],true,"manager receives permission to manage team availability");
+  assert.equal(availabilityManager.permissions["procurement.view_all"],true,"manager receives team procurement visibility by default");
   assert.equal(availabilityManager.permissions["tickets.view_all"],true,"manager receives team-wide ticket visibility by default");
   await call("/team/availability",{method:"POST",token:availabilityManagerAccepted.token,body:{targetUserId:initialized.user.id,status:"busy",reason:"Работа на другом объекте",objectId:object.id,availableUntil:new Date(Date.now()+60*60*1000).toISOString()}});
   const workloadWithAvailability=await call("/team/workload",{token:login.token});
@@ -368,7 +369,7 @@ try{
       ["assigned@example.invalid","Assigned Employee",assignedHash]
     );
     assignedEmployeeId=assignedUser.rows[0].id;
-    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.view_all":false,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"tickets.claim":true,"tickets.transfer":true,"procurement.create":true,"procurement.receive":true,"objects.view":true,"objects.create":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
+    const employeePermissions=JSON.stringify({"tickets.view":true,"tickets.view_all":false,"tickets.comment":true,"tickets.edit":true,"tickets.create":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.view_all":false,"procurement.create":true,"procurement.receive":true,"objects.view":true,"objects.create":true,"documents.view":true,"maintenance.view":true,"maintenance.complete":true});
     await database.query(
       "INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,'employee',$3::jsonb)",
       [initialized.organization.id,assignedEmployeeId,employeePermissions]
@@ -386,7 +387,7 @@ try{
     const managerHash=await bcrypt.hash("Scoped-Manager-Password-2026!",12);
     const manager=await database.query("INSERT INTO users(email,full_name,password_hash) VALUES($1,$2,$3) RETURNING id",["scoped-manager@example.invalid","Scoped Manager",managerHash]);
     scopedManagerId=manager.rows[0].id;
-    await database.query("INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4::jsonb)",[initialized.organization.id,scopedManagerId,"manager",JSON.stringify({"tickets.view":true,"users.view":true,"objects.view":true,"procurement.view":true,"procurement.review":true})]);
+    await database.query("INSERT INTO memberships(organization_id,user_id,role,permissions) VALUES($1,$2,$3,$4::jsonb)",[initialized.organization.id,scopedManagerId,"manager",JSON.stringify({"tickets.view":true,"users.view":true,"objects.view":true,"procurement.view":true,"procurement.view_all":false,"procurement.receive":true,"procurement.review":true})]);
     await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,ticket.id]);
     await database.query("UPDATE tickets SET status='accepted',assignee_id=$1 WHERE id=$2",[assignedEmployeeId,restrictedTicket.id]);
     const organization=await database.query(
@@ -416,6 +417,19 @@ try{
   const assignedHistoryWithoutViewAll=await call("/tickets/"+transferTicket.id+"/history",{token:assignedLogin.token});
   assert.equal(assignedHistoryWithoutViewAll.items.length,0,"ticket history hides colleague tickets without tickets.view_all");
   await call("/tickets/"+transferTicket.id+"/comments",{method:"POST",token:login.token,expected:201,body:{body:"Peer ticket visibility regression comment"}});
+  const peerProcurementRequest=await call("/procurement",{method:"POST",token:assignedLogin.token,expected:201,body:{itemName:"CI peer procurement visibility",quantity:1,objectId:object.id,ticketId:ticket.id,reason:"Verify procurement scope permissions"}});
+  await call("/procurement/"+peerProcurementRequest.id,{method:"PATCH",token:login.token,body:{status:"ready_for_pickup",pickupLocation:"CI office",responsibleName:"CI manager"}});
+  const restrictedProcurementRequest=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{itemName:"CI restricted procurement visibility",quantity:1,objectId:restrictedObject.id,reason:"Must remain hidden outside object scope"}});
+  const procurementNotificationDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let peerProcurementNotificationId;
+  let restrictedProcurementNotificationId;
+  try{
+    const peerNotification=await procurementNotificationDb.query("SELECT id FROM notifications WHERE organization_id=$1 AND entity_type='procurement' AND entity_id=$2 AND user_id IS NULL ORDER BY created_at DESC LIMIT 1",[initialized.organization.id,peerProcurementRequest.id]);
+    const restrictedNotification=await procurementNotificationDb.query("SELECT id FROM notifications WHERE organization_id=$1 AND entity_type='procurement' AND entity_id=$2 AND user_id IS NULL ORDER BY created_at DESC LIMIT 1",[initialized.organization.id,restrictedProcurementRequest.id]);
+    peerProcurementNotificationId=peerNotification.rows[0].id;
+    restrictedProcurementNotificationId=restrictedNotification.rows[0].id;
+  }finally{await procurementNotificationDb.end();}
+
   const notificationVisibilityDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   let peerTicketNotificationId;
   try{
@@ -519,6 +533,12 @@ try{
   await call("/objects",{method:"POST",token:assignedLogin.token,expected:400,body:{name:"Unauthorized customer object",customerId:hiddenCustomer.id}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
   const scopedManagerLogin=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"scoped-manager@example.invalid",password:"Scoped-Manager-Password-2026!"}});
+  const managerProcurementWithoutViewAll=await call("/procurement",{token:scopedManagerLogin.token});
+  assert.equal(managerProcurementWithoutViewAll.items.some(item=>item.id===peerProcurementRequest.id),false,"manager role alone does not grant team-wide procurement visibility");
+  const managerProcurementNotificationsWithoutViewAll=await call("/notifications",{token:scopedManagerLogin.token});
+  assert.equal(managerProcurementNotificationsWithoutViewAll.items.some(item=>item.id===peerProcurementNotificationId),false,"shared procurement notifications respect procurement.view_all");
+  await call("/notifications/"+peerProcurementNotificationId+"/read",{method:"PATCH",token:scopedManagerLogin.token,expected:404});
+  await call("/procurement/"+peerProcurementRequest.id+"/confirm-received",{method:"POST",token:scopedManagerLogin.token,expected:409});
   const managerTicketsWithoutViewAll=await call("/tickets",{token:scopedManagerLogin.token});
   assert.equal(managerTicketsWithoutViewAll.items.some(item=>item.id===ticket.id),false,"manager role alone does not grant team-wide ticket visibility");
   const managerWorkloadWithoutViewAll=await call("/team/workload",{token:scopedManagerLogin.token});
@@ -532,9 +552,33 @@ try{
       [initialized.organization.id,scopedManagerId]
     );
   }finally{await enableManagerViewAllDb.end();}
+  const enableManagerProcurementViewAllDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await enableManagerProcurementViewAllDb.query("UPDATE memberships SET permissions=permissions||'{\"procurement.view_all\":true}'::jsonb WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,scopedManagerId]);
+  }finally{await enableManagerProcurementViewAllDb.end();}
+  const managerProcurementWithViewAll=await call("/procurement",{token:scopedManagerLogin.token});
+  assert.ok(managerProcurementWithViewAll.items.some(item=>item.id===peerProcurementRequest.id),"manager with procurement.view_all can see team requests");
+  assert.equal(managerProcurementWithViewAll.items.some(item=>item.id===restrictedProcurementRequest.id),false,"procurement.view_all does not bypass object-level access restrictions");
+  const managerProcurementNotificationsWithViewAll=await call("/notifications",{token:scopedManagerLogin.token});
+  assert.ok(managerProcurementNotificationsWithViewAll.items.some(item=>item.id===peerProcurementNotificationId),"team procurement notifications honor procurement.view_all");
+  assert.equal(managerProcurementNotificationsWithViewAll.items.some(item=>item.id===restrictedProcurementNotificationId),false,"procurement notifications preserve object-level restrictions");
+  await call("/notifications/"+peerProcurementNotificationId+"/read",{method:"PATCH",token:scopedManagerLogin.token});
+  const receivedByManager=await call("/procurement/"+peerProcurementRequest.id+"/confirm-received",{method:"POST",token:scopedManagerLogin.token});
+  assert.equal(receivedByManager.status,"received","procurement.receive plus procurement.view_all allows receiving a colleague's request");
   const managerTicketsWithViewAll=await call("/tickets",{token:scopedManagerLogin.token});
   assert.ok(managerTicketsWithViewAll.items.some(item=>item.id===ticket.id),"manager with tickets.view_all can see team tickets");
   assert.equal(managerTicketsWithViewAll.items.some(item=>item.id===restrictedTicket.id),false,"tickets.view_all does not bypass object-level access restrictions");
+  const revokeProcurementBaseViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await revokeProcurementBaseViewDb.query("UPDATE memberships SET permissions=permissions-'procurement.view' WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,scopedManagerId]);
+  }finally{await revokeProcurementBaseViewDb.end();}
+  await call("/procurement",{token:scopedManagerLogin.token,expected:403});
+  const procurementNotificationsWithoutBaseView=await call("/notifications",{token:scopedManagerLogin.token});
+  assert.equal(procurementNotificationsWithoutBaseView.items.some(item=>item.id===peerProcurementNotificationId),false,"procurement.view_all alone does not bypass procurement.view");
+  const restoreProcurementBaseViewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await restoreProcurementBaseViewDb.query("UPDATE memberships SET permissions=permissions||'{\"procurement.view\":true}'::jsonb WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,scopedManagerId]);
+  }finally{await restoreProcurementBaseViewDb.end();}
   const managerWorkloadWithViewAll=await call("/team/workload",{token:scopedManagerLogin.token});
   assert.ok(managerWorkloadWithViewAll.items.find(person=>person.id===assignedEmployeeId).active>0,"tickets.view_all enables team workload counts within object scope");
   await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token});
@@ -920,6 +964,20 @@ try{
     );
     assert.deepEqual(preservedTemplate.rows[0].permissions,{...customManagerPermissions,"tickets.view_all":false},"migration preserves customized role permissions and an explicit denial");
     assert.deepEqual(preservedMember.rows[0].permissions,{...customManagerPermissions,"tickets.view_all":true},"migration preserves inherited manager team visibility and other customized permissions");
+    await migrationDb.query("UPDATE role_permissions SET permissions=permissions-'procurement.view_all' WHERE organization_id=$1 AND role IN ('manager','employee')",[initialized.organization.id]);
+    await migrationDb.query("UPDATE memberships SET permissions=permissions-'procurement.view_all' WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,availabilityManager.id]);
+    const procurementVisibilityMigration=await fs.readFile(new URL("../migrations/025_procurement_view_all_permission.sql",import.meta.url),"utf8");
+    await migrationDb.query(procurementVisibilityMigration);
+    const migratedProcurementManager=await migrationDb.query("SELECT permissions->>'procurement.view_all' AS view_all FROM role_permissions WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
+    const migratedProcurementEmployee=await migrationDb.query("SELECT permissions->>'procurement.view_all' AS view_all FROM role_permissions WHERE organization_id=$1 AND role='employee'",[initialized.organization.id]);
+    const migratedProcurementMember=await migrationDb.query("SELECT permissions->>'procurement.view_all' AS view_all FROM memberships WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,availabilityManager.id]);
+    assert.equal(migratedProcurementManager.rows[0].view_all,"true","procurement visibility migration adds the legacy manager default");
+    assert.equal(migratedProcurementEmployee.rows[0].view_all,"false","procurement visibility migration disables team access for employees");
+    assert.equal(migratedProcurementMember.rows[0].view_all,"true","procurement visibility migration preserves legacy manager access");
+    await migrationDb.query("UPDATE role_permissions SET permissions=jsonb_set(permissions,'{procurement.view_all}','false'::jsonb) WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
+    await migrationDb.query(procurementVisibilityMigration);
+    const explicitFalseProcurement=await migrationDb.query("SELECT permissions->>'procurement.view_all' AS view_all FROM role_permissions WHERE organization_id=$1 AND role='manager'",[initialized.organization.id]);
+    assert.equal(explicitFalseProcurement.rows[0].view_all,"false","procurement migration preserves explicit administrator denials when re-run");
   }finally{await migrationDb.end();}
 
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
