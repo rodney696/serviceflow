@@ -1208,6 +1208,19 @@ try{
     assert.equal(explicitFalseReport.rows[0].value,"false","report permission migration preserves explicit administrator denials when re-run");
   }finally{await migrationDb.end();}
 
+  const directCreatedUser=await call("/users",{method:"POST",token:login.token,expected:201,body:{login:"ci-direct-worker",fullName:"CI Direct Worker",password:"x",role:"employee"}});
+  const directUserAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const directUserEvent=await directUserAuditDb.query(
+      "SELECT actor_id,entity_id,details FROM activity_log WHERE organization_id=$1 AND action='user.created' AND entity_id=$2",
+      [initialized.organization.id,directCreatedUser.id]
+    );
+    assert.equal(directUserEvent.rowCount,1,"direct user creation is recorded in the activity history");
+    assert.equal(directUserEvent.rows[0].actor_id,initialized.user.id,"the direct user creation history identifies its creator");
+    assert.equal(directUserEvent.rows[0].details.login,"ci-direct-worker","the direct user creation history records the login");
+    assert.equal(directUserEvent.rows[0].details.role,"employee","the direct user creation history records the assigned role");
+  }finally{await directUserAuditDb.end();}
+
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
 }catch(error){
   console.error(error);
