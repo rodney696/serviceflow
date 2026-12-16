@@ -380,7 +380,7 @@ th,td{font-size:13px!important}
   box-shadow:0 0 0 2px #fff!important;
 }
 button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
-.modal[role="dialog"]:focus{outline:none}
+/* Keep the dialog's fallback keyboard focus visible when it has no focusable children. */
 .modal-backdrop{overscroll-behavior:contain}
 @media(max-width:560px){
   .table-wrap{position:relative;overflow-x:auto;max-width:100%;padding-bottom:3px}
