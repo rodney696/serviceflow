@@ -627,23 +627,27 @@ app.get("/api/objects/:id/activity", requireAuth, requirePermission("objects.vie
 app.post("/api/objects/:id/comments", requireAuth, requireModule("feedback"), requirePermission("objects.comment"), async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Комментарий не должен быть пустым"});
-  const owns=await query(
-    `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
-     AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
-    [req.params.id,req.user.organization_id,req.user.role,req.user.id]
-  );
-  if(!owns.rowCount) return res.status(404).json({error:"Объект не найден"});
-  const result=await query(
-    "INSERT INTO object_comments(organization_id,object_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
-    [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
-  );
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.comment_added','object',$3,$4)",
-    [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({commentId:result.rows[0].id})]);
-  await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Комментарий к объекту',$2,'object',$3)",
-    [req.user.organization_id,owns.rows[0].name+": "+parsed.data.body.slice(0,180),req.params.id]);
-  res.status(201).json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const owns=await client.query(
+      "SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id)) FOR UPDATE",
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]
+    );
+    if(!owns.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    const result=await client.query(
+      "INSERT INTO object_comments(organization_id,object_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
+      [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.comment_added','object',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({commentId:result.rows[0].id})]);
+    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Комментарий к объекту',$2,'object',$3)",
+      [req.user.organization_id,owns.rows[0].name+": "+parsed.data.body.slice(0,180),req.params.id]);
+    await client.query("COMMIT");
+    res.status(201).json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
-
 
 app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
   const result=await query(
