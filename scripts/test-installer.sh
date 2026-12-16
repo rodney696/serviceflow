@@ -42,11 +42,13 @@ copy_installer() {
   cp "$ROOT/install.sh" "$target/install.sh"
   cp "$ROOT/.env.example" "$target/.env.example"
   cp "$ROOT/docker-compose.yml" "$target/docker-compose.yml"
+  mkdir -p "$target/scripts"
+  cp "$ROOT/scripts/configure-https.sh" "$target/scripts/configure-https.sh"
 }
 
 run_installer() {
   local target="$1"
-  (cd "$target" && PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  (cd "$target" && SERVICEFLOW_HOST=203.0.113.10 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
@@ -64,10 +66,12 @@ run_installer "$TMP/fresh"
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
 done
-grep -qx 'BIND_ADDRESS=0.0.0.0' "$TMP/fresh/.env" || {
-  echo "Fresh installer must enable direct IP access by default" >&2
+grep -qx 'SERVICEFLOW_HOST=203.0.113.10' "$TMP/fresh/.env"
+grep -q 'profile shortlived' "$TMP/fresh/Caddyfile" || {
+  echo "Fresh IP installation must configure the short-lived ACME profile" >&2
   exit 1
 }
+grep -q 'reverse_proxy web:8080' "$TMP/fresh/Caddyfile"
 cp "$TMP/fresh/.env" "$TMP/fresh-before.env"
 run_installer "$TMP/fresh"
 cmp "$TMP/fresh-before.env" "$TMP/fresh/.env"
@@ -93,4 +97,4 @@ cmp "$TMP/custom-before.env" "$TMP/custom-after-preserved.env"
 assert_secret "$TMP/custom/.env" "SETUP_TOKEN" 24
 [[ "$(stat -c '%a' "$TMP/custom/.env")" == "600" ]]
 
-echo "Installer tests passed: generate secrets, default fresh installs to IP access, preserve existing settings, and enforce .env permissions."
+echo "Installer tests passed: generate secrets, configure HTTPS for a public IP, preserve existing settings, and enforce .env permissions."
