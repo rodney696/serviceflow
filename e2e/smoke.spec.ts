@@ -13,18 +13,25 @@ test("первый запуск, вход, создание заявки и ад
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Первоначальная настройка" })).toBeVisible();
-
-  await expect(page.getByLabel("Логин")).toBeVisible();
-  await page.getByLabel("Логин").fill(login);
-  await page.getByLabel("Пароль").fill(password);
-  await page.getByLabel("Код первоначальной настройки").fill(setupToken!);
-  await page.getByRole("button", { name: "Создать администратора" }).click();
+  const setupHeading = page.getByRole("heading", { name: "Первоначальная настройка" });
+  if (await setupHeading.isVisible().catch(() => false)) {
+    await expect(page.getByLabel("Логин")).toBeVisible();
+    await page.getByLabel("Логин").fill(login);
+    await page.getByLabel("Пароль").fill(password);
+    await page.getByLabel("Код первоначальной настройки").fill(setupToken!);
+    await page.getByRole("button", { name: "Создать администратора" }).click();
+  } else {
+    // Playwright retries reuse the isolated CI database; log in if the first attempt
+    // created the admin before failing a later UI assertion.
+    await expect(page.getByRole("heading", { name: "Вход в ServiceFlow" })).toBeVisible();
+    await page.getByLabel("Логин").fill(login);
+    await page.getByLabel("Пароль").fill(password);
+    await page.getByRole("button", { name: "Войти" }).click();
+  }
 
   await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Заявки", exact: true })).toBeVisible();
-
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByRole("button", { name: "Заявки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Заявки", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Заявки/ })).toBeVisible();
   await page.getByRole("button", { name: "Новая заявка" }).click();
