@@ -91,25 +91,6 @@ if [[ ! -f .env ]]; then
   log "Создан .env из шаблона."
 fi
 
-# Fresh installs are reachable by IP by default. Existing .env is never silently changed.
-if [[ "$created_env" -eq 1 ]]; then
-  requested_bind="${SERVICEFLOW_BIND_ADDRESS:-0.0.0.0}"
-  case "$requested_bind" in
-    127.0.0.1|0.0.0.0) ;;
-    *) die "SERVICEFLOW_BIND_ADDRESS должен быть 127.0.0.1 или 0.0.0.0." ;;
-  esac
-  tmp_env="$(mktemp "$PWD/.env.XXXXXX")"
-  awk -v value="$requested_bind" '
-    BEGIN { prefix="BIND_ADDRESS="; found=0 }
-    index($0,prefix)==1 { print prefix value; found=1; next }
-    { print }
-    END { if (!found) print prefix value }
-  ' .env > "$tmp_env"
-  chmod 600 "$tmp_env"
-  mv -f -- "$tmp_env" .env
-  log "Внешний доступ: BIND_ADDRESS=$requested_bind."
-fi
-
 ensure_secret() {
   local key="$1"
   local minimum_length="$2"
