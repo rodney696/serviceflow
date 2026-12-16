@@ -144,21 +144,28 @@ if [[ -z "$requested_host" ]]; then
   requested_host="$(curl -4fsS --max-time 10 https://api.ipify.org 2>/dev/null || true)"
 fi
 [[ -n "$requested_host" ]] || die "Не удалось определить публичный IPv4. Повторите запуск с SERVICEFLOW_HOST=ваш-домен-или-IP."
-set_env_value SERVICEFLOW_HOST "$requested_host"
-
 acme_email="${SERVICEFLOW_ACME_EMAIL:-$(sed -n 's/^ACME_EMAIL=//p' .env | tail -n 1)}"
+generated_caddyfile="$(mktemp "${ROOT}/.Caddyfile.generated.XXXXXX")"
+trap 'rm -f -- "$generated_caddyfile"' EXIT
+log "Проверяю адрес и готовлю конфигурацию HTTPS для $requested_host."
+bash scripts/configure-https.sh "$requested_host" "$acme_email" "$generated_caddyfile"
+
+set_env_value SERVICEFLOW_HOST "$requested_host"
 set_env_value ACME_EMAIL "$acme_email"
 chmod 600 .env
 
 if [[ ! -f Caddyfile ]]; then
-  log "Готовлю автоматический HTTPS для $requested_host."
-  bash scripts/configure-https.sh "$requested_host" "$acme_email" "$ROOT/Caddyfile"
+  mv -f -- "$generated_caddyfile" "$ROOT/Caddyfile"
 else
   log "Найден собственный Caddyfile; сохраняю его без изменений."
 fi
+rm -f -- "$generated_caddyfile"
+trap - EXIT
 
 log "Проверяю конфигурацию Docker Compose."
 docker compose -f docker-compose.yml config --quiet
+log "Проверяю синтаксис конфигурации Caddy."
+docker compose -f docker-compose.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile
 log "Собираю и запускаю ServiceFlow."
 docker compose -f docker-compose.yml up -d --build
 
