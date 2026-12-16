@@ -169,10 +169,31 @@ docker compose -f docker-compose.yml run --rm --no-deps caddy validate --config 
 log "Собираю и запускаю ServiceFlow."
 docker compose -f docker-compose.yml up -d --build
 
+https_wait_seconds="${SERVICEFLOW_HTTPS_WAIT_SECONDS:-120}"
+[[ "$https_wait_seconds" =~ ^[0-9]+$ ]] || die "SERVICEFLOW_HTTPS_WAIT_SECONDS должен быть целым числом."
+https_ready=0
+if (( https_wait_seconds > 0 )); then
+  log "Проверяю доступность ServiceFlow по HTTPS (до ${https_wait_seconds} секунд)."
+  https_deadline=$((SECONDS + https_wait_seconds))
+  while (( SECONDS < https_deadline )); do
+    if curl --silent --show-error --fail --connect-timeout 3 --max-time 5 "https://$requested_host/api/setup/status" >/dev/null 2>&1; then
+      https_ready=1
+      break
+    fi
+    sleep 3
+  done
+fi
+
 printf '\n'
 log "Установка завершена."
 echo "Каталог: $ROOT"
 echo "Защищённый адрес ServiceFlow: https://$requested_host"
+if [[ "$https_ready" == "1" ]]; then
+  echo "HTTPS проверен: сертификат доверенный, приложение отвечает."
+else
+  echo "ВНИМАНИЕ: HTTPS пока не подтвердился. Проверьте DNS и доступность TCP 80/443; Caddy продолжит автоматические попытки."
+  docker compose -f docker-compose.yml logs --tail=40 caddy || true
+fi
 echo "Для доступа извне разрешите TCP-порты 80 и 443 в firewall VDS/провайдера."
 if [[ "$requested_host" =~ ^[0-9.]+$ ]]; then
   echo "Для IP используется короткоживущий сертификат Let's Encrypt (160 часов); Caddy автоматически обновляет его."
