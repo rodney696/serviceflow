@@ -1200,6 +1200,8 @@ app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), re
     if(!owns.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     const result=await client.query("INSERT INTO ticket_comments(organization_id,ticket_id,author_id,body) VALUES($1,$2,$3,$4) RETURNING id,body,created_at",
       [req.user.organization_id,req.params.id,req.user.id,parsed.data.body]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.comment_added','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({commentId:result.rows[0].id})]);
     await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Новое сообщение по заявке',$2,'ticket',$3)",
       [req.user.organization_id,parsed.data.body.slice(0,180),req.params.id]);
     await client.query("COMMIT");
