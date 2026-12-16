@@ -20,3 +20,15 @@ test("refresh cookie parser handles multiple cookies and encoded values",()=>{
   assert.equal(readRefreshCookie({headers:{cookie:"theme=dark"}}),"");
   assert.equal(readRefreshCookie({headers:{}}),"");
 });
+
+test("expired refresh-session cleanup deletes in bounded batches",async()=>{
+  let statement="";
+  const count=await (await import("../src/sessions.js")).cleanupExpiredRefreshSessions(async(sql)=>{
+    statement=sql;
+    return {rowCount:3,rows:[{id:"one"},{id:"two"},{id:"three"}]};
+  });
+  assert.equal(count,3);
+  assert.match(statement,/expires_at<=now\(\)/);
+  assert.match(statement,/ORDER BY expires_at\s+LIMIT 500/);
+  assert.match(statement,/DELETE FROM refresh_sessions/);
+});
