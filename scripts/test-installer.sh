@@ -37,6 +37,11 @@ done
 exec /usr/bin/sed "$@"
 MOCK
 chmod +x "$TMP/fakebin/sed"
+cat > "$TMP/fakebin/curl" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$TMP/fakebin/curl"
 
 copy_installer() {
   local target="$1"
@@ -49,7 +54,7 @@ copy_installer() {
 
 run_installer() {
   local target="$1"
-  (cd "$target" && SERVICEFLOW_HOST=1.2.3.4 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  (cd "$target" && SERVICEFLOW_HOST=1.2.3.4 SERVICEFLOW_HTTPS_WAIT_SECONDS=1 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
