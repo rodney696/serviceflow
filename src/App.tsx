@@ -626,8 +626,9 @@ export default function App(){
   }
   const normalizedQuery=query.trim().toLocaleLowerCase("ru-RU");
   const filtered=useMemo(()=>tickets.filter(t=>[t.number,t.title,t.description,t.object_name,t.assignee_name,statusNames[t.status],t.priority].filter(Boolean).join(" ").toLocaleLowerCase("ru-RU").includes(normalizedQuery)),[tickets,normalizedQuery]);
-  const today=new Date();today.setHours(0,0,0,0);
-  const counts=useMemo(()=>({all:tickets.length,active:tickets.filter(t=>["accepted","in_progress","waiting_equipment"].includes(t.status)).length,done:tickets.filter(t=>t.status==="completed").length,late:tickets.filter(t=>t.deadline_at&&new Date(t.deadline_at)<today&&!["completed","cancelled"].includes(t.status)).length}),[tickets,today.toDateString()]);
+  const now=new Date();
+  const today=new Date(now);today.setHours(0,0,0,0);
+  const counts=useMemo(()=>({all:tickets.length,active:tickets.filter(t=>["accepted","in_progress","waiting_equipment"].includes(t.status)).length,done:tickets.filter(t=>t.status==="completed").length,late:tickets.filter(t=>t.deadline_at&&new Date(t.deadline_at)<now&&!["completed","cancelled"].includes(t.status)).length}),[tickets,now.getTime()]);
   // The full dispatch overview is intended for roles whose ticket API scope includes the whole team.
   const canViewDispatchBoard=user?.role==="admin"||(user?.permissions?.["tickets.view"]===true&&user?.permissions?.["tickets.view_all"]===true);
 
