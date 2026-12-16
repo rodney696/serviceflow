@@ -921,7 +921,7 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   if(!current.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   const reason=parsed.data.status==="cancelled"?parsed.data.nonCompletionReason:null;
   const result=await query(
-    "UPDATE tickets SET status=$1,non_completion_reason=$2,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,status,non_completion_reason",
+    "UPDATE tickets SET status=$1,non_completion_reason=$2,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,status,non_completion_reason,completed_at",
     [parsed.data.status,reason,req.params.id,req.user.organization_id]
   );
   if(!result.rowCount) return res.status(404).json({error:"Заявка не найдена"});
@@ -974,7 +974,7 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
     if(!report.rowCount) return res.status(409).json({error:"Перед завершением добавьте отчёт о выполненных работах"});
   }
   const updated=await query(
-    "UPDATE tickets SET status=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 RETURNING id,status",
+    "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 RETURNING id,status,completed_at",
     [parsed.data.status,ticket.id,req.user.organization_id,req.user.id]
   );
   if(!updated.rowCount) return res.status(409).json({error:"Статус заявки уже изменился"});
