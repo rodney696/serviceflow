@@ -604,6 +604,14 @@ try{
   assert.equal(managerWorkloadAfterRevoke.items.find(person=>person.id===assignedEmployeeId).active,0,"revoking tickets.view_all hides team ticket counts");
   const managerHistoryAfterRevoke=await call("/tickets/"+ticket.id+"/history",{token:scopedManagerLogin.token});
   assert.equal(managerHistoryAfterRevoke.items.length,0,"revoking tickets.view_all hides manager ticket history");
+  const assignablePermissionTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI assignable permission",description:"Verify custom role assignment eligibility",objectId:object.id,priority:"normal"}});
+  await call("/tickets/"+assignablePermissionTicket.id+"/assignee",{method:"PATCH",token:login.token,expected:400,body:{assigneeId:scopedManagerId}});
+  const enableManagerClaimDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await enableManagerClaimDb.query("UPDATE memberships SET permissions=permissions||'{\"tickets.claim\":true}'::jsonb WHERE organization_id=$1 AND user_id=$2",[initialized.organization.id,scopedManagerId]);
+  }finally{await enableManagerClaimDb.end();}
+  const assignedToCustomManager=await call("/tickets/"+assignablePermissionTicket.id+"/assignee",{method:"PATCH",token:login.token,body:{assigneeId:scopedManagerId}});
+  assert.equal(assignedToCustomManager.assignee_id,scopedManagerId,"a manager can be assigned work when tickets.claim is explicitly granted");
   const delegatedPermissionsDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     await delegatedPermissionsDb.query(
