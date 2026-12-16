@@ -35,6 +35,28 @@ jobs:
         run: npm audit --audit-level=high
       - name: Build frontend
         run: npm run build
+      - name: Validate installable PWA shell
+        run: |
+          node --check service-worker.js
+          node --input-type=module -e '
+            import { readFileSync, existsSync } from "node:fs";
+            const manifest = JSON.parse(readFileSync("manifest.webmanifest", "utf8"));
+            const html = readFileSync("index.html", "utf8");
+            const worker = readFileSync("service-worker.js", "utf8");
+            if (manifest.display !== "standalone" || manifest.start_url !== "/" || manifest.scope !== "/") {
+              throw new Error("PWA manifest must use the root standalone app scope");
+            }
+            for (const icon of manifest.icons ?? []) {
+              if (!existsSync("public" + icon.src)) throw new Error("PWA icon is missing: " + icon.src);
+            }
+            for (const marker of ["rel=\\"manifest\\"", "apple-mobile-web-app-capable", "apple-touch-icon"]) {
+              if (!html.includes(marker)) throw new Error("PWA HTML metadata is missing: " + marker);
+            }
+            if (!worker.includes("url.pathname.startsWith(\\"/api/\\")")) {
+              throw new Error("Service worker must bypass API requests");
+            }
+            console.log("PWA manifest, icons, iOS metadata and API cache exclusion are valid.");
+          '
       - name: Install API dependencies
         working-directory: server
         run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
