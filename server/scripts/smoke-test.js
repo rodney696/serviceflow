@@ -1021,7 +1021,7 @@ try{
   const scopedTickets=await call("/tickets",{token:assignedLogin.token});
   assert.equal(scopedTickets.items.some(item=>item.id===restrictedTicket.id),false,"tickets on unassigned objects are hidden");
   const assignedComments=await call(`/tickets/${ticket.id}/comments`,{token:assignedLogin.token});
-  assert.equal(assignedComments.items.length,1,"assigned employee can view own ticket comments");
+  assert.equal(assignedComments.items.length,2,"assigned employee can view both ticket comments created by the smoke test");
 
   const inheritedScopeSettings=await call("/users/"+(await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"outsider@example.invalid",password:"Outsider-CI-Password-2026!"}})).user.id+"/object-access",{token:login.token});
   assert.equal(inheritedScopeSettings.overrideEnabled,false,"users without an individual setting inherit role access");
