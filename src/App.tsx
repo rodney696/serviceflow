@@ -25,6 +25,9 @@ function localDateInputValue(date=new Date()){
   return `${year}-${month}-${day}`;
 }
 const API="/api";
+class ApiError extends Error {
+  constructor(message:string,readonly status:number){super(message);this.name="ApiError";}
+}
 const nav: {label:string;icon:any;module?:string}[] = [
   { label:"Главная", icon:Home },{label:"Диспетчерская",icon:ChartNoAxesColumn},{label:"Заявки",icon:ClipboardList},
   {label:"Заказчики",icon:Building2},{label:"Объекты",icon:MapPin},{label:"Календарь",icon:CalendarDays,module:"calendar"},
@@ -43,7 +46,7 @@ async function request(path:string,token:string,options:RequestInit={}) {
   if(token)headers.set("Authorization","Bearer "+token);
   const response=await fetch(API+path,{...options,headers});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok) throw new Error(data.error||"Не удалось выполнить запрос");
+  if(!response.ok) throw new ApiError(data.error||"Не удалось выполнить запрос",response.status);
   return data;
 }
 export default function App(){
@@ -210,7 +213,26 @@ export default function App(){
   },[]);
   useEffect(()=>{
     if(!token)return;
-    request("/auth/me",token).then((u)=>{setUser(u);loadData(token);}).catch(()=>{sessionStorage.removeItem("sf-token");setToken("");setUser(null);});
+    let active=true;
+    request("/auth/me",token).then((u)=>{
+      if(!active)return;
+      setUser(u);
+      setNotice("");
+      loadData(token);
+    }).catch((err)=>{
+      if(!active)return;
+      if(err instanceof ApiError&&err.status===401){
+        sessionStorage.removeItem("sf-token");
+        setToken("");
+        setUser(null);
+        setNotice("Сессия завершилась или была отозвана. Войдите снова.");
+        return;
+      }
+      // A network outage or server error is not proof that the user's session is invalid.
+      // Keep the token so a page reload can retry restoring the session.
+      setNotice("Не удалось проверить сессию из-за ошибки соединения или сервера. Данные входа сохранены — обновите страницу после восстановления соединения.");
+    });
+    return ()=>{active=false;};
   },[token]);
   async function acceptInvite(e:FormEvent){
     e.preventDefault();
