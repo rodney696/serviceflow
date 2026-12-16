@@ -27,7 +27,10 @@
 Команды выполняются отдельно от рабочей установки:
 
 ```bash
-sudo test ! -e /opt/serviceflow-test
+if sudo test -e /opt/serviceflow-test; then
+  echo 'Каталог /opt/serviceflow-test уже существует — остановиться и проверить его содержимое.' >&2
+  exit 1
+fi
 sudo git clone --branch release/visual-test-candidate --single-branch https://github.com/rodney696/serviceflow.git /opt/serviceflow-test
 cd /opt/serviceflow-test
 git status --short --branch
