@@ -1622,11 +1622,6 @@ app.post("/api/push/subscriptions",requireAuth,async(req,res)=>{
     deviceLabel:z.string().trim().min(1).max(80).optional()
   }).strict().safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные push-подписки"});
-  const deviceLimit=await query(
-    "SELECT count(*)::int AS count FROM push_subscriptions WHERE organization_id=$1 AND user_id=$2 AND disabled_at IS NULL AND endpoint<>$3",
-    [req.user.organization_id,req.user.id,parsed.data.subscription.endpoint]
-  );
-  if(deviceLimit.rows[0].count>=10)return res.status(409).json({error:"Можно подключить не более 10 устройств. Отключите старое устройство и повторите попытку."});
   const userAgent=String(req.get("user-agent")||"").slice(0,500);
   const detectedLabel=parsed.data.deviceLabel||(
     /iPhone|iPad|iPod/i.test(userAgent)?"Apple iPhone/iPad":
@@ -1635,17 +1630,37 @@ app.post("/api/push/subscriptions",requireAuth,async(req,res)=>{
     /Macintosh|Mac OS/i.test(userAgent)?"Компьютер Mac":"Это устройство"
   );
   const {endpoint,keys}=parsed.data.subscription;
-  const result=await query(
-    `INSERT INTO push_subscriptions(organization_id,user_id,endpoint,p256dh,auth,device_label,user_agent)
-     VALUES($1,$2,$3,$4,$5,$6,$7)
-     ON CONFLICT(endpoint) DO UPDATE SET
-       organization_id=EXCLUDED.organization_id,user_id=EXCLUDED.user_id,
-       p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,device_label=EXCLUDED.device_label,
-       user_agent=EXCLUDED.user_agent,disabled_at=NULL,last_used_at=NULL
-     RETURNING id,device_label,created_at,last_used_at`,
-    [req.user.organization_id,req.user.id,endpoint,keys.p256dh,keys.auth,detectedLabel,userAgent]
-  );
-  res.status(201).json({item:result.rows[0]});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const membership=await client.query(
+      "SELECT user_id FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true FOR UPDATE",
+      [req.user.organization_id,req.user.id]
+    );
+    if(!membership.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(403).json({error:"Учётная запись организации неактивна"});
+    }
+    const deviceLimit=await client.query(
+      "SELECT count(*)::int AS count FROM push_subscriptions WHERE organization_id=$1 AND user_id=$2 AND disabled_at IS NULL AND endpoint<>$3",
+      [req.user.organization_id,req.user.id,endpoint]
+    );
+    if(deviceLimit.rows[0].count>=10){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Можно подключить не более 10 устройств. Отключите старое устройство и повторите попытку."});
+    }
+    const result=await client.query(
+      "INSERT INTO push_subscriptions(organization_id,user_id,endpoint,p256dh,auth,device_label,user_agent) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,device_label=EXCLUDED.device_label,user_agent=EXCLUDED.user_agent,disabled_at=NULL,last_used_at=NULL WHERE push_subscriptions.organization_id=EXCLUDED.organization_id AND push_subscriptions.user_id=EXCLUDED.user_id RETURNING id,device_label,created_at,last_used_at",
+      [req.user.organization_id,req.user.id,endpoint,keys.p256dh,keys.auth,detectedLabel,userAgent]
+    );
+    if(!result.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Эта push-подписка уже связана с другой учётной записью"});
+    }
+    await client.query("COMMIT");
+    res.status(201).json({item:result.rows[0]});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.delete("/api/push/subscriptions/:id",requireAuth,async(req,res)=>{
