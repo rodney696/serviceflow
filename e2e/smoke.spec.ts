@@ -5,7 +5,7 @@ const login = "browser-test-admin";
 const password = "browser-test-password";
 const ticketTitle = "E2E: проверка создания заявки";
 
-test("первый запуск, вход, создание заявки, комментарий и адаптивность", async ({ page }) => {
+test("первый запуск, вход, создание заявки, комментарий, принятие, смена статуса и адаптивность", async ({ page, browser }) => {
   expect(setupToken, "SERVICEFLOW_SETUP_TOKEN must be provided by the test environment").toBeTruthy();
 
   const pageErrors: string[] = [];
@@ -70,6 +70,39 @@ test("первый запуск, вход, создание заявки, ком
   const reopenedTicketDialog = page.getByRole("dialog");
   await expect(reopenedTicketDialog.getByText(comment, { exact: true })).toBeVisible();
   await reopenedTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
+  // Create a real employee through the invitation UI and accept the invitation in a separate browser context.
+  await page.getByRole("button", { name: "Сотрудники" }).click();
+  await page.getByRole("button", { name: "Добавить сотрудника" }).click();
+  const employeeInviteDialog = page.getByRole("dialog");
+  await employeeInviteDialog.getByLabel("ФИО сотрудника").fill("E2E Исполнитель");
+  await employeeInviteDialog.getByRole("button", { name: "Создать приглашение" }).click();
+  const inviteDialog = page.getByRole("dialog");
+  const inviteUrl = await inviteDialog.locator('input[readonly]').inputValue();
+  expect(inviteUrl).toContain("invite=");
+  const employeeContext = await browser.newContext();
+  const employeePage = await employeeContext.newPage();
+  await employeePage.goto(inviteUrl);
+  await employeePage.getByLabel("Логин").fill("browser-test-employee");
+  await employeePage.getByLabel("Пароль").fill("browser-test-employee-password");
+  await employeePage.getByRole("button", { name: "Принять приглашение" }).click();
+  await expect(employeePage.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+
+  // The invited employee claims the unassigned ticket and starts the work.
+  await employeePage.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  const claimButton = employeePage.getByRole("button", { name: new RegExp("^Принять заявку №.*" + ticketTitle + "$") });
+  await expect(claimButton).toBeVisible();
+  await claimButton.click();
+  await expect(employeePage.getByText("Заявка принята в работу")).toBeVisible();
+  const employeeTicketButton = employeePage.getByRole("button", { name: new RegExp("^Открыть заявку №.*" + ticketTitle + "$") }).last();
+  await employeeTicketButton.click();
+  const employeeTicketDialog = employeePage.getByRole("dialog");
+  await expect(employeeTicketDialog.getByText("Принята", { exact: true })).toBeVisible();
+  await employeeTicketDialog.getByRole("button", { name: "Начать работу" }).click();
+  await expect(employeePage.getByText("Статус заявки обновлён")).toBeVisible();
+  await expect(employeeTicketDialog.getByText("В работе", { exact: true })).toBeVisible();
+  await employeeTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+  await employeeContext.close();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Новая заявка" }).click();
