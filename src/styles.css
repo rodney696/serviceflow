@@ -1454,3 +1454,14 @@ button,input,select,textarea{
     line-height:1.35;
   }
 }
+
+
+/* Keep the password/logout controls grouped with the profile in the top bar. */
+.topbar>.icon-button:not(.notification-button){
+  margin-left:0;
+}
+@media(max-width:700px){
+  .topbar>.icon-button{
+    margin-left:0;
+  }
+}
