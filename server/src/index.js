@@ -675,6 +675,9 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        (SELECT count(*)::int FROM created WHERE status='in_progress') AS in_progress,
        (SELECT count(*)::int FROM created WHERE status='waiting_equipment') AS waiting_equipment,
        (SELECT count(*)::int FROM created WHERE status='completed') AS completed,
+       (SELECT count(*)::int FROM tickets t WHERE t.organization_id=$1 AND t.completed_at >= $2::date AND t.completed_at < $3::date + interval '1 day'
+         AND ($6::boolean OR t.assignee_id=$5)
+         AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))) AS completed_in_period,
        (SELECT count(*)::int FROM created WHERE status='cancelled') AS cancelled,
        (SELECT count(*)::int FROM created WHERE deadline_at<now() AND status NOT IN ('completed','cancelled')) AS overdue,
        (SELECT count(*)::int FROM created WHERE planned_at>=date_trunc('day',now()) AND planned_at<date_trunc('day',now())+interval '1 day') AS planned_today,
