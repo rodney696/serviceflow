@@ -894,9 +894,11 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   }
   const result=await query(
     `UPDATE tickets SET assignee_id=$1::uuid,status=CASE WHEN $1::uuid IS NULL AND status='accepted' THEN 'new' WHEN $1::uuid IS NOT NULL AND status='new' THEN 'accepted' ELSE status END,updated_at=now()
-     WHERE id=$2 AND organization_id=$3 RETURNING id,status,assignee_id`,
-    [parsed.data.assigneeId,req.params.id,req.user.organization_id]
+     WHERE id=$2 AND organization_id=$3 AND assignee_id IS NOT DISTINCT FROM $4::uuid AND status=$5
+     RETURNING id,status,assignee_id`,
+    [parsed.data.assigneeId,req.params.id,req.user.organization_id,ticket.rows[0].assignee_id,ticket.rows[0].status]
   );
+  if(!result.rowCount)return res.status(409).json({error:"Заявка уже изменилась другим сотрудником. Обновите карточку и повторите назначение."});
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.assignee_changed','ticket',$3,$4)",
     [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromAssigneeId:ticket.rows[0].assignee_id,toAssigneeId:parsed.data.assigneeId,fromStatus:ticket.rows[0].status,toStatus:result.rows[0].status})]);
   if(ticket.rows[0].assignee_id&&ticket.rows[0].assignee_id!==parsed.data.assigneeId)await query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,$2,'Изменён исполнитель заявки','Вас сняли с исполнения заявки','ticket',$3)",[req.user.organization_id,ticket.rows[0].assignee_id,req.params.id]);
