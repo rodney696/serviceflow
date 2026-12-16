@@ -59,7 +59,7 @@ async function refreshAccessToken():Promise<string>{
   }
   return refreshInFlight;
 }
-async function request(path:string,token:string,options:RequestInit={}) {
+async function authorizedFetch(path:string,token:string,options:RequestInit={}) {
   const execute=(accessToken:string)=> {
     const headers=new Headers(options.headers);
     if(typeof options.body==="string")headers.set("Content-Type","application/json");
@@ -76,6 +76,10 @@ async function request(path:string,token:string,options:RequestInit={}) {
       // Keep the original API response; the caller handles a genuine expired/revoked session.
     }
   }
+  return response;
+}
+async function request(path:string,token:string,options:RequestInit={}) {
+  const response=await authorizedFetch(path,token,options);
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new ApiError(data.error||"Не удалось выполнить запрос",response.status);
   return data;
@@ -337,12 +341,12 @@ export default function App(){
   async function uploadObjectDocument(file?:File){
     if(!file||!selectedObject)return;
     const data=new FormData();data.append("file",file);
-    try{const response=await fetch(API+"/objects/"+selectedObject.id+"/documents",{method:"POST",headers:{Authorization:"Bearer "+token},body:data});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Не удалось загрузить документ");
+    try{const response=await authorizedFetch("/objects/"+selectedObject.id+"/documents",token,{method:"POST",body:data});const result=await response.json().catch(()=>({}));if(!response.ok)throw new ApiError(result.error||"Не удалось загрузить документ",response.status);
       const docs=await request("/objects/"+selectedObject.id+"/documents",token);setObjectDocuments(docs.items||[]);const timeline=await request("/objects/"+selectedObject.id+"/activity",token);setObjectTimeline(timeline.items||[]);setNotice("Документ добавлен");
     }catch(err){setNotice(err instanceof Error?err.message:"Ошибка загрузки документа");}
   }
   async function downloadDocument(objectId:string,documentId:string,name:string){
-    try{const response=await fetch(API+"/objects/"+objectId+"/documents/"+documentId+"/download",{headers:{Authorization:"Bearer "+token}});if(!response.ok)throw new Error("Не удалось скачать документ");const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60_000);}
+    try{const response=await authorizedFetch("/objects/"+objectId+"/documents/"+documentId+"/download",token);if(!response.ok){const result=await response.json().catch(()=>({}));throw new ApiError(result.error||"Не удалось скачать документ",response.status);}const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60_000);}
     catch(err){setNotice(err instanceof Error?err.message:"Ошибка скачивания");}
   }
   async function downloadObjectDocument(documentId:string,name:string){
