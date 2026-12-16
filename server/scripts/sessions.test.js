@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createRefreshToken,hashRefreshToken,readRefreshCookie} from "../src/sessions.js";
+import {createRefreshToken,hashRefreshToken,readRefreshCookie,cleanupExpiredRefreshSessions} from "../src/sessions.js";
 
 test("refresh tokens are cryptographically random and URL-safe",()=>{
   const first=createRefreshToken(),second=createRefreshToken();
@@ -23,7 +23,7 @@ test("refresh cookie parser handles multiple cookies and encoded values",()=>{
 
 test("expired refresh-session cleanup deletes in bounded batches",async()=>{
   let statement="";
-  const count=await (await import("../src/sessions.js")).cleanupExpiredRefreshSessions(async(sql)=>{
+  const count=await cleanupExpiredRefreshSessions(async(sql)=>{
     statement=sql;
     return {rowCount:3,rows:[{id:"one"},{id:"two"},{id:"three"}]};
   });
