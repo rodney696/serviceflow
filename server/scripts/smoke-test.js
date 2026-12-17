@@ -251,6 +251,52 @@ try{
     name:"CI test object",address:"Test street 1",notes:"Smoke test"
   }});
   assert.ok(object.id);
+
+  const publicCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI public request customer"}});
+  await call("/objects/"+object.id,{method:"PATCH",token:login.token,body:{
+    name:object.name,address:object.address,notes:"Private internal note",publicDescription:"Главный вход со стороны спортивной площадки.",
+    customerId:publicCustomer.id,responsibleIds:[]
+  }});
+  const publicContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
+    customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-001",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
+  }});
+  await call("/settings/qr",{method:"PATCH",token:login.token,body:{enabled:true}});
+  const emptyPublicLink=await call("/objects/"+object.id+"/public-link",{token:login.token});
+  assert.equal(emptyPublicLink.token,null,"new object does not expose a public link until one is created");
+  const createdPublicLink=await call("/objects/"+object.id+"/public-link",{method:"POST",token:login.token,expected:201});
+  assert.match(createdPublicLink.token,/^[A-Za-z0-9_-]{40,60}$/,"public link uses a long random opaque token");
+  const publicInfo=await call("/public/requests/"+createdPublicLink.token);
+  assert.equal(publicInfo.object.name,object.name,"public link resolves to its exact object");
+  assert.equal(publicInfo.object.description,"Главный вход со стороны спортивной площадки.","public page shows only the explicit public description");
+  assert.equal(publicInfo.contractActive,true,"public form is active while an object-mapped contract is active");
+  assert.equal(JSON.stringify(publicInfo).includes("Private internal note"),false,"internal object notes are never exposed publicly");
+  assert.equal(JSON.stringify(publicInfo).includes("responsibles"),false,"internal responsible contact lists are never exposed publicly");
+  const publicTicket=await call("/public/requests/"+createdPublicLink.token,{method:"POST",expected:201,body:{
+    requesterName:"CI Public Applicant",requesterPhone:"+37120000000",description:"Не работает освещение у главного входа.",
+    reportedPriority:"high",occurredOn:new Date().toISOString().slice(0,10)
+  }});
+  const publicTicketDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const savedPublicTicket=await publicTicketDb.query(
+      "SELECT source,priority,reported_priority,priority_review_status,requester_name,requester_phone,occurred_on FROM tickets WHERE organization_id=$1 AND number=$2",
+      [initialized.organization.id,publicTicket.number]
+    );
+    assert.equal(savedPublicTicket.rows[0].source,"public","public submissions are marked as public source");
+    assert.equal(savedPublicTicket.rows[0].priority,"normal","a public high urgency report does not automatically become internal high priority");
+    assert.equal(savedPublicTicket.rows[0].reported_priority,"high","the applicant's reported urgency is preserved separately");
+    assert.equal(savedPublicTicket.rows[0].priority_review_status,"pending","high public urgency requires dispatcher review");
+    assert.equal(savedPublicTicket.rows[0].requester_name,"CI Public Applicant","public requester name is saved to the regular ticket");
+    assert.equal(savedPublicTicket.rows[0].requester_phone,"+37120000000","public requester phone is saved to the regular ticket");
+  }finally{await publicTicketDb.end();}
+  await call("/contracts/"+publicContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:new Date().toISOString().slice(0,10),reason:"CI public QR contract expiry"}});
+  const expiredPublicInfo=await call("/public/requests/"+createdPublicLink.token);
+  assert.equal(expiredPublicInfo.contractActive,false,"public page indicates the end of object service contract");
+  await call("/public/requests/"+createdPublicLink.token,{method:"POST",token:login.token,expected:409,body:{
+    requesterName:"CI Public Applicant",requesterPhone:"+37120000000",description:"Повторная заявка после окончания договора.",
+    reportedPriority:"normal",occurredOn:new Date().toISOString().slice(0,10)
+  }});
+  await call("/settings/qr",{method:"PATCH",token:login.token,body:{enabled:false}});
+  await call("/public/requests/"+createdPublicLink.token,{expected:404});
   const objectCreationAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
     const objectCreationAudit=await objectCreationAuditDb.query(
