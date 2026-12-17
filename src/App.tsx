@@ -116,7 +116,8 @@ function DashboardTrendChart({rows}:{rows:DashboardDailyPoint[]}){
 }
 const dashboardStatusLabels:Record<string,string>={new:"Новые",accepted:"Приняты",in_progress:"В работе",waiting_equipment:"Ожидают оборудование",completed:"Завершены",cancelled:"Отменены"};
 const dashboardStatusTones:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
-\nexport default function App(){
+
+export default function App(){
   const [token,setToken]=useState(()=>sessionStorage.getItem("sf-token")||"");
   const [user,setUser]=useState<User|null>(null);
   const [setup,setSetup]=useState<boolean|null>(null);
@@ -159,7 +160,9 @@ const dashboardStatusTones:Record<string,string>={new:"blue",accepted:"violet",i
   const [maintenanceVisitDraft,setMaintenanceVisitDraft]=useState({findings:"",workDone:"",nextDueAt:""});
   const [documents,setDocuments]=useState<any[]>([]);
   const [feedback,setFeedback]=useState<any[]>([]);
-  const [reportSummary,setReportSummary]=useState<any>({total:0,new:0,accepted:0,in_progress:0,waiting_equipment:0,completed:0,cancelled:0,overdue:0,planned_today:0,non_completion_reasons:[]});\n  const [dashboardPeriod,setDashboardPeriod]=useState<7|30|90>(30);\n  const [dashboardAnalytics,setDashboardAnalytics]=useState<any>({total:0,active:0,completed:0,overdue:0,created_in_period:0,completed_in_period:0,daily:[],statuses:[],top_objects:[]});
+  const [reportSummary,setReportSummary]=useState<any>({total:0,new:0,accepted:0,in_progress:0,waiting_equipment:0,completed:0,cancelled:0,overdue:0,planned_today:0,non_completion_reasons:[]});
+  const [dashboardPeriod,setDashboardPeriod]=useState<7|30|90>(30);
+  const [dashboardAnalytics,setDashboardAnalytics]=useState<any>({total:0,active:0,completed:0,overdue:0,created_in_period:0,completed_in_period:0,daily:[],statuses:[],top_objects:[]});
   const [reportFrom,setReportFrom]=useState(()=>localDateInputValue(new Date(new Date().getFullYear(),new Date().getMonth(),1)));
   const [reportTo,setReportTo]=useState(()=>localDateInputValue());
   const [cancellationReason,setCancellationReason]=useState("");
@@ -724,7 +727,8 @@ const dashboardStatusTones:Record<string,string>={new:"blue",accepted:"violet",i
         <section className="welcome-row"><div><div className="eyebrow">{new Intl.DateTimeFormat("ru-RU",{weekday:"long",day:"numeric",month:"long"}).format(today).toUpperCase()}</div><h1>{active==="Главная"?"Добро пожаловать, "+user.fullName.split(" ")[0]+"!":active}</h1><p>Все важные рабочие процессы — в одном месте.</p></div></section>
         {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true"><span>{notice}</span><button type="button" aria-label="Закрыть уведомление" onClick={()=>setNotice("")}><X size={16}/></button></div>}
         {active==="Главная"&&<>
-          <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(counts.all)} change="В рабочем пространстве" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(counts.late)} change="Требуют внимания" tone="amber"/></section>\n          <section className="dashboard-analytics">
+          <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(counts.all)} change="В рабочем пространстве" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(counts.late)} change="Требуют внимания" tone="amber"/></section>
+          <section className="dashboard-analytics">
             <div className="dashboard-analytics-heading"><div><h2>Аналитика заявок</h2><p>Динамика работы и текущая нагрузка по доступным вам заявкам.</p></div><div className="dashboard-period-switch" role="group" aria-label="Период аналитики">{([7,30,90] as const).map(days=><button type="button" key={days} className={dashboardPeriod===days?"selected":""} aria-pressed={dashboardPeriod===days} onClick={()=>{setDashboardPeriod(days);refreshDashboardAnalytics(token,days);}}>{days===7?"7 дней":days===30?"30 дней":"3 месяца"}</button>)}</div></div>
             <section className="stats-grid dashboard-summary-grid"><StatCard icon={ClipboardList} label="Поступило за период" value={String(dashboardAnalytics.created_in_period||0)} change="Новые обращения" tone="blue"/><StatCard icon={CheckCircle2} label="Завершено за период" value={String(dashboardAnalytics.completed_in_period||0)} change="По фактическому завершению" tone="green"/></section>
             <div className="dashboard-chart-grid">
