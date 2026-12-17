@@ -290,7 +290,11 @@ function isSetupTokenValid(candidate) {
 
 app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
   if (!isSetupTokenValid(req.body?.setupToken)) return res.status(403).json({ error: "Неверный код первоначальной настройки" });
-  const parsed = z.object({ login:z.string().trim().min(3).max(40).regex(/^[A-Za-zА-Яа-яЁё0-9._-]+$/), password: z.string().min(1).max(200) }).safeParse(req.body);
+  const parsed = z.object({
+    login:z.string().trim().min(3).max(40).regex(/^[A-Za-zА-Яа-яЁё0-9._-]+$/),
+    password:z.string().min(1).max(200),
+    operatingMode:z.enum(["internal","service_provider","hybrid"]).optional().default("service_provider")
+  }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите логин и пароль" });
   const client = await pool.connect();
   try {
@@ -304,6 +308,10 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
     const org = await client.query(
       "INSERT INTO organizations(name,slug) VALUES($1,$2) RETURNING id",
       ["ServiceFlow", "serviceflow"]
+    );
+    await client.query(
+      "INSERT INTO organization_settings(organization_id,operating_mode) VALUES($1,$2)",
+      [org.rows[0].id,parsed.data.operatingMode]
     );
     for (const [role, permissions] of Object.entries(defaultRolePermissions)) {
       await client.query("INSERT INTO role_permissions(organization_id,role,permissions) VALUES($1,$2,$3::jsonb)",
