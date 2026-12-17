@@ -20,7 +20,10 @@ while (($#)); do
     --keep)
       [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep укажите целое число больше нуля." >&2; exit 2; }
       KEEP="$2"; shift 2 ;;
-    --keep-transfers)\n      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "После --keep-transfers укажите целое число от нуля." >&2; exit 2; }\n      TRANSFER_KEEP="$2"; shift 2 ;;\n    --apply) APPLY=1; shift ;;
+    --keep-transfers)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "После --keep-transfers укажите целое число от нуля." >&2; exit 2; }
+      TRANSFER_KEEP="$2"; shift 2 ;;
+    --apply) APPLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -52,12 +55,15 @@ for dir in "${candidates[@]}"; do
     continue
   fi
 
-  # Do not let a modified checksum manifest make this root script read
-  # arbitrary paths. Accept exactly the three files created by backup.sh.
+  # Accept exactly the three expected filenames; never trust paths from the manifest.
   if ! awk '
     BEGIN { ok=1; count=0 }
-    !/^[0-9a-f]{64}  (database[.]dump|uploads[.]tar[.]gz|backup-info[.]txt)$/ { ok=0 }
-    { count++ }
+    {
+      if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+          ($2 != "database.dump" && $2 != "uploads.tar.gz" && $2 != "backup-info.txt") ||
+          seen[$2]++) ok=0
+      count++
+    }
     END { if (count != 3) ok=0; exit !ok }
   ' "$dir/SHA256SUMS"; then
     invalid+=("$dir")
@@ -71,26 +77,18 @@ for dir in "${candidates[@]}"; do
   fi
 done
 
-# UTC timestamp in the directory name makes lexical order chronological.
 if (("${#valid[@]}" > 0)); then
-  IFS=$'\n' valid=($(printf '%s\n' "${valid[@]}" | sort))
-  unset IFS
+  mapfile -t valid < <(printf '%s\n' "${valid[@]}" | sort)
 fi
 
-count=${#valid[@]}
 echo "Каталог копий: $BACKUP_ROOT"
-echo "Проверенных копий: $count"
+echo "Проверенных копий: ${#valid[@]}"
 echo "Копий с ошибками (сохраняются для ручной проверки): ${#invalid[@]}"
 for dir in "${invalid[@]}"; do
   echo "НЕ ПРОВЕРЕНА — НЕ УДАЛЯЮ: $dir"
 done
 
-remove_count=$(( count > KEEP ? count - KEEP : 0 ))
-if (( remove_count == 0 )); then
-  echo "Удалять нечего: сохраняются все проверенные копии (лимит $KEEP)."
-  exit 0
-fi
-
+remove_count=$(( ${#valid[@]} > KEEP ? ${#valid[@]} - KEEP : 0 ))
 for ((i=0; i<remove_count; i++)); do
   dir="${valid[$i]}"
   if (( APPLY )); then
@@ -101,8 +99,7 @@ for ((i=0; i<remove_count; i++)); do
   fi
 done
 
-
-# Transfer packages are also full data exports. Keep only the newest verified package by default.
+# Transfer packages are full data exports too; keep only the newest verified package by default.
 transfer_candidates=("$BACKUP_ROOT"/serviceflow-transfer-????????T??????Z.tar.gz)
 transfer_valid=()
 transfer_invalid=()
@@ -111,23 +108,22 @@ for archive in "${transfer_candidates[@]}"; do
   sidecar="$archive.sha256"
   base="$(basename "$archive")"
   if [[ -L "$sidecar" || ! -f "$sidecar" ]] ||
-     ! awk -v expected="$base" 'BEGIN { ok=1; count=0 } $1 !~ /^[0-9a-f]{64}$/ || $2 != expected || NF != 2 { ok=0 } { count++ } END { if (count != 1) ok=0; exit !ok }' "$sidecar" ||
+     ! awk -v expected="$base" '
+       BEGIN { ok=1; count=0 }
+       { if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || $2 != expected) ok=0; count++ }
+       END { if (count != 1) ok=0; exit !ok }
+     ' "$sidecar" ||
      ! (cd "$BACKUP_ROOT" && sha256sum --status -c "$base.sha256"); then
     transfer_invalid+=("$archive")
     continue
   fi
   transfer_valid+=("$archive")
 done
+
 if (("${#transfer_valid[@]}" > 0)); then
-  IFS=
-else
-  echo "Очистка завершена. Сохранено проверенных копий: $KEEP; пакетов переноса: $TRANSFER_KEEP."
+  mapfile -t transfer_valid < <(printf '%s\n' "${transfer_valid[@]}" | sort)
 fi
-\n' transfer_valid=($(printf '%s\n' "${transfer_valid[@]}" | sort))
-  unset IFS
-fi
-transfer_count=${#transfer_valid[@]}
-transfer_remove_count=$(( transfer_count > TRANSFER_KEEP ? transfer_count - TRANSFER_KEEP : 0 ))
+transfer_remove_count=$(( ${#transfer_valid[@]} > TRANSFER_KEEP ? ${#transfer_valid[@]} - TRANSFER_KEEP : 0 ))
 for archive in "${transfer_invalid[@]}"; do
   echo "ПАКЕТ ПЕРЕНОСА НЕ ПРОВЕРЕН — НЕ УДАЛЯЮ: $archive"
 done
@@ -144,5 +140,5 @@ done
 if (( ! APPLY )); then
   echo "Это предварительный просмотр. Для выполнения повторите команду с --apply."
 else
-  echo "Очистка завершена. Сохранено проверенных копий: $KEEP."
+  echo "Очистка завершена. Сохранено проверенных копий: $KEEP; пакетов переноса: $TRANSFER_KEEP."
 fi
