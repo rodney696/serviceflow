@@ -426,11 +426,11 @@ app.get("/api/customer-groups", requireAuth, requirePermission("objects.view"), 
   const result=await query(
     `SELECT g.id,g.name,count(c.id)::int AS customer_count
      FROM customer_groups g
-     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false
+     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false AND c.deleted_at IS NULL
        AND ($2='admin' OR NOT EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false)
          OR EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false AND serviceflow_can_access_object($1,$3,o.id)))
-     WHERE g.organization_id=$1 AND ($2='admin' OR EXISTS (
-       SELECT 1 FROM customers c2 WHERE c2.organization_id=g.organization_id AND c2.group_id=g.id AND c2.is_archived=false
+     WHERE g.organization_id=$1 AND g.deleted_at IS NULL AND ($2='admin' OR EXISTS (
+       SELECT 1 FROM customers c2 WHERE c2.organization_id=g.organization_id AND c2.group_id=g.id AND c2.is_archived=false AND c2.deleted_at IS NULL
          AND (NOT EXISTS (SELECT 1 FROM objects o2 WHERE o2.organization_id=c2.organization_id AND o2.customer_id=c2.id AND o2.is_archived=false)
            OR EXISTS (SELECT 1 FROM objects o2 WHERE o2.organization_id=c2.organization_id AND o2.customer_id=c2.id AND o2.is_archived=false AND serviceflow_can_access_object($1,$3,o2.id)))
      ))
@@ -460,12 +460,15 @@ app.delete("/api/customer-groups/:id", requireAuth, requirePermission("customers
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const group=await client.query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    const group=await client.query("SELECT id,name FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[req.params.id,req.user.organization_id]);
     if(!group.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Папка не найдена"});}
-    await client.query("UPDATE customers SET group_id=NULL,updated_at=now() WHERE organization_id=$1 AND group_id=$2",[req.user.organization_id,req.params.id]);
-    await client.query("DELETE FROM customer_groups WHERE organization_id=$1 AND id=$2",[req.user.organization_id,req.params.id]);
+    await client.query("UPDATE customer_groups SET deleted_at=now(),updated_at=now() WHERE organization_id=$1 AND id=$2",[req.user.organization_id,req.params.id]);
+    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by) VALUES($1,'customer_group',$2,$3,$4)",
+      [req.user.organization_id,req.params.id,JSON.stringify({name:group.rows[0].name}),req.user.id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'trash.item_deleted','customer_group',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:group.rows[0].name})]);
     await client.query("COMMIT");
-    res.json({success:true});
+    res.json({success:true,trashed:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
 });
@@ -831,7 +834,7 @@ app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requ
   const result=await query(
     `SELECT d.id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by
      FROM object_documents d LEFT JOIN users u ON u.id=d.uploaded_by
-     WHERE d.organization_id=$1 AND d.object_id=$2 ORDER BY d.created_at DESC LIMIT 100`,
+     WHERE d.organization_id=$1 AND d.object_id=$2 AND d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 100`,
     [req.user.organization_id,req.params.id]
   );
   res.json({items:result.rows});
@@ -980,7 +983,7 @@ app.get("/api/documents",requireAuth,requireModule("documents"),requirePermissio
     `SELECT d.id,d.object_id,d.original_name,d.content_type,d.file_size,d.created_at,u.full_name AS uploaded_by,o.name AS object_name
      FROM object_documents d JOIN objects o ON o.id=d.object_id AND o.organization_id=d.organization_id
      LEFT JOIN users u ON u.id=d.uploaded_by
-     WHERE d.organization_id=$1 AND o.is_archived=false
+     WHERE d.organization_id=$1 AND d.deleted_at IS NULL AND o.is_archived=false
        AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
      ORDER BY d.created_at DESC LIMIT 500`,
     [req.user.organization_id,req.user.role,req.user.id]
@@ -1024,7 +1027,7 @@ app.post("/api/objects/:id/documents",requireAuth,requireModule("documents"),req
 });
 
 app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireModule("documents"),requirePermission("documents.view"),requireObjectInOrganization,async(req,res)=>{
-  const result=await query("SELECT original_name,storage_key,content_type FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3",
+  const result=await query("SELECT original_name,storage_key,content_type FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 AND deleted_at IS NULL",
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
   const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
@@ -1035,36 +1038,29 @@ app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireMod
 
 app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("documents"),requirePermission("documents.delete"),requireObjectInOrganization,async(req,res)=>{
   const client=await pool.connect();
-  let deleted;
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      "DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 RETURNING storage_key,original_name",
+      "UPDATE object_documents SET deleted_at=now() WHERE id=$1 AND organization_id=$2 AND object_id=$3 AND deleted_at IS NULL RETURNING id,storage_key,original_name,content_type,file_size,object_id",
       [req.params.documentId,req.user.organization_id,req.params.id]
     );
     if(!result.rowCount){
       await client.query("ROLLBACK");
       return res.status(404).json({error:"Документ не найден"});
     }
-    deleted=result.rows[0];
+    const deleted=result.rows[0];
+    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by) VALUES($1,'object_document',$2,$3,$4)",
+      [req.user.organization_id,deleted.id,JSON.stringify(deleted),req.user.id]);
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
-      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:deleted.original_name})]
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:deleted.original_name,trash:true})]
     );
     await client.query("COMMIT");
+    res.json({deleted:true,trashed:true});
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
   }finally{client.release();}
-  const absolute=path.resolve(uploadRoot,deleted.storage_key);
-  if(isPathInside(uploadRoot,absolute)){
-    await fs.unlink(absolute).catch(error=>{
-      if(error.code!=="ENOENT")console.warn("Could not remove deleted document file:",error.message);
-    });
-  }else{
-    console.error("Skipped deleting document with an unsafe storage path:",deleted.storage_key);
-  }
-  res.json({deleted:true});
 });
 
 
