@@ -334,12 +334,21 @@ try{
   assert.equal(oversizedUpload.status,413,"API rejects documents larger than 10 MiB");
   const documentsAfterRejectedUpload=await call(`/objects/${object.id}/documents`,{token:login.token});
   assert.equal(documentsAfterRejectedUpload.items.some(item=>item.original_name==="oversized.txt"),false,"oversized upload is not recorded");
-  await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
+  const deletedDocument=await call(`/objects/${object.id}/documents/${uploaded.id}`,{method:"DELETE",token:login.token});
+  assert.equal(deletedDocument.trashed,true,"deleted document is moved to the recycle bin");
   await call(`/objects/${object.id}/documents/${uploaded.id}/download`,{token:login.token,expected:404});
   const documentsAfterDelete=await call(`/objects/${object.id}/documents`,{token:login.token});
   assert.equal(documentsAfterDelete.items.some(item=>item.id===uploaded.id),false,"deleted document is absent from object list");
   const storedFilesAfterDelete=await fs.readdir(`${uploadRoot}/${initialized.organization.id}/${object.id}`);
-  assert.equal(storedFilesAfterDelete.length,0,"deleting a document also removes its physical upload");
+  assert.equal(storedFilesAfterDelete.length,1,"soft-deleted document remains on disk while it is in the recycle bin");
+  const trashAfterDocumentDelete=await call("/trash",{token:login.token});
+  const trashedDocument=trashAfterDocumentDelete.items.find(item=>item.entity_type==="object_document"&&item.entity_id===uploaded.id);
+  assert.ok(trashedDocument,"deleted document appears in the recycle bin");
+  await call(`/trash/${trashedDocument.id}/restore`,{method:"POST",token:login.token});
+  const documentsAfterRestore=await call(`/objects/${object.id}/documents`,{token:login.token});
+  assert.equal(documentsAfterRestore.items.some(item=>item.id===uploaded.id),true,"restored document returns to the object list");
+  const restoredDownload=await fetch(base+`/objects/${object.id}/documents/${uploaded.id}/download`,{headers:{Authorization:`Bearer ${login.token}`}});
+  assert.equal(restoredDownload.status,200,"restored document can be downloaded again");
 
   const transactionProbeTitle="CI transaction rollback probe";
   const transactionDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
