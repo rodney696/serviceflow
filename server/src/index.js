@@ -300,6 +300,10 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
            UNION
            SELECT f.manager_id FROM organization_folders f
            WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id IS NOT NULL
+           UNION
+           SELECT m.user_id FROM memberships m
+           WHERE m.organization_id=$1 AND m.is_active=true
+             AND (m.role='admin' OR m.permissions @> '{"tickets.view_all":true}'::jsonb)
          ) recipients`,
         [object.organization_id,`Заявка №${ticket.number} · ${object.name}`,ticket.id,routing.folderId]
       );
@@ -729,6 +733,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
            UNION
            SELECT f.manager_id FROM organization_folders f
            WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id IS NOT NULL
+           UNION
+           SELECT m.user_id FROM memberships m
+           WHERE m.organization_id=$1 AND m.is_active=true
+             AND (m.role='admin' OR m.permissions @> '{"tickets.view_all":true}'::jsonb)
          ) recipients`,
         [req.user.organization_id,`Заявка №${result.rows[0].number} · ${result.rows[0].title}`,result.rows[0].id,routing.folderId]
       );
