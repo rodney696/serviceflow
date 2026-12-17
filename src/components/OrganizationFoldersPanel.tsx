@@ -19,6 +19,20 @@ async function api<T>(token:string,path:string,options:RequestInit={}):Promise<T
 function parentOf(item:FolderItem){return item.parentId??item.parent_id??null;}
 function activeOf(item:FolderItem){return item.isActive??item.is_active??true;}
 function managerOf(item:FolderItem){return item.managerId??item.manager_id??"";}
+function isDescendant(items:FolderItem[],candidateId:string,ancestorId:string){
+  const byId=new Map(items.map(item=>[item.id,item]));
+  let current=byId.get(candidateId);
+  const visited=new Set<string>();
+  while(current){
+    const parentId=parentOf(current);
+    if(!parentId)return false;
+    if(parentId===ancestorId)return true;
+    if(visited.has(parentId))return true;
+    visited.add(parentId);
+    current=byId.get(parentId);
+  }
+  return false;
+}
 
 export default function OrganizationFoldersPanel({token,employees,canManage}:Props){
   const [items,setItems]=useState<FolderItem[]>([]);
@@ -89,7 +103,7 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
       {isOpen&&children.length>0&&<div className="org-folder-children">{children.map(child=>renderTree(child,depth+1))}</div>}
     </div>;
   }
-  const availableParents=activeItems.filter(item=>!editing||item.id!==editing.id);
+  const availableParents=activeItems.filter(item=>!editing||(item.id!==editing.id&&!isDescendant(activeItems,item.id,editing.id)));
   return <section className="panel organization-folders-panel">
     <div className="panel-head"><div className="panel-title"><Folder/><h2>Структура организации</h2></div>
       <div className="panel-actions">{canManage&&<label className="team-archive-toggle"><input type="checkbox" checked={includeInactive} onChange={event=>setIncludeInactive(event.target.checked)}/> Архив</label>}{canManage&&<button className="primary-action compact" type="button" onClick={()=>openCreate(null)}><FolderPlus size={16}/> Новая папка</button>}</div>
