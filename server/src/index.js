@@ -353,17 +353,23 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   }).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
+  let objectCustomerId=null;
   if(v.objectId){
     const object=await query(
-      `SELECT o.id FROM objects o WHERE o.id=$1 AND o.organization_id=$2
+      `SELECT o.id,o.customer_id FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.deleted_at IS NULL AND o.is_archived=false
        AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
       [v.objectId,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!object.rowCount) return res.status(400).json({error:"Объект недоступен или не найден"});
+    objectCustomerId=object.rows[0].customer_id;
   }
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    if(objectCustomerId){
+      const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[objectCustomerId,req.user.organization_id]);
+      if(!customerLock.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Контрагент уже удалён или проходит окончательную очистку"});}
+    }
     let responsible=null;
     if(v.responsibleContactId){
       const contact=await client.query(
