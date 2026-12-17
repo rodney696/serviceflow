@@ -1720,6 +1720,19 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, asy
     const ticket=current.rows[0];
     if(!canEditDeadline&&ticket.assignee_id!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Плановый выезд может менять только назначенный исполнитель"});}
     if(["completed","cancelled"].includes(ticket.status)){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя менять план завершённой или отменённой заявки"});}
+    if(ticket.assignee_id&&plannedAt){
+      const absence=await client.query(
+        `SELECT id FROM staff_absences
+         WHERE organization_id=$1 AND user_id=$2 AND status='approved'
+           AND $3::date BETWEEN starts_on AND ends_on
+         LIMIT 1 FOR UPDATE`,
+        [req.user.organization_id,ticket.assignee_id,plannedAt]
+      );
+      if(absence.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(409).json({error:"Плановый выезд попадает на период отсутствия исполнителя. Выберите другую дату или другого сотрудника."});
+      }
+    }
     const effectiveDeadline=canEditDeadline?deadlineAt:ticket.deadline_at;
     if(plannedAt&&effectiveDeadline&&new Date(effectiveDeadline)<new Date(plannedAt)){await client.query("ROLLBACK");return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});}
     const result=await client.query(
