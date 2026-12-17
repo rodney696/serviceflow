@@ -1,0 +1,115 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { FileText, Archive, RefreshCw, ShieldAlert, Trash2, Plus, Pencil, X, Download } from "lucide-react";
+
+type CustomerOption={id:string;name:string;objects?:{id:string;name:string;address?:string}[]};
+type ObjectOption={id:string;name:string;address?:string;customer_id?:string};
+type ContractRow={id:string;customer_id:string;customer_name:string;contract_number:string;start_date:string;end_date:string;status:string;calculated_status:string;notes?:string;objects:{id:string;name:string;address?:string}[]};
+type RequestFn=(path:string,token:string,options?:RequestInit)=>Promise<any>;
+
+const statusLabels:Record<string,string>={pending:"Ожидает начала",active:"Действует",ending:"Скоро заканчивается",ended:"Завершён",terminated:"Расторгнут",renewed:"Продлён",draft:"Черновик"};
+
+export function ContractsPanel({token,customers,objects,request,canManage}:{token:string;customers:CustomerOption[];objects:ObjectOption[];request:RequestFn;canManage:boolean}){
+  const [items,setItems]=useState<ContractRow[]>([]);
+  const [editing,setEditing]=useState<string|null>(null);
+  const [form,setForm]=useState({customerId:"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:[] as string[]});
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function load(){try{const data=await request("/contracts",token);setItems(data.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить договоры");}}
+  useEffect(()=>{void load();},[token]);
+  const customerObjects=objects.filter(o=>!o.customer_id||o.customer_id===form.customerId);
+  function reset(){setEditing(null);setForm({customerId:"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:[]});}
+  async function save(event:FormEvent){
+    event.preventDefault();setBusy(true);setError("");
+    try{
+      await request(editing?"/contracts/"+editing:"/contracts",token,{method:editing?"PATCH":"POST",body:JSON.stringify(form)});
+      reset();await load();
+    }catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить договор");}
+    finally{setBusy(false);}
+  }
+  function edit(item:ContractRow){
+    setEditing(item.id);
+    setForm({customerId:item.customer_id,contractNumber:item.contract_number,startDate:String(item.start_date).slice(0,10),endDate:String(item.end_date).slice(0,10),status:item.status,notes:item.notes||"",objectIds:(item.objects||[]).map(o=>o.id)});
+  }
+  async function terminate(item:ContractRow){
+    if(!window.confirm("Расторгнуть договор "+item.contract_number+"?"))return;
+    try{await request("/contracts/"+item.id+"/terminate",token,{method:"POST",body:JSON.stringify({reason:"Расторгнут администратором/руководителем"})});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Не удалось расторгнуть договор");}
+  }
+  return <section className="panel contracts-panel">
+    <div className="panel-head"><div className="panel-title"><FileText/><h2>Договоры</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
+    <p className="modal-hint">У одного контрагента может быть несколько договоров. Договор можно связать со всеми объектами или только с выбранными. После последнего завершённого договора начинается год архивного хранения.</p>
+    {error&&<div className="notice-banner is-error" role="alert">{error}</div>}
+    {canManage&&<form className="panel contracts-editor" onSubmit={save}>
+      <h3>{editing?"Изменить договор":"Добавить договор"}</h3>
+      <div className="form-two">
+        <label>Контрагент<select required value={form.customerId} onChange={e=>setForm(v=>({...v,customerId:e.target.value,objectIds:[]}))}><option value="">Выберите организацию</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Номер договора<input required maxLength={120} value={form.contractNumber} onChange={e=>setForm(v=>({...v,contractNumber:e.target.value}))} placeholder="Например, 12/2026"/></label>
+        <label>Начало действия<input required type="date" value={form.startDate} onChange={e=>setForm(v=>({...v,startDate:e.target.value}))}/></label>
+        <label>Окончание действия<input required type="date" min={form.startDate} value={form.endDate} onChange={e=>setForm(v=>({...v,endDate:e.target.value}))}/></label>
+      </div>
+      <label>Статус<select value={form.status} onChange={e=>setForm(v=>({...v,status:e.target.value}))}><option value="draft">Черновик</option><option value="active">Действует</option><option value="renewed">Продлён</option></select></label>
+      <label>Объекты по договору <small>Если не выбрать ни одного, договор распространяется на организацию целиком.</small></label>
+      {form.customerId&&<div className="object-access-list">{customerObjects.map(o=><label className="permission-option" key={o.id}><input type="checkbox" checked={form.objectIds.includes(o.id)} onChange={e=>setForm(v=>({...v,objectIds:e.target.checked?[...v.objectIds,o.id]:v.objectIds.filter(id=>id!==o.id)}))}/><span><b>{o.name}</b><small>{o.address||"Адрес не указан"}</small></span></label>)}</div>}
+      <label>Примечание<textarea maxLength={10000} value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
+      <div className="form-actions"><button className="primary-action" type="submit" disabled={busy||!form.customerId||!form.endDate}>{busy?"Сохранение…":editing?"Сохранить изменения":"Создать договор"}</button>{editing&&<button className="secondary-action" type="button" onClick={reset}>Отмена</button>}</div>
+    </form>}
+    <div className="contracts-list">{items.map(item=><article className="contract-card" key={item.id}>
+      <div className="contract-card-heading"><div><b>Договор № {item.contract_number}</b><span>{item.customer_name}</span></div><span className={"contract-status status-"+item.calculated_status}>{statusLabels[item.calculated_status]||item.calculated_status}</span></div>
+      <div className="contract-dates"><span>С {new Date(item.start_date).toLocaleDateString("ru-RU")}</span><span>По {new Date(item.end_date).toLocaleDateString("ru-RU")}</span></div>
+      <p>{item.objects?.length?("Объекты: "+item.objects.map(o=>o.name).join(", ")):"Действует на всю организацию"}</p>
+      {item.notes&&<small>{item.notes}</small>}
+      {canManage&&<div className="form-actions"><button type="button" className="secondary-action" onClick={()=>edit(item)}><Pencil size={14}/> Изменить</button>{!["terminated","renewed","ended"].includes(item.calculated_status)&&<button type="button" className="secondary-action" onClick={()=>void terminate(item)}>Расторгнуть</button>}</div>}
+    </article>)}{items.length===0&&<div className="empty-state">Договоры пока не добавлены.</div>}</div>
+  </section>;
+}
+
+export function RetentionPanel({token,request,canManage,canPurge}:{token:string;request:RequestFn;canManage:boolean;canPurge:boolean}){
+  const [items,setItems]=useState<any[]>([]);
+  const [error,setError]=useState("");
+  const [selected,setSelected]=useState<any|null>(null);
+  const [impact,setImpact]=useState<any|null>(null);
+  const [confirmationName,setConfirmationName]=useState("");
+  const [reason,setReason]=useState("");
+  const [force,setForce]=useState(false);
+  const [busy,setBusy]=useState(false);
+  async function load(){try{const data=await request("/retention/customers",token);setItems(data.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить архив");}}
+  useEffect(()=>{void load();},[token]);
+  async function preview(item:any){
+    try{const data=await request("/retention/customers/"+item.id+"/purge-preview",token);setSelected(item);setImpact(data.impact);setConfirmationName("");setReason("");setForce(false);}
+    catch(e){setError(e instanceof Error?e.message:"Не удалось подготовить предпросмотр");}
+  }
+  async function toggleHold(item:any){
+    const hold=!item.hold;
+    const why=hold?window.prompt("Почему нужно запретить автоматическое удаление?"):undefined;
+    if(hold&&!why?.trim())return;
+    try{await request("/retention/customers/"+item.id+"/hold",token,{method:"PATCH",body:JSON.stringify({hold,reason:why||undefined})});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Не удалось изменить запрет удаления");}
+  }
+  async function purge(){
+    if(!selected)return;
+    setBusy(true);setError("");
+    try{
+      await request("/retention/customers/"+selected.id+"/purge",token,{method:"POST",body:JSON.stringify({confirmationName,reason,force})});
+      setSelected(null);setImpact(null);await load();
+    }catch(e){setError(e instanceof Error?e.message:"Не удалось очистить данные");}
+    finally{setBusy(false);}
+  }
+  return <section className="panel retention-panel">
+    <div className="panel-head"><div className="panel-title"><Archive/><h2>Архив и очистка данных</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
+    <p className="modal-hint">После завершения последнего договора данные хранятся 12 месяцев. Затем включённая автоматическая очистка удаляет данные контрагента и связанные документы. Действующие договоры и запрет удаления защищают данные от очистки.</p>
+    {error&&<div className="notice-banner is-error" role="alert">{error}</div>}
+    <div className="retention-list">{items.map(item=><article className="contract-card" key={item.id}>
+      <div className="contract-card-heading"><div><b>{item.name}</b><span>{item.contracts_count} договоров · {item.objects_count} объектов</span></div><span className={"contract-status status-"+(item.status||"active")}>{item.hold?"Защищено от удаления":item.status==="purge_due"?"Ожидает очистки":item.status==="retention"?"Архив · хранение":item.is_archived?"Архив":"Активен"}</span></div>
+      {item.retention_until&&<p>Удаление после: <b>{new Date(item.retention_until).toLocaleDateString("ru-RU")}</b></p>}
+      {item.hold_reason&&<small>Причина запрета: {item.hold_reason}</small>}
+      <div className="form-actions">{canManage&&<button className="secondary-action" type="button" onClick={()=>void toggleHold(item)}>{item.hold?"Снять запрет удаления":"Защитить от удаления"}</button>}<button className="secondary-action" type="button" onClick={()=>void preview(item)}>Предпросмотр очистки</button>{canPurge&&<button className="secondary-action danger-action" type="button" onClick={()=>void preview(item)}><Trash2 size={14}/> Принудительная очистка</button>}</div>
+    </article>)}{items.length===0&&<div className="empty-state">Контрагенты пока не перешли в архив.</div>}</div>
+    {selected&&impact&&<div className="modal-backdrop" onClick={()=>{setSelected(null);setImpact(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="purge-title" onClick={e=>e.stopPropagation()}>
+      <div className="modal-head"><h2 id="purge-title">Предпросмотр окончательной очистки</h2><button type="button" aria-label="Закрыть" onClick={()=>{setSelected(null);setImpact(null);}}><X/></button></div>
+      <div className="notice-banner is-error"><ShieldAlert size={16}/> Действие необратимо. Будут удалены заявки и история по объектам этого контрагента, договоры, контакты, документы и связанные записи.</div>
+      <p><b>{selected.name}</b></p>
+      <div className="purge-impact-grid">{Object.entries(impact).map(([key,value])=><div key={key}><small>{({objects:"Объекты",tickets:"Заявки",contracts:"Договоры",contacts:"Контакты",documents:"Документы",document_bytes:"Размер документов",object_comments:"Комментарии объектов",ticket_comments:"Комментарии заявок",ticket_reports:"Отчёты",procurement_requests:"Запросы оборудования",maintenance_plans:"Планы обслуживания",maintenance_visits:"Визиты обслуживания"} as Record<string,string>)[key]||key}</small><b>{key==="document_bytes"?(Number(value)/1024/1024).toFixed(2)+" МБ":String(value)}</b></div>)}</div>
+      {canPurge?<><label>Введите точное название контрагента<input value={confirmationName} onChange={e=>setConfirmationName(e.target.value)} placeholder={selected.name}/></label><label>Причина удаления<textarea minLength={5} value={reason} onChange={e=>setReason(e.target.value)}/></label><label className="permission-option"><input type="checkbox" checked={force} onChange={e=>setForce(e.target.checked)}/><span><b>Принудительная очистка</b><small>Разрешить очистку до истечения года хранения. Использовать только после проверки экспорта и правовых обязательств.</small></span></label><div className="form-actions"><button className="secondary-action danger-action" type="button" disabled={busy||confirmationName!==selected.name||reason.trim().length<5} onClick={()=>void purge()}>{busy?"Очистка…":"Окончательно удалить данные"}</button><button className="secondary-action" type="button" onClick={()=>{setSelected(null);setImpact(null);}}>Отмена</button></div></>:<p className="modal-hint">Окончательное удаление доступно только пользователям с отдельным разрешением.</p>}
+    </section></div>}
+  </section>;
+}
