@@ -662,6 +662,20 @@ try{
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
+  const departmentTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI department queue ticket",description:"A ticket should be visible only to the configured department",objectId:object.id,
+    priority:"normal",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id
+  }});
+  assert.equal(departmentTicket.service_request_type_id,serviceType.id,"ticket stores its service request type");
+  assert.equal(departmentTicket.department_folder_id,serviceFolder.id,"ticket stores its target department");
+  const departmentMemberTickets=await call("/tickets",{token:workerOne.token});
+  assert.ok(departmentMemberTickets.items.some(item=>item.id===departmentTicket.id),"department member can see the new department queue ticket");
+  const otherEmployeeTickets=await call("/tickets",{token:workerTwo.token});
+  assert.equal(otherEmployeeTickets.items.some(item=>item.id===departmentTicket.id),false,"employees outside the department cannot see its unassigned queue");
+  await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerTwo.token,expected:404});
+  const departmentClaim=await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerOne.token,expected:200});
+  assert.equal(departmentClaim.assignee_id,workerOne.user.id,"department member can claim a ticket from their department queue");
+
   await call("/services/directions",{method:"POST",token:workerOne.token,expected:403,body:{
     name:"Unauthorized direction"
   }});
