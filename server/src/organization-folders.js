@@ -146,7 +146,7 @@ router.patch("/organization/folders/:id", requireAuth, async (req, res) => {
         const parent = await client.query(
           `WITH RECURSIVE descendants(id) AS (
              SELECT id FROM organization_folders WHERE id=$1 AND organization_id=$2
-             UNION ALL SELECT f.id FROM organization_folders f JOIN descendants d ON f.parent_id=d.id WHERE f.organization_id=$2
+             UNION SELECT f.id FROM organization_folders f JOIN descendants d ON f.parent_id=d.id WHERE f.organization_id=$2
            ) SELECT 1 FROM organization_folders WHERE id=$3 AND organization_id=$2 AND is_active=true
              AND id NOT IN (SELECT id FROM descendants)`,
           [folderId.data,req.user.organization_id,v.parentId]
