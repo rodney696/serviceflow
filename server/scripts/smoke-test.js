@@ -662,6 +662,10 @@ try{
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
+  await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{description:"Updated without changing department links"}});
+  const catalogAfterDescriptionEdit=await call("/services/catalog",{token:login.token});
+  assert.deepEqual(catalogAfterDescriptionEdit.items.find(item=>item.id===serviceDirection.id).request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"editing a request type without folderIds preserves its department links");
+
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
   }});
