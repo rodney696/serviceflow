@@ -27,7 +27,7 @@ router.get("/services/catalog", requireAuth, async (req, res) => {
   const result = await query(
     `SELECT d.id,d.name,d.description,d.color,d.sort_order,d.is_active,
        COALESCE(jsonb_agg(jsonb_build_object(
-         'id',t.id,'name',t.name,'description',t.description,
+         'id',t.id,'directionId',t.direction_id,'name',t.name,'description',t.description,
          'requiresObject',t.requires_object,'requiresLocation',t.requires_location,
          'defaultTeamId',t.default_team_id,'sortOrder',t.sort_order,'isActive',t.is_active
        ) ORDER BY t.sort_order,lower(t.name)) FILTER (WHERE t.id IS NOT NULL AND ($2::boolean OR t.is_active)), '[]'::jsonb) AS request_types
