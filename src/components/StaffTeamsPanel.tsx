@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 type Employee = { id: string; full_name: string; is_active?: boolean };
 type Team = {
@@ -22,7 +22,6 @@ async function api<T>(token: string, path: string, options: RequestInit = {}): P
     headers: {
       Authorization: "Bearer " + token,
       ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers
     }
   });
   const data = await response.json().catch(() => ({}));
@@ -136,7 +135,7 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
 
   useEffect(() => { if (canView) void load(); }, [token, canView, includeInactive]);
 
-  async function createTeam(event: React.FormEvent) {
+  async function createTeam(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
