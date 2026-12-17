@@ -36,7 +36,7 @@ export default function PublicRequestPage(){
     try{
       const response=await fetch("/api/public/requests/"+encodeURIComponent(token),{
         method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},
-        body:JSON.stringify(draft)
+        body:JSON.stringify({...draft,serviceRequestTypeId:draft.serviceRequestTypeId||null})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||"Не удалось отправить заявку");
