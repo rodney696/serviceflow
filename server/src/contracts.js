@@ -332,6 +332,8 @@ async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=fal
       await client.query("ROLLBACK");return {skipped:"unsupported_entity"};
     }
     await client.query("UPDATE trash_items SET purged_at=now() WHERE id=$1",[item.id]);
+    await client.query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_name,action,details) VALUES($1,$2,$3,'purged',$4)",
+      [organizationId,actorId,String(displayName),JSON.stringify({entityType:item.entity_type,trashItemId:item.id,automatic})]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'trash.item_purged',$3,$4,$5)",
       [organizationId,actorId,item.entity_type,item.entity_id,JSON.stringify({trashItemId:item.id,automatic})]);
     await client.query("COMMIT");
