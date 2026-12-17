@@ -609,6 +609,8 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId)
     [organizationId, requestTypeId]
   );
   if (!allowed.rowCount) {
+    const configured = await db.query("SELECT 1 FROM service_request_type_folders WHERE organization_id=$1 AND request_type_id=$2 LIMIT 1", [organizationId, requestTypeId]);
+    if (configured.rowCount) return { error: "Все подразделения для этого вида обращения архивированы. Обновите настройки каталога услуг." };
     if (folderId) return { error: "Для этого вида обращения подразделение не настроено" };
     return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   }
@@ -1752,7 +1754,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
-      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:v.objectId||null})]);
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:v.objectId||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:v.locationText??null})]);
     await client.query("COMMIT");
     res.json(result.rows[0]);
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
