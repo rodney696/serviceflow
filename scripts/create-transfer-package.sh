@@ -32,7 +32,11 @@ fi
 
 echo "Сохраняю точную версию исходного кода..."
 git archive --format=tar HEAD > "$WORK/source.tar"
-if tar -tf "$WORK/source.tar" | grep -Eq '(^|/)\.env$|(^|/)Caddyfile$|(^|/)(id_rsa|id_ed25519|[^/]*\.(pem|key))[[ -s "$WORK/source.tar" ]] || { echo "Архив исходного кода пуст." >&2; exit 1; }
+if tar -tf "$WORK/source.tar" | grep -Eq '(^|/)\\.env$|(^|/)Caddyfile$|(^|/)(id_rsa|id_ed25519|[^/]*\\.(pem|key))$'; then
+  echo "Отказ: в отслеживаемом исходном коде найдены потенциальные секреты или локальная конфигурация." >&2
+  exit 1
+fi
+[[ -s "$WORK/source.tar" ]] || { echo "Архив исходного кода пуст." >&2; exit 1; }
 COMMIT="$(git rev-parse HEAD)"
 BRANCH="$(git branch --show-current)"
 cat > "$WORK/transfer-manifest.txt" <<INFO
