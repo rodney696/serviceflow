@@ -2715,3 +2715,22 @@ input:disabled,select:disabled,textarea:disabled{
   .searchbox input{font-size:16px!important}
   .retention-list .contract-card .form-actions>.secondary-action{flex:1 1 140px}
 }
+
+.team-member-actions .secondary-action{
+  width:auto!important;
+  min-height:30px;
+  margin:0!important;
+  padding:6px 10px;
+  border:0;
+  border-radius:8px;
+  background:#477be5;
+  color:#fff;
+  font-size:10px;
+  font-weight:700;
+  box-shadow:none;
+  justify-content:center;
+}
+.team-member-actions .secondary-action:hover{background:#386bd4}
+@media(max-width:640px){
+  .team-member-actions .secondary-action{min-height:34px;padding:7px 11px}
+}
