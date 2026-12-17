@@ -125,6 +125,9 @@ test("первый запуск, вход, создание заявки, ком
   await expect(employeePage.getByText("Запрос отправлен руководителю на согласование")).toBeVisible();
   await expect(employeePage.getByText("Ожидает согласования")).toBeVisible();
 
+  // Refresh the manager's data after the employee submits the request in a separate session.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   await page.getByRole("button", { name: "Сотрудники" }).click();
   await expect(page.getByText("E2E Исполнитель · Отпуск")).toBeVisible();
   await page.getByRole("button", { name: "Согласовать" }).click();
