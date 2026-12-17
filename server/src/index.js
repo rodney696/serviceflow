@@ -1644,7 +1644,7 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
 });
 
 app.put("/api/objects/:id/staff-assignments", requireAuth, requirePermission("objects.edit"), async (req,res) => {
-  const parsed=z.object({assignments:z.array(z.object({userId:z.string().uuid(),startedOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional()}).strict()).max(100)}).strict().safeParse(req.body);
+  const parsed=z.object({assignments:z.array(z.object({userId:z.string().uuid(),startedOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).strict()).max(100)}).strict().safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте список закреплённых сотрудников"});
   const ids=parsed.data.assignments.map(item=>item.userId);
   if(new Set(ids).size!==ids.length)return res.status(400).json({error:"Сотрудник указан несколько раз"});
