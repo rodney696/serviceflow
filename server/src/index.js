@@ -121,7 +121,7 @@ async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND (
-       $5::boolean OR t.assignee_id=$4
+       $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
        OR (t.status='new' AND t.assignee_id IS NULL AND (
          t.department_folder_id IS NULL
          OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
@@ -300,8 +300,10 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
            SELECT m.user_id FROM memberships m
            WHERE m.organization_id=$1 AND m.is_active=true
              AND (m.role='admin' OR m.permissions @> '{"tickets.view":true,"tickets.view_all":true}'::jsonb)
+           UNION
+           SELECT $5::uuid WHERE $5::uuid IS NOT NULL
          ) recipients`,
-        [object.organization_id,`Заявка №${ticket.number} · ${object.name}`,ticket.id,routing.folderId]
+        [object.organization_id,`Заявка №${ticket.number} · ${object.name}`,ticket.id,routing.folderId,null]
       );
     }else{
       await client.query(
@@ -609,7 +611,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      LEFT JOIN service_directions sd ON sd.id=srt.direction_id AND sd.organization_id=t.organization_id
      LEFT JOIN organization_folders department ON department.id=t.department_folder_id AND department.organization_id=t.organization_id
      WHERE t.organization_id=$1 AND (
-       $4::boolean OR t.assignee_id=$2
+       $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
        OR (t.status='new' AND t.assignee_id IS NULL AND (
          t.department_folder_id IS NULL
          OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
@@ -738,8 +740,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
            SELECT m.user_id FROM memberships m
            WHERE m.organization_id=$1 AND m.is_active=true
              AND (m.role='admin' OR m.permissions @> '{"tickets.view":true,"tickets.view_all":true}'::jsonb)
+           UNION
+           SELECT $5::uuid WHERE $5::uuid IS NOT NULL
          ) recipients`,
-        [req.user.organization_id,`Заявка №${result.rows[0].number} · ${result.rows[0].title}`,result.rows[0].id,routing.folderId]
+        [req.user.organization_id,`Заявка №${result.rows[0].number} · ${result.rows[0].title}`,result.rows[0].id,routing.folderId,req.user.id]
       );
     }else{
       await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
