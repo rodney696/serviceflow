@@ -315,6 +315,7 @@ function AuthenticatedApp(){
       if(results[13].status==="fulfilled")setTransferOffers(results[13].value.items||[]);
       if(results[14].status==="fulfilled")setDashboardAnalytics(results[14].value);
       if(results[15].status==="fulfilled")setCustomerGroups(results[15].value.items||[]);
+      if(results[16].status==="fulfilled")setStaffAbsences(results[16].value.items||[]);
     }catch(e){setNotice(e instanceof Error?e.message:"Ошибка загрузки");}
     finally{setLoading(false);}
   }
