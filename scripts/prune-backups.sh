@@ -4,13 +4,14 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
 KEEP=3
+TRANSFER_KEEP=1
 APPLY=0
 
 usage() {
   cat <<'HELP'
 Безопасная очистка старых резервных копий ServiceFlow.
 По умолчанию только показывает кандидатов. Для удаления требуется --apply.
-Использование: bash scripts/prune-backups.sh [--keep N] [--apply]
+Использование: bash scripts/prune-backups.sh [--keep N] [--keep-transfers N] [--apply]
 HELP
 }
 
@@ -19,7 +20,7 @@ while (($#)); do
     --keep)
       [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep укажите целое число больше нуля." >&2; exit 2; }
       KEEP="$2"; shift 2 ;;
-    --apply) APPLY=1; shift ;;
+    --keep-transfers)\n      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "После --keep-transfers укажите целое число от нуля." >&2; exit 2; }\n      TRANSFER_KEEP="$2"; shift 2 ;;\n    --apply) APPLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -97,6 +98,46 @@ for ((i=0; i<remove_count; i++)); do
     rm -rf --one-file-system -- "$dir"
   else
     echo "Кандидат на удаление (пока без изменений): $dir"
+  fi
+done
+
+
+# Transfer packages are also full data exports. Keep only the newest verified package by default.
+transfer_candidates=("$BACKUP_ROOT"/serviceflow-transfer-????????T??????Z.tar.gz)
+transfer_valid=()
+transfer_invalid=()
+for archive in "${transfer_candidates[@]}"; do
+  [[ -f "$archive" && ! -L "$archive" ]] || continue
+  sidecar="$archive.sha256"
+  base="$(basename "$archive")"
+  if [[ -L "$sidecar" || ! -f "$sidecar" ]] ||
+     ! awk -v expected="$base" 'BEGIN { ok=1; count=0 } $1 !~ /^[0-9a-f]{64}$/ || $2 != expected || NF != 2 { ok=0 } { count++ } END { if (count != 1) ok=0; exit !ok }' "$sidecar" ||
+     ! (cd "$BACKUP_ROOT" && sha256sum --status -c "$base.sha256"); then
+    transfer_invalid+=("$archive")
+    continue
+  fi
+  transfer_valid+=("$archive")
+done
+if (("${#transfer_valid[@]}" > 0)); then
+  IFS=
+else
+  echo "Очистка завершена. Сохранено проверенных копий: $KEEP; пакетов переноса: $TRANSFER_KEEP."
+fi
+\n' transfer_valid=($(printf '%s\n' "${transfer_valid[@]}" | sort))
+  unset IFS
+fi
+transfer_count=${#transfer_valid[@]}
+transfer_remove_count=$(( transfer_count > TRANSFER_KEEP ? transfer_count - TRANSFER_KEEP : 0 ))
+for archive in "${transfer_invalid[@]}"; do
+  echo "ПАКЕТ ПЕРЕНОСА НЕ ПРОВЕРЕН — НЕ УДАЛЯЮ: $archive"
+done
+for ((i=0; i<transfer_remove_count; i++)); do
+  archive="${transfer_valid[$i]}"
+  if (( APPLY )); then
+    echo "Удаляю старый проверенный пакет переноса: $archive"
+    rm -f -- "$archive" "$archive.sha256"
+  else
+    echo "Кандидат на удаление (пока без изменений): $archive"
   fi
 done
 
