@@ -1738,7 +1738,9 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
-  const priorityState=await query("SELECT source,reported_priority,priority,service_request_type_id,department_folder_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  const priorityState=await query("SELECT source,reported_priority,priority,service_request_type_id,department_folder_id,object_id,location_text FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  const effectiveObjectId=v.objectId!==undefined?v.objectId:priorityState.rows[0].object_id;
+  const effectiveLocationText=v.locationText!==undefined?v.locationText:priorityState.rows[0].location_text;
   if(!priorityState.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   if(priorityState.rows[0].source==="public"&&priorityState.rows[0].reported_priority==="high"&&priorityState.rows[0].priority!==v.priority){
     return res.status(409).json({error:"Для изменения подтверждённого приоритета укажите причину в блоке проверки срочности заявки"});
@@ -1758,17 +1760,17 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
       v.departmentFolderId!==undefined?v.departmentFolderId:priorityState.rows[0].department_folder_id
     );
     if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
-    if(routing.requiresObject&&!v.objectId){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения необходимо указать объект"});}
-    if(routing.requiresLocation&&!String(v.locationText??"").trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения укажите помещение или место"});}
+    if(routing.requiresObject&&!effectiveObjectId){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения необходимо указать объект"});}
+    if(routing.requiresLocation&&!String(effectiveLocationText??"").trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения укажите помещение или место"});}
     let responsible=null;
-    if(v.responsibleContactId&&v.objectId){
-      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,[req.user.organization_id,v.objectId,v.responsibleContactId]);
+    if(v.responsibleContactId&&effectiveObjectId){
+      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,[req.user.organization_id,effectiveObjectId,v.responsibleContactId]);
       if(!contact.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"Ответственный не закреплён за выбранным объектом"});}
       responsible=contact.rows[0];
-    }else if(v.objectId){
-      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true ORDER BY cc.full_name LIMIT 1`,[req.user.organization_id,v.objectId]);
+    }else if(effectiveObjectId){
+      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true ORDER BY cc.full_name LIMIT 1`,[req.user.organization_id,effectiveObjectId]);
       responsible=contact.rows[0]||null;
-      if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
+      if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,effectiveObjectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
       `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
@@ -1781,7 +1783,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
        updated_at=now()
        WHERE id=$20 AND organization_id=$21
        RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
-      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,req.params.id,req.user.organization_id]
+      [v.title,v.description||"",effectiveObjectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
