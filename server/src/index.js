@@ -939,6 +939,7 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
+  if(v.departmentName&&!v.customerId)return res.status(400).json({error:"Сначала выберите заказчика для подразделения"});
   if(v.customerId){
     const customer=await query(
       `SELECT c.id FROM customers c
@@ -994,6 +995,7 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
+  if(v.departmentName&&!v.customerId)return res.status(400).json({error:"Сначала выберите заказчика для подразделения"});
   if(v.customerId){
     const customer=await query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND is_archived=false",[v.customerId,req.user.organization_id]);
     if(!customer.rowCount)return res.status(400).json({error:"Заказчик не найден"});
