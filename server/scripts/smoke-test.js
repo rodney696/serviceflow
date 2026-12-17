@@ -809,7 +809,9 @@ try{
     await customerScopeDb.query("UPDATE objects SET customer_id=$1 WHERE organization_id=$2 AND id=$3",[hiddenCustomer.id,initialized.organization.id,restrictedObject.id]);
   }finally{await customerScopeDb.end();}
   const visibleCustomerContact=await call(`/customers/${visibleCustomer.id}/contacts`,{method:"POST",token:login.token,expected:201,body:{fullName:"Visible Customer Contact",position:"Dispatcher"}});
-  await customerScopeDb.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[initialized.organization.id,object.id,visibleCustomerContact.id]);
+  const objectResponsibleDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{await objectResponsibleDb.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[initialized.organization.id,object.id,visibleCustomerContact.id]);}
+  finally{await objectResponsibleDb.end();}
   const ticketWithContacts=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI ticket with contacts",objectId:object.id,requesterName:"CI Reporter",requesterPhone:"+37120000000",responsibleContactId:visibleCustomerContact.id}});
   assert.equal(ticketWithContacts.requester_name,"CI Reporter","ticket stores the requester's full name");
   assert.equal(ticketWithContacts.requester_phone,"+37120000000","ticket stores the requester's phone number");
