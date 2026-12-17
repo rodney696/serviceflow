@@ -2494,3 +2494,23 @@ input:disabled,select:disabled,textarea:disabled{
   .customer-card-head>.status{margin-left:0}
   .object-detail-modal .contracts-editor{padding:12px}
 }
+
+
+/* Prevent accidental full-width stretching; reserve it for deliberate call-to-action areas. */
+.primary-action,
+.secondary-action,
+.claim-button{
+  width:auto!important;
+  margin:0!important;
+}
+.actions-panel .primary-action,
+.actions-panel .secondary-action,
+.ticket-assignment .secondary-action,
+.modal .primary-action,
+.object-comment-form button,
+.settings-module-list>.primary-action,
+.role-permission-editor>.primary-action,
+.role-object-access-editor>.primary-action,
+.mobile-claim-action{
+  width:100%!important;
+}
