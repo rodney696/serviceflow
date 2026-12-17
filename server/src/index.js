@@ -27,7 +27,7 @@ const defaultRolePermissions = {
 };
 const allowedPermissionKeys = new Set([
   "tickets.view","tickets.view_all","tickets.report_any","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage",
-  "objects.view","objects.create","objects.comment","documents.view","documents.upload","documents.delete",
+  "objects.view","objects.create","objects.edit","customers.edit","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.view_all","procurement.create","procurement.review","procurement.receive",
   "maintenance.view","maintenance.manage","maintenance.complete"
@@ -432,6 +432,39 @@ app.post("/api/customers", requireAuth, requirePermission("objects.create"), asy
     if(error.code==="23505")return res.status(409).json({error:"Заказчик с таким ИНН уже существует"});
     throw error;
   } finally {client.release();}
+});
+
+
+app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit"), async (req,res) => {
+  const parsed=z.object({
+    name:z.string().trim().min(2).max(180),
+    legalName:z.string().trim().max(240).optional(),
+    inn:z.string().trim().max(20).optional(),
+    phone:z.string().trim().max(50).optional(),
+    email:z.string().trim().email().max(254).optional().or(z.literal("")),
+    address:z.string().trim().max(500).optional(),
+    notes:z.string().max(10000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
+  const v=parsed.data,client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,updated_at=now()
+       WHERE id=$8 AND organization_id=$9 AND is_archived=false
+       RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at,updated_at`,
+      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,req.params.id,req.user.organization_id]
+    );
+    if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заказчик не найден"});}
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.updated','customer',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:v.name})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505")return res.status(409).json({error:"Заказчик с таким ИНН уже существует"});
+    throw error;
+  }finally{client.release();}
 });
 
 app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.create"), async (req,res) => {
@@ -912,6 +945,48 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   res.status(201).json(result.rows[0]);
 });
 
+
+app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), async (req,res) => {
+  const parsed=z.object({
+    name:z.string().trim().min(2).max(180),
+    address:z.string().trim().max(500).optional(),
+    customerId:z.string().uuid().optional().nullable(),
+    responsibleIds:z.array(z.string().uuid()).max(50).default([]),
+    contactName:z.string().trim().max(120).optional(),
+    contactPhone:z.string().trim().max(50).optional(),
+    notes:z.string().max(10000).optional()
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
+  const v=parsed.data;
+  if(v.customerId){
+    const customer=await query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND is_archived=false",[v.customerId,req.user.organization_id]);
+    if(!customer.rowCount)return res.status(400).json({error:"Заказчик не найден"});
+    if(v.responsibleIds.length){
+      const contacts=await query("SELECT id FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",[req.user.organization_id,v.customerId,v.responsibleIds]);
+      if(contacts.rowCount!==new Set(v.responsibleIds).size)return res.status(400).json({error:"Ответственные должны относиться к выбранному заказчику"});
+    }
+  }else if(v.responsibleIds.length)return res.status(400).json({error:"Сначала выберите заказчика"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const current=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    const result=await client.query(
+      `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,updated_at=now()
+       WHERE id=$7 AND organization_id=$8 AND is_archived=false
+       RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,created_at,updated_at`,
+      [v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,req.params.id,req.user.organization_id]
+    );
+    await client.query("DELETE FROM object_responsibles WHERE organization_id=$1 AND object_id=$2",[req.user.organization_id,req.params.id]);
+    for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,req.params.id,contactId]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.updated','object',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:v.name,customerId:v.customerId||null})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
   const client=await pool.connect();
   try{
@@ -1011,6 +1086,43 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   }finally{
     client.release();
   }
+});
+
+
+app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+  const parsed=z.object({
+    title:z.string().trim().min(2).max(180),
+    description:z.string().max(10000).optional(),
+    objectId:z.string().uuid().nullable().optional(),
+    priority:z.enum(["low","normal","high","critical"]),
+    plannedAt:z.string().datetime().nullable().optional(),
+    deadlineAt:z.string().datetime().nullable().optional()
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
+  const v=parsed.data;
+  if(v.plannedAt&&v.deadlineAt&&new Date(v.deadlineAt)<new Date(v.plannedAt))return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
+  if(v.objectId){
+    const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id))",
+      [v.objectId,req.user.organization_id,req.user.role,req.user.id]);
+    if(!object.rowCount)return res.status(400).json({error:"Объект недоступен или не найден"});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query(
+      `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
+       planned_at=COALESCE($5,planned_at),deadline_at=COALESCE($6,deadline_at),updated_at=now()
+       WHERE id=$7 AND organization_id=$8
+       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id`,
+      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt??null,v.deadlineAt??null,req.params.id,req.user.organization_id]
+    );
+    if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:v.objectId||null})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
