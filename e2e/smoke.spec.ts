@@ -43,6 +43,19 @@ test("первый запуск, вход, создание заявки, ком
   await expect(adminTeamRow).toContainText("Заявки: в работе");
   await expect(adminTeamRow).toContainText("Выполнено за период");
 
+  // Employee controls live in one settings dialog with collapsed functional groups.
+  await adminTeamRow.getByRole("button", { name: "Настройки", exact: true }).click();
+  const employeeSettings = page.getByRole("dialog", { name: "Настройки сотрудника" });
+  await expect(employeeSettings).toBeVisible();
+  await expect(employeeSettings.getByText("Личные данные и доступ", { exact: true })).toBeVisible();
+  await expect(employeeSettings.getByText("Рабочее состояние и занятость", { exact: true })).toBeVisible();
+  await expect(employeeSettings.getByText("Отпуск, больничный и отгул", { exact: true })).toBeVisible();
+  await expect(employeeSettings.getByText("Завершение работы", { exact: true })).toBeVisible();
+  await employeeSettings.getByText("Рабочее состояние и занятость", { exact: true }).click();
+  await expect(employeeSettings.getByRole("button", { name: "Сохранить занятость" })).toBeVisible();
+  await employeeSettings.getByRole("button", { name: "Закрыть окно" }).click();
+
+
 
   // Regress the customer-folder disclosure handler that previously caused a blank screen.
   const customerFolderName = `E2E: папка контрагентов ${Date.now()}`;
