@@ -2298,3 +2298,14 @@ input:disabled,select:disabled,textarea:disabled{
 .object-staff-history-row:last-child{border-bottom:0}
 .object-staff-history-row span,.object-staff-history-row small{color:var(--muted,#667085)}
 .object-staff-editor .primary-action{margin-top:8px}
+
+
+/* Unified employee directory: one row for account, workload and availability. */
+.team-member-row{align-items:flex-start;flex-wrap:wrap;border-bottom:1px solid #eef1f6}
+.team-member-copy{flex:1 1 260px;display:grid;gap:4px}
+.team-member-copy b{white-space:normal;overflow-wrap:anywhere}
+.team-member-copy span{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.team-member-statuses,.team-member-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.team-member-actions{margin-left:auto}
+.team-member-row .status{font-size:9px}
+@media(max-width:700px){.team-member-row{gap:8px;padding:12px}.team-member-copy{flex:1 1 calc(100% - 48px)}.team-member-statuses{margin-left:46px;justify-content:flex-start}.team-member-actions{margin-left:46px;justify-content:flex-start}.team-member-actions .claim-button{min-height:34px;padding:7px 10px}}
