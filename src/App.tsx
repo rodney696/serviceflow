@@ -433,7 +433,8 @@ function AuthenticatedApp(){
     if(!publicQrImage||!selectedObject)return;
     const printWindow=window.open("","_blank");
     if(!printWindow){setNotice("Разрешите всплывающие окна для печати таблички");return;}
-    const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]||char));
+    const entities:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","\'":"&#39;"};
+    const escapeHtml=(value:string)=>value.replace(/[&<>"\']/g,char=>entities[char]||char);
     const name=escapeHtml(selectedObject.name);
     const address=escapeHtml(selectedObject.address||"");
     const qr=publicQrImage;
