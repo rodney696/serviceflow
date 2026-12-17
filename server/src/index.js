@@ -624,6 +624,7 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   const parsed=z.object({
     title:z.string().trim().min(2).max(180),
     description:z.string().max(10000).optional(),
+    locationText:z.string().trim().max(250).optional().default(""),
     objectId:z.string().uuid().optional().nullable(),
     priority:z.enum(["low","normal","high","critical"]).optional(),
     plannedAt:z.string().datetime().optional().nullable(),
@@ -655,6 +656,8 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
     }
     const routing=await resolveTicketRouting(client,req.user.organization_id,v.serviceRequestTypeId||null,v.departmentFolderId||null);
     if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
+    if(routing.requiresObject&&!v.objectId){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения необходимо указать объект"});}
+    if(routing.requiresLocation&&!v.locationText.trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения укажите помещение или место"});}
     let responsible=null;
     if(v.responsibleContactId){
       const contact=await client.query(
@@ -676,10 +679,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
       if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
-      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id`,
-      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId]
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText]
     );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
       [req.user.organization_id,req.user.id,result.rows[0].id]);
