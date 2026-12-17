@@ -9,16 +9,17 @@ type DownloadFn=(path:string,token:string)=>Promise<Response>;
 
 const statusLabels:Record<string,string>={pending:"Ожидает начала",active:"Действует",ending:"Скоро заканчивается",ended:"Завершён",terminated:"Расторгнут",renewed:"Продлён",draft:"Черновик"};
 
-export function ContractsPanel({token,customers,objects,request,canManage}:{token:string;customers:CustomerOption[];objects:ObjectOption[];request:RequestFn;canManage:boolean}){
+export function ContractsPanel({token,customers,objects,request,canManage,scopeObjectId,scopeCustomerId}:{token:string;customers:CustomerOption[];objects:ObjectOption[];request:RequestFn;canManage:boolean;scopeObjectId?:string;scopeCustomerId?:string}){
   const [items,setItems]=useState<ContractRow[]>([]);
   const [editing,setEditing]=useState<string|null>(null);
-  const [form,setForm]=useState({customerId:"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:[] as string[]});
+  const [form,setForm]=useState(()=>({customerId:scopeCustomerId||"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:scopeObjectId?[scopeObjectId]:[] as string[]}));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   async function load(){try{const data=await request("/contracts",token);setItems(data.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить договоры");}}
   useEffect(()=>{void load();},[token]);
   const customerObjects=objects.filter(o=>!o.customer_id||o.customer_id===form.customerId);
-  function reset(){setEditing(null);setForm({customerId:"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:[]});}
+  const visibleItems=scopeObjectId?items.filter(item=>item.customer_id===(scopeCustomerId||item.customer_id)&&(!(item.objects||[]).length||item.objects.some(object=>object.id===scopeObjectId))):items;
+  function reset(){setEditing(null);setForm({customerId:scopeCustomerId||"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:scopeObjectId?[scopeObjectId]:[]});}
   async function save(event:FormEvent){
     event.preventDefault();setBusy(true);setError("");
     try{
@@ -37,30 +38,30 @@ export function ContractsPanel({token,customers,objects,request,canManage}:{toke
     catch(e){setError(e instanceof Error?e.message:"Не удалось расторгнуть договор");}
   }
   return <section className="panel contracts-panel">
-    <div className="panel-head"><div className="panel-title"><FileText/><h2>Договоры</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
-    <p className="modal-hint">У одного контрагента может быть несколько договоров. Договор можно связать со всеми объектами или только с выбранными. После последнего завершённого договора начинается год архивного хранения.</p>
+    <div className="panel-head"><div className="panel-title"><FileText/><h2>{scopeObjectId?"Договоры объекта":"Договоры"}</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
+    <p className="modal-hint">{scopeObjectId?"Договоры, которые распространяются на этот объект. Договор контрагента без выбранных объектов действует на все его объекты.":"У одного контрагента может быть несколько договоров. Договор можно связать со всеми объектами или только с выбранными. После последнего завершённого договора начинается год архивного хранения."}</p>
     {error&&<div className="notice-banner is-error" role="alert">{error}</div>}
-    {canManage&&<form className="panel contracts-editor" onSubmit={save}>
+    {scopeObjectId&&!scopeCustomerId&&<p className="contract-scope-warning">Сначала укажите заказчика в настройках объекта. После этого здесь можно будет добавить договор.</p>}
+    {canManage&&(!scopeObjectId||Boolean(scopeCustomerId))&&<form className="panel contracts-editor" onSubmit={save}>
       <h3>{editing?"Изменить договор":"Добавить договор"}</h3>
       <div className="form-two">
-        <label>Контрагент<select required value={form.customerId} onChange={e=>setForm(v=>({...v,customerId:e.target.value,objectIds:[]}))}><option value="">Выберите организацию</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        {scopeObjectId?<div className="contract-scope-summary"><b>Объект</b><span>{objects.find(object=>object.id===scopeObjectId)?.name||"Текущий объект"}</span><small>Договор будет создан для заказчика этого объекта.</small></div>:<label>Контрагент<select required value={form.customerId} onChange={e=>setForm(v=>({...v,customerId:e.target.value,objectIds:[]}))}><option value="">Выберите организацию</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         <label>Номер договора<input required maxLength={120} value={form.contractNumber} onChange={e=>setForm(v=>({...v,contractNumber:e.target.value}))} placeholder="Например, 12/2026"/></label>
         <label>Начало действия<input required type="date" value={form.startDate} onChange={e=>setForm(v=>({...v,startDate:e.target.value}))}/></label>
         <label>Окончание действия<input required type="date" min={form.startDate} value={form.endDate} onChange={e=>setForm(v=>({...v,endDate:e.target.value}))}/></label>
       </div>
       <label>Статус<select value={form.status} onChange={e=>setForm(v=>({...v,status:e.target.value}))}><option value="draft">Черновик</option><option value="active">Действует</option><option value="renewed">Продлён</option></select></label>
-      <label>Объекты по договору <small>Если не выбрать ни одного, договор распространяется на организацию целиком.</small></label>
-      {form.customerId&&<div className="object-access-list">{customerObjects.map(o=><label className="permission-option" key={o.id}><input type="checkbox" checked={form.objectIds.includes(o.id)} onChange={e=>setForm(v=>({...v,objectIds:e.target.checked?[...v.objectIds,o.id]:v.objectIds.filter(id=>id!==o.id)}))}/><span><b>{o.name}</b><small>{o.address||"Адрес не указан"}</small></span></label>)}</div>}
+      {!scopeObjectId&&<><label>Объекты по договору <small>Если не выбрать ни одного, договор распространяется на организацию целиком.</small></label>{form.customerId&&<div className="object-access-list">{customerObjects.map(o=><label className="permission-option" key={o.id}><input type="checkbox" checked={form.objectIds.includes(o.id)} onChange={e=>setForm(v=>({...v,objectIds:e.target.checked?[...v.objectIds,o.id]:v.objectIds.filter(id=>id!==o.id)}))}/><span><b>{o.name}</b><small>{o.address||"Адрес не указан"}</small></span></label>)}</div>}</>}
       <label>Примечание<textarea maxLength={10000} value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
       <div className="form-actions"><button className="primary-action" type="submit" disabled={busy||!form.customerId||!form.endDate}>{busy?"Сохранение…":editing?"Сохранить изменения":"Создать договор"}</button>{editing&&<button className="secondary-action" type="button" onClick={reset}>Отмена</button>}</div>
     </form>}
-    <div className="contracts-list">{items.map(item=><article className="contract-card" key={item.id}>
+    <div className="contracts-list">{visibleItems.map(item=><article className="contract-card" key={item.id}>
       <div className="contract-card-heading"><div><b>Договор № {item.contract_number}</b><span>{item.customer_name}</span></div><span className={"contract-status status-"+item.calculated_status}>{statusLabels[item.calculated_status]||item.calculated_status}</span></div>
       <div className="contract-dates"><span>С {new Date(item.start_date).toLocaleDateString("ru-RU")}</span><span>По {new Date(item.end_date).toLocaleDateString("ru-RU")}</span></div>
       <p>{item.objects?.length?("Объекты: "+item.objects.map(o=>o.name).join(", ")):"Действует на всю организацию"}</p>
       {item.notes&&<small>{item.notes}</small>}
       {canManage&&<div className="form-actions"><button type="button" className="secondary-action" onClick={()=>edit(item)}><Pencil size={14}/> Изменить</button>{!["terminated","renewed","ended"].includes(item.calculated_status)&&<button type="button" className="secondary-action" onClick={()=>void terminate(item)}>Расторгнуть</button>}</div>}
-    </article>)}{items.length===0&&<div className="empty-state">Договоры пока не добавлены.</div>}</div>
+    </article>)}{visibleItems.length===0&&<div className="empty-state">Для этого объекта договоры пока не добавлены.</div>}</div>
   </section>;
 }
 
