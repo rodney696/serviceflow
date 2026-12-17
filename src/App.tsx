@@ -930,7 +930,11 @@ function AuthenticatedApp(){
         {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true"><span>{notice}</span><button type="button" aria-label="Закрыть уведомление" onClick={()=>setNotice("")}><X size={16}/></button></div>}
         {active==="Главная"&&<>
           <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(dashboardAnalytics.total??counts.all)} change="По доступным вам заявкам" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(dashboardAnalytics.active??counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(dashboardAnalytics.completed??counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(dashboardAnalytics.overdue??counts.late)} change="Требуют внимания" tone="amber"/></section>
-          <section className="dashboard-analytics">
+          <details className="dashboard-analytics-disclosure">
+
+            <summary><span><b>Подробная аналитика</b><small>График, статусы заявок и активность объектов</small></span><span className="disclosure-action">Показать</span></summary>
+
+            <section className="dashboard-analytics">
             <div className="dashboard-analytics-heading"><div><h2>Аналитика заявок</h2><p>Динамика работы и текущая нагрузка по доступным вам заявкам.</p></div><div className="dashboard-period-switch" role="group" aria-label="Период аналитики">{([7,30,90] as const).map(days=><button type="button" key={days} className={dashboardPeriod===days?"selected":""} aria-pressed={dashboardPeriod===days} onClick={()=>{setDashboardPeriod(days);refreshDashboardAnalytics(token,days);}}>{days===7?"7 дней":days===30?"30 дней":"3 месяца"}</button>)}</div></div>
             <section className="stats-grid dashboard-summary-grid"><StatCard icon={ClipboardList} label="Поступило за период" value={String(dashboardAnalytics.created_in_period||0)} change="Новые обращения" tone="blue"/><StatCard icon={CheckCircle2} label="Завершено за период" value={String(dashboardAnalytics.completed_in_period||0)} change="По фактическому завершению" tone="green"/></section>
             <div className="dashboard-chart-grid">
@@ -939,6 +943,8 @@ function AuthenticatedApp(){
               <section className="panel dashboard-objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты с наибольшим числом заявок</h2></div></div><div className="dashboard-top-list">{(dashboardAnalytics.top_objects||[]).map((row:any)=><div className="dashboard-top-row" key={row.name}><div><span>{row.name}</span><b>{row.count}</b></div><div className="dashboard-status-track"><i style={{width:((row.count||0)/Math.max(...(dashboardAnalytics.top_objects||[]).map((item:any)=>item.count||0),1)*100)+"%"}}/></div></div>)}{(!dashboardAnalytics.top_objects||dashboardAnalytics.top_objects.length===0)&&<div className="dashboard-chart-empty">За выбранный период заявок по объектам нет.</div>}</div></section>
             </div>
           </section>
+          </details>
+
           <section className="bottom-grid live-grid">
             <div className="panel tickets-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Последние заявки</h2></div><button className="text-button" onClick={()=>setActive("Заявки")}>Все заявки <ArrowUpRight size={15}/></button></div><TicketTable rows={filtered.slice(0,7)} onClaim={claimTicket} onOpen={openTicket}/></div>
             <div className="panel objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты</h2></div><button className="text-button" onClick={()=>setActive("Контрагенты")}>Все <ArrowUpRight size={15}/></button></div>{objects.slice(0,5).map(o=><ObjectRow key={o.id} name={o.name} address={o.address||"Адрес не указан"} notes={o.customer_name||undefined} onClick={()=>openObject(o)}/>)}{objects.length===0&&<EmptyState text="Объектов пока нет"/>}</div>
