@@ -5,6 +5,10 @@ export type Ticket = {
   description:string;
   status:string;
   priority:string;
+  source?:string;
+  occurred_on?:string;
+  reported_priority?:string;
+  priority_review_status?:string;
   object_id?:string|null;
   non_completion_reason?:string;
   planned_at?:string;
