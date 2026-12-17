@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { StatCard } from "./components/dashboard/StatCard";
 import PublicRequestPage from "./components/PublicRequestPage";
+import qrcode from "./vendor/qrcode-generator.js";
 import { ObjectRow } from "./components/objects/ObjectRow";
 import { TicketTable } from "./components/tickets/TicketTable";
 import { EmptyState } from "./components/ui/EmptyState";
@@ -129,6 +130,7 @@ function AuthenticatedApp(){
   const [modules,setModules]=useState<Record<string,boolean>>(defaultModules);
   const [qrBetaEnabled,setQrBetaEnabled]=useState(false);
   const [publicLinkUrl,setPublicLinkUrl]=useState("");
+  const [publicQrImage,setPublicQrImage]=useState("");
   const [mobileOpen,setMobileOpen]=useState(false);
   const [query,setQuery]=useState("");
   const [notice,setNotice]=useState("");
@@ -232,6 +234,15 @@ function AuthenticatedApp(){
   useEffect(()=>{sessionStorage.setItem("sf-active-page",active);},[active]);
   useEffect(()=>{if(active==="Настройки"&&token)void loadPushDevices();},[active,token]);
   useEffect(()=>{if(active==="Настройки"&&token&&user?.role==="admin")void request("/settings/qr",token).then(data=>setQrBetaEnabled(data.enabled===true)).catch(()=>setQrBetaEnabled(false));},[active,token,user?.role]);
+  useEffect(()=>{
+    if(!publicLinkUrl){setPublicQrImage("");return;}
+    try{
+      const code=qrcode(0,"M");
+      code.addData(publicLinkUrl,"Byte");
+      code.make();
+      setPublicQrImage("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(code.createSvgTag({cellSize:6,margin:4,scalable:true})));
+    }catch{setPublicQrImage("");}
+  },[publicLinkUrl]);
   useEffect(()=>{
     if(!modalActive)return;
     const dialogs=Array.from(document.querySelectorAll<HTMLElement>(".modal-backdrop .modal"));
@@ -410,6 +421,32 @@ function AuthenticatedApp(){
       setPublicLinkUrl(url);
       setNotice("Ссылка перевыпущена. Старая ссылка больше не действует.");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось перевыпустить ссылку");}
+  }
+  function downloadPublicQr(){
+    if(!publicQrImage||!selectedObject)return;
+    const link=document.createElement("a");
+    link.href=publicQrImage;
+    link.download="serviceflow-"+selectedObject.id+"-qr.svg";
+    link.click();
+  }
+  function printPublicSign(){
+    if(!publicQrImage||!selectedObject)return;
+    const printWindow=window.open("","_blank");
+    if(!printWindow){setNotice("Разрешите всплывающие окна для печати таблички");return;}
+    const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]||char));
+    const name=escapeHtml(selectedObject.name);
+    const address=escapeHtml(selectedObject.address||"");
+    const qr=publicQrImage;
+    printWindow.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Заявка · ${name}</title><style>
+      *{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;padding:24px;color:#172033}
+      .sign{width:100%;max-width:640px;margin:0 auto;border:2px solid #dce3ed;border-radius:20px;padding:34px;text-align:center}
+      h1{font-size:30px;margin:0 0 10px}p{font-size:17px;color:#536176;margin:0 0 20px}
+      img{width:280px;height:280px;max-width:80%;display:block;margin:10px auto 20px}
+      strong{font-size:22px;display:block;margin:0 0 12px}
+      small{font-size:12px;color:#657188}
+      @media print{body{padding:0}.sign{border:0}}
+    </style></head><body><main class="sign"><h1>${name}</h1><p>${address}</p><img src="${qr}" alt="QR-код для подачи заявки"><strong>Отсканируйте, чтобы оставить заявку</strong><small>ServiceFlow · Форма обращения по объекту</small></main><script>window.onload=()=>window.print();</script></body></html>`);
+    printWindow.document.close();
   }
   async function revokePublicObjectLink(){
     if(!selectedObject||!window.confirm("Отключить публичную ссылку? Все ранее отправленные ссылки перестанут работать."))return;
@@ -882,7 +919,7 @@ function AuthenticatedApp(){
     </div></div>}
     {selectedObject&&<div className="modal-backdrop" onClick={()=>setSelectedObject(null)}><div className="modal object-detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title-object-detail" tabIndex={-1} onClick={e=>e.stopPropagation()}>
       <div className="modal-head"><div><h2 id="modal-title-object-detail">{selectedObject.name}</h2><p>{selectedObject.address||"Адрес не указан"}</p></div><button type="button" aria-label="Закрыть окно" onClick={()=>setSelectedObject(null)}><X/></button></div>
-      <div className="object-detail-summary">{qrBetaEnabled&&(user.role==="admin"||user.permissions?.["objects.edit"])&&<section className="object-public-link-panel"><div><b>Публичная форма заявки</b><small>Ссылку можно отправить ответственному или охраннику в любом мессенджере. Она откроет форму именно этого объекта.</small></div><div className="form-actions"><button type="button" className="secondary-action" onClick={()=>void getPublicObjectLink()}>Получить ссылку</button>{publicLinkUrl&&<button type="button" className="primary-action" onClick={()=>navigator.clipboard?.writeText(publicLinkUrl).then(()=>setNotice("Ссылка скопирована")).catch(()=>setNotice("Не удалось скопировать ссылку"))}>Скопировать</button>}{publicLinkUrl&&<button type="button" className="text-button" onClick={rotatePublicObjectLink}>Перевыпустить</button>}{publicLinkUrl&&<button type="button" className="text-button" onClick={revokePublicObjectLink}>Отключить</button>}</div>{publicLinkUrl&&<input className="public-link-value" readOnly value={publicLinkUrl} onFocus={e=>e.currentTarget.select()}/>}</section>}{(user.role==="admin"||user.permissions?.["objects.edit"])&&<button type="button" className="secondary-action" onClick={()=>{setEditingRecord({type:"object",id:selectedObject.id});setForm({name:selectedObject.name,address:selectedObject.address||"",notes:selectedObject.notes||"",publicDescription:selectedObject.public_description||"",contactName:selectedObject.contact_name||"",contactPhone:selectedObject.contact_phone||"",customerId:selectedObject.customer_id||"",departmentName:selectedObject.department_name||"",responsibleIds:(selectedObject.responsibles||[]).map((person:any)=>person.id)});setModal("object");}}>Редактировать объект</button>}{selectedObject.customer_name&&<p><b>Заказчик:</b> {selectedObject.customer_name}</p>}{selectedObject.department_name&&<p><b>Подразделение:</b> {selectedObject.department_name}</p>}{Boolean(selectedObject.responsibles?.length)&&<div className="object-responsibles-summary"><b>Ответственные заказчика:</b>{selectedObject.responsibles?.map((person:any)=><p key={person.id}>{person.full_name}{person.position?" · "+person.position:""}{person.phone?" · "+person.phone:""}</p>)}</div>}{selectedObject.contact_name&&<p><b>Контакт:</b> {selectedObject.contact_name}</p>}{selectedObject.contact_phone&&<p><b>Телефон:</b> {selectedObject.contact_phone}</p>}<p><b>Публичное описание:</b> {selectedObject.public_description||"Не добавлено"}</p><p><b>Внутренняя информация:</b> {selectedObject.notes||"Не добавлена"}</p><small>Создан: {new Date(selectedObject.created_at||Date.now()).toLocaleString("ru-RU")}</small></div>
+      <div className="object-detail-summary">{qrBetaEnabled&&(user.role==="admin"||user.permissions?.["objects.edit"])&&<section className="object-public-link-panel"><div><b>Публичная форма заявки</b><small>Ссылку можно отправить ответственному или охраннику в любом мессенджере. Она откроет форму именно этого объекта.</small></div><div className="form-actions"><button type="button" className="secondary-action" onClick={()=>void getPublicObjectLink()}>Получить ссылку</button>{publicLinkUrl&&<button type="button" className="primary-action" onClick={()=>navigator.clipboard?.writeText(publicLinkUrl).then(()=>setNotice("Ссылка скопирована")).catch(()=>setNotice("Не удалось скопировать ссылку"))}>Скопировать</button>}{publicLinkUrl&&<button type="button" className="text-button" onClick={rotatePublicObjectLink}>Перевыпустить</button>}{publicLinkUrl&&<button type="button" className="text-button" onClick={revokePublicObjectLink}>Отключить</button>}{publicQrImage&&<><button type="button" className="secondary-action" onClick={downloadPublicQr}>Скачать QR</button><button type="button" className="secondary-action" onClick={printPublicSign}>Печать таблички</button></>}</div>{publicLinkUrl&&<input className="public-link-value" readOnly value={publicLinkUrl} onFocus={e=>e.currentTarget.select()}/>}{publicQrImage&&<div className="object-public-qr"><img src={publicQrImage} alt={"QR-код для заявки по объекту "+selectedObject.name}/><span>Отсканируйте, чтобы оставить заявку</span></div>}</section>}{(user.role==="admin"||user.permissions?.["objects.edit"])&&<button type="button" className="secondary-action" onClick={()=>{setEditingRecord({type:"object",id:selectedObject.id});setForm({name:selectedObject.name,address:selectedObject.address||"",notes:selectedObject.notes||"",publicDescription:selectedObject.public_description||"",contactName:selectedObject.contact_name||"",contactPhone:selectedObject.contact_phone||"",customerId:selectedObject.customer_id||"",departmentName:selectedObject.department_name||"",responsibleIds:(selectedObject.responsibles||[]).map((person:any)=>person.id)});setModal("object");}}>Редактировать объект</button>}{selectedObject.customer_name&&<p><b>Заказчик:</b> {selectedObject.customer_name}</p>}{selectedObject.department_name&&<p><b>Подразделение:</b> {selectedObject.department_name}</p>}{Boolean(selectedObject.responsibles?.length)&&<div className="object-responsibles-summary"><b>Ответственные заказчика:</b>{selectedObject.responsibles?.map((person:any)=><p key={person.id}>{person.full_name}{person.position?" · "+person.position:""}{person.phone?" · "+person.phone:""}</p>)}</div>}{selectedObject.contact_name&&<p><b>Контакт:</b> {selectedObject.contact_name}</p>}{selectedObject.contact_phone&&<p><b>Телефон:</b> {selectedObject.contact_phone}</p>}<p><b>Публичное описание:</b> {selectedObject.public_description||"Не добавлено"}</p><p><b>Внутренняя информация:</b> {selectedObject.notes||"Не добавлена"}</p><small>Создан: {new Date(selectedObject.created_at||Date.now()).toLocaleString("ru-RU")}</small></div>
       <section className="object-detail-section"><h3>Заявки по объекту ({objectTickets.length})</h3>{objectTickets.map(t=><button className="object-ticket-row" key={t.id} onClick={()=>{setSelectedObject(null);openTicket(t);}}><span>{"#"+t.number+" · "+t.title}</span><small>{statusNames[t.status]||t.status}</small></button>)}{objectTickets.length===0&&<EmptyState text="По этому объекту заявок пока нет."/>}</section>
       {modules.documents&&(user.role==="admin"||user.permissions?.["documents.view"])&&<section className="object-detail-section"><h3>Документы ({objectDocuments.length})</h3>
         {objectDocuments.map(doc=><div className="object-document-row" key={doc.id}><button type="button" onClick={()=>downloadObjectDocument(doc.id,doc.original_name)}><FileText size={15}/><span><b>{doc.original_name}</b><small>{Math.ceil(Number(doc.file_size)/1024)} КБ · {doc.uploaded_by||"Сотрудник"}</small></span></button>{(user.role==="admin"||user.permissions?.["documents.delete"])&&<button type="button" className="icon-action" onClick={()=>deleteObjectDocument(doc.id)} title="Удалить" aria-label="Удалить документ"><X size={14}/></button>}</div>)}
