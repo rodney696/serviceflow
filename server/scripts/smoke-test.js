@@ -78,6 +78,33 @@ try{
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
+  const contactSettings=await call("/settings/contacts",{token:login.token});
+  assert.deepEqual(contactSettings.contacts,{
+    companyMobilePhone:"",
+    companyLandlinePhone:"",
+    companyEmail:"",
+    dispatcherMobilePhone:"",
+    dispatcherLandlinePhone:"",
+    dispatcherEmail:""
+  },"new organization starts with empty public contact details");
+  const savedContacts=await call("/settings/contacts",{method:"PATCH",token:login.token,body:{
+    companyMobilePhone:"+371 20000000",
+    companyLandlinePhone:"+371 60000000",
+    companyEmail:"office@example.org",
+    dispatcherMobilePhone:"+371 21111111",
+    dispatcherLandlinePhone:"+371 61111111",
+    dispatcherEmail:"dispatch@example.org"
+  }});
+  assert.equal(savedContacts.contacts.dispatcherMobilePhone,"+371 21111111","dispatcher mobile contact is saved");
+  assert.equal(savedContacts.contacts.companyEmail,"office@example.org","company email is saved");
+  await call("/settings/contacts",{method:"PATCH",token:login.token,expected:400,body:{
+    companyMobilePhone:"",
+    companyLandlinePhone:"",
+    companyEmail:"not-an-email",
+    dispatcherMobilePhone:"",
+    dispatcherLandlinePhone:"",
+    dispatcherEmail:""
+  }});
   const storageStats=await call("/settings/storage",{token:login.token});
   assert.ok(Number.isFinite(storageStats.usedPercent)&&storageStats.usedPercent>=0&&storageStats.usedPercent<=100,"admin storage monitor reports disk usage");
   assert.ok(storageStats.totalBytes>0&&storageStats.databaseBytes>0,"admin storage monitor reports disk and PostgreSQL sizes");
