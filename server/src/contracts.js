@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
+import { normalizeStorageUuid, resolveCustomerArchivePath, resolveDocumentStoragePath, resolveObjectStorageDirectory } from "./storage-paths.js";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 
@@ -232,7 +233,9 @@ router.post("/contracts/:id/terminate", requireAuth, requirePermission("contract
 
 
 router.get("/retention/customers/:id/export", requireAuth, requirePermission("retention.view"), async (req,res) => {
-  const archive=await createCustomerExport({organizationId:req.user.organization_id,customerId:req.params.id,actorId:req.user.id});
+  const customerId=normalizeStorageUuid(req.params.id);
+  const organizationId=normalizeStorageUuid(req.user.organization_id);
+  const archive=await createCustomerExport({organizationId,customerId,actorId:req.user.id});
   res.download(archive.archivePath,"ServiceFlow-"+archive.customer_name.replace(/[^A-Za-z0-9._-]/g,"_")+"-archive.tar.gz");
 });
 
@@ -248,7 +251,9 @@ router.get("/retention/exports/:id/download", requireAuth, requirePermission("re
   const result=await query("SELECT customer_name,archive_path,expires_at FROM customer_exports WHERE id=$1 AND organization_id=$2 AND expires_at>now()",
     [req.params.id,req.user.organization_id]);
   if(!result.rowCount)return res.status(404).json({error:"Архив не найден или срок его хранения истёк"});
-  const absolute=path.resolve(uploadRoot,result.rows[0].archive_path);
+  let absolute;
+  try{absolute=resolveCustomerArchivePath(uploadRoot,result.rows[0].archive_path);}
+  catch{return res.status(400).json({error:"Некорректный путь архива"});}
   if(!isInside(uploadRoot,absolute))return res.status(400).json({error:"Некорректный путь архива"});
   const realRoot=await fs.realpath(uploadRoot);
   const realArchive=await fs.realpath(absolute).catch(()=>null);
@@ -592,6 +597,8 @@ const execFileAsync=promisify(execFile);
 function isInside(root,candidate){const relative=path.relative(root,candidate);return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);}
 
 async function createCustomerExport({organizationId,customerId,actorId=null,dbClient=null}){
+  organizationId=normalizeStorageUuid(organizationId);
+  customerId=normalizeStorageUuid(customerId);
   const runQuery=dbClient?dbClient.query.bind(dbClient):query;
   const customerResult=await runQuery("SELECT * FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
   if(!customerResult.rowCount)throw new Error("Контрагент не найден для экспорта");
@@ -634,7 +641,7 @@ async function createCustomerExport({organizationId,customerId,actorId=null,dbCl
   let archivePath=null;
   try{
     for(const doc of docsResult.rows){
-      const source=path.resolve(uploadRoot,doc.storage_key);
+      const source=resolveDocumentStoragePath(uploadRoot,organizationId,doc.object_id,doc.storage_key);
       if(!isInside(uploadRoot,source))throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
       const realRoot=await fs.realpath(uploadRoot);
       const realSource=await fs.realpath(source);
@@ -642,7 +649,7 @@ async function createCustomerExport({organizationId,customerId,actorId=null,dbCl
       const stat=await fs.lstat(source);
       if(!stat.isFile()||stat.isSymbolicLink())throw new Error("Файл вложения отсутствует или имеет небезопасный тип; экспорт остановлен");
       const safeName=String(doc.original_name||"document").replace(/[^A-Za-z0-9._-]/g,"_").slice(-120)||"document";
-      const relativeName=doc.id+"_"+safeName;
+      const relativeName=normalizeStorageUuid(doc.id)+"_"+safeName;
       await fs.copyFile(source,path.join(docsDir,relativeName));
       documentManifest.push({id:doc.id,object_id:doc.object_id,original_name:doc.original_name,content_type:doc.content_type,file_size:doc.file_size,created_at:doc.created_at,archive_path:"documents/"+relativeName});
     }
@@ -671,7 +678,7 @@ async function createCustomerExport({organizationId,customerId,actorId=null,dbCl
 async function processPurgeFileQueue(){
   const pending=await query("SELECT id,organization_id,object_id FROM purge_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 50");
   for(const item of pending.rows){
-    const target=path.resolve(uploadRoot,item.organization_id,item.object_id);
+    const target=resolveObjectStorageDirectory(uploadRoot,item.organization_id,item.object_id);
     const relative=path.relative(uploadRoot,target);
     if(!relative||relative.startsWith(".."+path.sep)||path.isAbsolute(relative)){
       await query("UPDATE purge_file_cleanup_queue SET attempts=attempts+1,last_error='Unsafe cleanup path' WHERE id=$1",[item.id]);
@@ -708,7 +715,13 @@ async function processExpiredCustomerExports(){
       await client.query("BEGIN");
       const record=await client.query("SELECT id,organization_id,customer_id,customer_name,archive_path FROM customer_exports WHERE id=$1 AND expires_at<=now() FOR UPDATE",[item.id]);
       if(!record.rowCount){await client.query("COMMIT");continue;}
-      const target=path.resolve(uploadRoot,record.rows[0].archive_path);
+      let target;
+      try{target=resolveCustomerArchivePath(uploadRoot,record.rows[0].archive_path);}
+      catch{
+        await client.query("UPDATE customer_exports SET last_error='Unsafe archive path' WHERE id=$1",[item.id]);
+        await client.query("COMMIT");
+        continue;
+      }
       if(!isInside(uploadRoot,target)){
         await client.query("UPDATE customer_exports SET last_error='Unsafe archive path' WHERE id=$1",[item.id]);
         await client.query("COMMIT");
