@@ -1835,6 +1835,26 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
       [v.title,v.description||"",effectiveObjectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    if(routing.folderId&&routing.folderId!==priorityState.rows[0].department_folder_id){
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
+         SELECT DISTINCT $1,recipients.user_id,'Заявка передана в подразделение',$2,'ticket',$3
+         FROM (
+           SELECT fm.user_id FROM organization_folder_members fm
+           WHERE fm.organization_id=$1 AND fm.folder_id=$4
+           UNION
+           SELECT f.manager_id FROM organization_folders f
+           WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id IS NOT NULL
+           UNION
+           SELECT m.user_id FROM memberships m
+           WHERE m.organization_id=$1 AND m.is_active=true
+             AND (m.role='admin' OR m.permissions @> '{"tickets.view":true,"tickets.view_all":true}'::jsonb)
+           UNION
+           SELECT $5::uuid WHERE $5::uuid IS NOT NULL
+         ) recipients`,
+        [req.user.organization_id,`Заявка №${result.rows[0].number} · ${result.rows[0].title}`,req.params.id,routing.folderId,req.user.id]
+      );
+    }
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
       [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:effectiveObjectId||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:effectiveLocationText??null})]);
     await client.query("COMMIT");
