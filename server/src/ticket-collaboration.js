@@ -417,8 +417,8 @@ router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
     );
     await client.query(
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category) VALUES($1,$2,$3,$4,'staff_absence',$5,'team')",
-      [req.user.organization_id,status==="approved"?"Отсутствие согласовано":"Запрос на отсутствие отклонён",
-       `${absence.starts_on} — ${absence.ends_on}${parsed.data.reason?`. ${parsed.data.reason}`:""}`,absence.id,absence.user_id]
+      [req.user.organization_id,absence.user_id,status==="approved"?"Отсутствие согласовано":"Запрос на отсутствие отклонён",
+       `${absence.starts_on} — ${absence.ends_on}${parsed.data.reason?`. ${parsed.data.reason}`:""}`,absence.id]
     );
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,'staff_absence',$4,$5)",
