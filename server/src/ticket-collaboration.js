@@ -178,7 +178,7 @@ router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.tra
   const parsed = z.object({ ticketId: z.string().uuid() }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Не указана корректная заявка" });
   const ticket = await query(
-    `SELECT id,object_id,status FROM tickets
+    `SELECT id,object_id,status,department_folder_id FROM tickets
      WHERE id=$1 AND organization_id=$2 AND assignee_id=$3
        AND status NOT IN ('completed','cancelled')
        AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($2,$3,object_id))`,
@@ -191,8 +191,11 @@ router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.tra
      WHERE m.organization_id=$1 AND m.is_active=true AND u.is_active=true AND m.user_id<>$2
        AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
        AND serviceflow_can_access_object($1,m.user_id,$3)
+       AND ($4::uuid IS NULL OR m.role='admin'
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=$1 AND fm.folder_id=$4 AND fm.user_id=m.user_id)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id=m.user_id))
      ORDER BY u.full_name`,
-    [req.user.organization_id, req.user.id, ticket.rows[0].object_id]
+    [req.user.organization_id, req.user.id, ticket.rows[0].object_id, ticket.rows[0].department_folder_id]
   );
   res.json({ items: result.rows });
 });
@@ -236,7 +239,7 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
   try {
     await client.query("BEGIN");
     const ticket = await client.query(
-      "SELECT id,number,title,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id,number,title,status,assignee_id,object_id,department_folder_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
       [req.params.id, req.user.organization_id]
     );
     if (!ticket.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Заявка не найдена" }); }
@@ -257,8 +260,11 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
       `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
        WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true
          AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
-         AND serviceflow_can_access_object($1,$2,$3)`,
-      [req.user.organization_id, parsed.data.targetUserId, t.object_id]
+         AND serviceflow_can_access_object($1,$2,$3)
+         AND ($4::uuid IS NULL OR m.role='admin'
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=$1 AND fm.folder_id=$4 AND fm.user_id=m.user_id)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id=m.user_id))`,
+      [req.user.organization_id, parsed.data.targetUserId, t.object_id, t.department_folder_id]
     );
     if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не может принимать заявки или не имеет доступа к объекту" }); }
 
@@ -288,7 +294,7 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
   try {
     await client.query("BEGIN");
     const offerResult = await client.query(
-      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id,t.planned_at
+      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id,t.planned_at,t.department_folder_id
        FROM ticket_transfer_offers o JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
        WHERE o.id=$1 AND o.ticket_id=$2 AND o.organization_id=$3 FOR UPDATE OF o,t`,
       [req.params.offerId, req.params.id, req.user.organization_id]
@@ -310,6 +316,19 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
       await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1", [offer.id]);
       await client.query("COMMIT");
       return res.status(409).json({ error: "Доступ к объекту изменён. Предложение отменено." });
+    }
+    if (offer.department_folder_id) {
+      const departmentMember = await client.query(
+        `SELECT m.user_id FROM memberships m WHERE m.organization_id=$1 AND m.user_id=$2
+         AND (m.role='admin' OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=$1 AND fm.folder_id=$3 AND fm.user_id=m.user_id)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=$1 AND f.id=$3 AND f.manager_id=m.user_id))`,
+        [req.user.organization_id, req.user.id, offer.department_folder_id]
+      );
+      if (!departmentMember.rowCount) {
+        await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1", [offer.id]);
+        await client.query("COMMIT");
+        return res.status(409).json({ error: "Вы больше не входите в подразделение этой заявки. Предложение отменено." });
+      }
     }
 
     if (parsed.data.decision === "accept") {
