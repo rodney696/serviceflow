@@ -634,6 +634,21 @@ try{
     name:"CI IT",parentId:rootFolder.id,memberIds:[workerOne.user.id],managerId:workerOne.user.id
   }});
   assert.equal(childFolder.parent_id,rootFolder.id,"organization folders support nesting");
+  const cycleFolderA=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{name:"CI Cycle A"}});
+  const cycleFolderB=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{name:"CI Cycle B"}});
+  const cycleAttempts=await Promise.all([
+    fetch(base+"/organization/folders/"+cycleFolderA.id,{method:"PATCH",headers:{Authorization:"Bearer "+login.token,"Content-Type":"application/json"},body:JSON.stringify({parentId:cycleFolderB.id})}),
+    fetch(base+"/organization/folders/"+cycleFolderB.id,{method:"PATCH",headers:{Authorization:"Bearer "+login.token,"Content-Type":"application/json"},body:JSON.stringify({parentId:cycleFolderA.id})})
+  ]);
+  assert.deepEqual(cycleAttempts.map(response=>response.status).sort((a,b)=>a-b),[200,400],"concurrent folder moves cannot create a hierarchy cycle");
+  const cycleTree=await call("/organization/folders",{token:login.token});
+  const cycleAState=cycleTree.items.find(folder=>folder.id===cycleFolderA.id);
+  const cycleBState=cycleTree.items.find(folder=>folder.id===cycleFolderB.id);
+  assert.ok(cycleAState.parent_id===cycleFolderB.id||cycleBState.parent_id===cycleFolderA.id,"exactly one concurrent move is applied");
+  const cycleChild=cycleAState.parent_id?cycleFolderA:cycleFolderB;
+  const cycleParent=cycleAState.parent_id?cycleFolderB:cycleFolderA;
+  await call("/organization/folders/"+cycleChild.id,{method:"DELETE",token:login.token});
+  await call("/organization/folders/"+cycleParent.id,{method:"DELETE",token:login.token});
   await call("/organization/folders",{method:"POST",token:login.token,expected:409,body:{
     name:"ci operations",memberIds:[workerOne.user.id]
   }});
