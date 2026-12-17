@@ -144,6 +144,22 @@ test("первый запуск, вход, создание заявки, ком
   await expect(employeeTicketDialog.getByText("В работе", { exact: true })).toBeVisible();
   await employeeTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
 
+  // The manager's dashboard must reflect the employee's latest ticket status.
+  await page.reload();
+  await page.getByRole("button", { name: "Главная" }).click();
+  const dashboardTicket = page.getByRole("button", { name: new RegExp("^Открыть заявку №.*" + ticketTitle + "$") });
+  await expect(dashboardTicket).toBeVisible();
+  await expect(dashboardTicket).toContainText("В работе");
+
+  // A shared notification remains unread until its linked ticket has actually opened.
+  await page.getByRole("button", { name: "Уведомления" }).click();
+  const claimNotification = page.locator(".notification-row").filter({ hasText: "Исполнитель принял заявку в работу" }).first();
+  await expect(claimNotification).toBeVisible();
+  await expect(claimNotification).toContainText("Непрочитано");
+  await claimNotification.click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
+  await expect(claimNotification).toContainText("Прочитано");
+
   // An employee can request vacation; a manager can approve it and the result is visible to the employee.
   await employeePage.getByRole("button", { name: "Сотрудники" }).click();
   const absenceStart = new Date();
