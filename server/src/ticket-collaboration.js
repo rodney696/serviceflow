@@ -74,6 +74,9 @@ router.get("/team/workload", requireAuth, async (req, res) => {
        absence.absence_type AS active_absence_type,
        absence.starts_on AS absence_starts_on,
        absence.ends_on AS absence_ends_on,
+       next_absence.absence_type AS next_absence_type,
+       next_absence.starts_on AS next_absence_starts_on,
+       next_absence.ends_on AS next_absence_ends_on,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE sa.available_until END AS availability_until,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN o.name ELSE NULL END AS availability_object_name,
@@ -91,12 +94,20 @@ router.get("/team/workload", requireAuth, async (req, res) => {
          AND a.status='approved' AND CURRENT_DATE BETWEEN a.starts_on AND a.ends_on
        ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 1
      ) absence ON true
+     LEFT JOIN LATERAL (
+       SELECT a.absence_type,a.starts_on,a.ends_on
+       FROM staff_absences a
+       WHERE a.organization_id=m.organization_id AND a.user_id=u.id
+         AND a.status='approved' AND a.ends_on>=CURRENT_DATE
+       ORDER BY a.starts_on ASC,a.created_at DESC LIMIT 1
+     ) next_absence ON true
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
        AND ($6::boolean=true OR u.id=$5)
      GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name,
-       absence.id,absence.absence_type,absence.starts_on,absence.ends_on
+       absence.id,absence.absence_type,absence.starts_on,absence.ends_on,
+       next_absence.absence_type,next_absence.starts_on,next_absence.ends_on
      ORDER BY active DESC,overdue DESC,u.full_name`,
     [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload, canViewOwnWorkload]
   );
