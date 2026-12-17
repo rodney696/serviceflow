@@ -78,6 +78,9 @@ try{
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
+  const storageStats=await call("/settings/storage",{token:login.token});
+  assert.ok(Number.isFinite(storageStats.usedPercent)&&storageStats.usedPercent>=0&&storageStats.usedPercent<=100,"admin storage monitor reports disk usage");
+  assert.ok(storageStats.totalBytes>0&&storageStats.databaseBytes>0,"admin storage monitor reports disk and PostgreSQL sizes");
 
   // Exercise the production cleanup SQL against PostgreSQL, not only a mocked query.
   const sessionCleanupDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
