@@ -695,7 +695,7 @@ try{
   const employeeScheduleResult=await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:workerOne.token,body:{plannedAt:employeeChangedPlanAt,deadlineAt:null}});
   assert.equal(new Date(employeeScheduleResult.planned_at).toISOString(),employeeChangedPlanAt,"assigned employee can change the agreed visit date");
   assert.equal(new Date(employeeScheduleResult.deadline_at).toISOString(),employeeDeadlineAt,"assigned employee cannot change the completion deadline");
-  await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:403,body:{plannedAt:employeePlanAt,deadlineAt:employeeDeadlineAt}});
+  await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:404,body:{plannedAt:employeePlanAt,deadlineAt:employeeDeadlineAt}});
 
   const reminderTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI missed planned visit reminder",description:"The dispatcher should receive one reminder after the agreed visit time",objectId:object.id,priority:"normal"
