@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import fs from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
@@ -323,6 +327,74 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
 }
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
+const archiveRoot=path.join(uploadRoot,".archives");
+const execFileAsync=promisify(execFile);
+function isInside(root,candidate){const relative=path.relative(root,candidate);return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);}
+
+async function createCustomerExport({organizationId,customerId,actorId=null}){
+  const customerResult=await query("SELECT * FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
+  if(!customerResult.rowCount)throw new Error("Контрагент не найден для экспорта");
+  const objectsResult=await query("SELECT * FROM objects WHERE organization_id=$1 AND customer_id=$2 ORDER BY name",[organizationId,customerId]);
+  const objectIds=objectsResult.rows.map(row=>row.id);
+  const ticketsResult=await query("SELECT * FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
+  const ticketIds=ticketsResult.rows.map(row=>row.id);
+  const contractsResult=await query("SELECT * FROM contracts WHERE organization_id=$1 AND customer_id=$2 ORDER BY start_date",[organizationId,customerId]);
+  const contractIds=contractsResult.rows.map(row=>row.id);
+  const plansResult=await query("SELECT * FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+  const planIds=plansResult.rows.map(row=>row.id);
+  const procurementResult=await query("SELECT * FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",[organizationId,objectIds,ticketIds]);
+  const procurementIds=procurementResult.rows.map(row=>row.id);
+  const docsResult=await query("SELECT * FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
+  const [contacts,departments,responsibles,contractObjects,ticketComments,ticketReports,transferOffers,objectComments,maintenanceVisits,activity,retention]=await Promise.all([
+    query("SELECT * FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
+    query("SELECT * FROM customer_departments WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
+    query("SELECT * FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
+    query("SELECT * FROM contract_objects WHERE organization_id=$1 AND contract_id=ANY($2::uuid[])",[organizationId,contractIds]),
+    query("SELECT * FROM ticket_comments WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    query("SELECT * FROM ticket_reports WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    query("SELECT * FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    query("SELECT * FROM object_comments WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
+    query("SELECT * FROM maintenance_visits WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR plan_id=ANY($3::uuid[]))",[organizationId,objectIds,planIds]),
+    query("SELECT * FROM activity_log WHERE organization_id=$1 AND ((entity_type='customer' AND entity_id=$2) OR (entity_type='object' AND entity_id=ANY($3::uuid[])) OR (entity_type='ticket' AND entity_id=ANY($4::uuid[]))) ORDER BY created_at",[organizationId,customerId,objectIds,ticketIds]),
+    query("SELECT * FROM customer_retention WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId])
+  ]);
+  await fs.mkdir(archiveRoot,{recursive:true,mode:0o700});
+  const work=await fs.mkdtemp(path.join(archiveRoot,".export-"));
+  const docsDir=path.join(work,"documents");
+  await fs.mkdir(docsDir,{recursive:true,mode:0o700});
+  const documentManifest=[];
+  try{
+    for(const doc of docsResult.rows){
+      const source=path.resolve(uploadRoot,doc.storage_key);
+      if(!isInside(uploadRoot,source))throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
+      const stat=await fs.lstat(source);
+      if(!stat.isFile()||stat.isSymbolicLink())throw new Error("Файл вложения отсутствует или имеет небезопасный тип; экспорт остановлен");
+      const safeName=String(doc.original_name||"document").replace(/[^A-Za-z0-9._-]/g,"_").slice(-120)||"document";
+      const relativeName=doc.id+"_"+safeName;
+      await fs.copyFile(source,path.join(docsDir,relativeName));
+      documentManifest.push({id:doc.id,object_id:doc.object_id,original_name:doc.original_name,content_type:doc.content_type,file_size:doc.file_size,created_at:doc.created_at,archive_path:"documents/"+relativeName});
+    }
+    const metadata={format:"ServiceFlow customer archive",format_version:1,exported_at:new Date().toISOString(),customer:customerResult.rows[0],objects:objectsResult.rows,contacts:contacts.rows,departments:departments.rows,object_responsibles:responsibles.rows,contracts:contractsResult.rows,contract_objects:contractObjects.rows,tickets:ticketsResult.rows,ticket_comments:ticketComments.rows,ticket_reports:ticketReports.rows,ticket_transfer_offers:transferOffers.rows,procurement_requests:procurementResult.rows,object_comments:objectComments.rows,maintenance_plans:plansResult.rows,maintenance_visits:maintenanceVisits.rows,documents:documentManifest,activity_log:activity.rows,retention:retention.rows[0]||null};
+    await fs.writeFile(path.join(work,"metadata.json"),JSON.stringify(metadata,null,2),{mode:0o600});
+    const fileName="customer-"+customerId+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".tar.gz";
+    const archive=path.join(archiveRoot,fileName);
+    await execFileAsync("tar",["-czf",archive,"-C",work,"metadata.json","documents"],{maxBuffer:1024*1024});
+    const hash=createHash("sha256");let size=0;
+    for await(const chunk of createReadStream(archive)){hash.update(chunk);size+=chunk.length;}
+    const checksum=hash.digest("hex");
+    const inserted=await query("INSERT INTO customer_exports(organization_id,customer_id,customer_name,archive_path,sha256,size_bytes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,customer_name,sha256,size_bytes,created_at,expires_at",
+      [organizationId,customerId,customerResult.rows[0].name,path.relative(uploadRoot,archive),checksum,size,actorId]);
+    await query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details,package_checksum) VALUES($1,$2,$3,$4,'exported',$5,$6)",
+      [organizationId,actorId,customerId,customerResult.rows[0].name,JSON.stringify({sizeBytes:size,documentCount:documentManifest.length,expiresInDays:30}),checksum]);
+    return {...inserted.rows[0],archivePath:archive};
+  }catch(error){
+    await fs.rm(work,{recursive:true,force:true}).catch(()=>{});
+    throw error;
+  }finally{
+    await fs.rm(work,{recursive:true,force:true}).catch(()=>{});
+  }
+}
+
 async function processPurgeFileQueue(){
   const pending=await query("SELECT id,organization_id,object_id FROM purge_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 50");
   for(const item of pending.rows){
