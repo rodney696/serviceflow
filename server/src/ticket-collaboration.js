@@ -64,8 +64,16 @@ router.get("/team/workload", requireAuth, async (req, res) => {
        CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int ELSE 0 END AS active,
        CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int ELSE 0 END AS overdue,
        CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int ELSE 0 END AS completed_in_period,
-       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available' ELSE COALESCE(sa.status,'available') END AS availability_status,
-       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN '' ELSE COALESCE(sa.reason,'') END AS availability_reason,
+       CASE WHEN absence.id IS NOT NULL THEN 'unavailable'
+         WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available'
+         ELSE COALESCE(sa.status,'available') END AS availability_status,
+       CASE WHEN absence.id IS NOT NULL THEN
+           CASE absence.absence_type WHEN 'vacation' THEN 'Отпуск' WHEN 'sick_leave' THEN 'Больничный' ELSE 'Отгул' END
+         WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN ''
+         ELSE COALESCE(sa.reason,'') END AS availability_reason,
+       absence.absence_type AS active_absence_type,
+       absence.starts_on AS absence_starts_on,
+       absence.ends_on AS absence_ends_on,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
        CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE sa.available_until END AS availability_until,
        CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN o.name ELSE NULL END AS availability_object_name,
@@ -76,11 +84,19 @@ router.get("/team/workload", requireAuth, async (req, res) => {
        AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))
        AND ($7::boolean OR ($8::boolean AND u.id=$5))
      LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
+     LEFT JOIN LATERAL (
+       SELECT a.id,a.absence_type,a.starts_on,a.ends_on
+       FROM staff_absences a
+       WHERE a.organization_id=m.organization_id AND a.user_id=u.id
+         AND a.status='approved' AND CURRENT_DATE BETWEEN a.starts_on AND a.ends_on
+       ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 1
+     ) absence ON true
      LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
      LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
        AND ($6::boolean=true OR u.id=$5)
-     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name
+     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name,
+       absence.id,absence.absence_type,absence.starts_on,absence.ends_on
      ORDER BY active DESC,overdue DESC,u.full_name`,
     [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload, canViewOwnWorkload]
   );
