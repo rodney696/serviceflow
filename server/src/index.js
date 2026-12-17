@@ -379,6 +379,7 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
         [req.user.organization_id,v.objectId]
       );
       responsible=contact.rows[0]||null;
+      if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
       `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone)
@@ -1313,6 +1314,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     }else if(v.objectId){
       const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true ORDER BY cc.full_name LIMIT 1`,[req.user.organization_id,v.objectId]);
       responsible=contact.rows[0]||null;
+      if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
       `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
