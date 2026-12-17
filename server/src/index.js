@@ -24,7 +24,7 @@ const runtimeConfig = validateEnvironment();
 const defaultRolePermissions = {
   employee: {"tickets.view":true,"tickets.view_all":false,"tickets.report_any":false,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.view_all":false,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
   dispatcher: {"tickets.view":true,"tickets.view_all":true,"tickets.report_any":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"objects.view":true,"objects.comment":true,"documents.view":true,"objects.create":true,"users.view":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true},
-  manager: {"tickets.view":true,"tickets.view_all":true,"tickets.report_any":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true,"contracts.view":true,"contracts.manage":true,"retention.view":true,"retention.manage":true}
+  manager: {"tickets.view":true,"tickets.view_all":true,"tickets.report_any":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true,"contracts.view":true,"contracts.manage":true,"retention.view":true,"retention.manage":true,"trash.view":true,"trash.restore":true}
 };
 const allowedPermissionKeys = new Set([
   "tickets.view","tickets.view_all","tickets.report_any","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage",
@@ -32,7 +32,7 @@ const allowedPermissionKeys = new Set([
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.view_all","procurement.create","procurement.review","procurement.receive",
   "maintenance.view","maintenance.manage","maintenance.complete",
-  "contracts.view","contracts.manage","retention.view","retention.manage","retention.purge"
+  "contracts.view","contracts.manage","retention.view","retention.manage","retention.purge","trash.view","trash.restore","trash.purge"
 ]);
 const app = express();
 // API is reachable only from the internal Docker network; Nginx is its sole trusted proxy.
