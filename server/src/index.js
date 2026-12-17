@@ -323,6 +323,7 @@ app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
+      t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,
       o.name AS object_name,u.full_name AS assignee_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
@@ -342,7 +343,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
     objectId:z.string().uuid().optional().nullable(),
     priority:z.enum(["low","normal","high","critical"]).optional(),
     plannedAt:z.string().datetime().optional().nullable(),
-    deadlineAt:z.string().datetime().optional().nullable()
+    deadlineAt:z.string().datetime().optional().nullable(),
+    requesterName:z.string().trim().min(2).max(120).optional(),
+    requesterPhone:z.string().trim().max(50).optional(),
+    responsibleContactId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
@@ -357,11 +361,30 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    let responsible=null;
+    if(v.responsibleContactId){
+      const contact=await client.query(
+        `SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r
+         JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
+         WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,
+        [req.user.organization_id,v.objectId,v.responsibleContactId]
+      );
+      if(!contact.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"Ответственный не закреплён за выбранным объектом"});}
+      responsible=contact.rows[0];
+    }else if(v.objectId){
+      const contact=await client.query(
+        `SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r
+         JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
+         WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true ORDER BY cc.full_name LIMIT 1`,
+        [req.user.organization_id,v.objectId]
+      );
+      responsible=contact.rows[0]||null;
+    }
     const result=await client.query(
-      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at`,
-      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id]
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone`,
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null]
     );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
       [req.user.organization_id,req.user.id,result.rows[0].id]);
@@ -588,7 +611,8 @@ app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.
 
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'phone',cc.phone) ORDER BY cc.full_name) FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=o.organization_id AND r.object_id=o.id AND cc.is_active=true),'[]'::jsonb) AS responsibles
      FROM objects o LEFT JOIN customers c ON c.id=o.customer_id AND c.organization_id=o.organization_id
      LEFT JOIN customer_departments d ON d.id=o.department_id AND d.organization_id=o.organization_id
      WHERE o.organization_id=$1 AND o.is_archived=false
@@ -1265,7 +1289,10 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     objectId:z.string().uuid().nullable().optional(),
     priority:z.enum(["low","normal","high","critical"]),
     plannedAt:z.string().datetime().nullable().optional(),
-    deadlineAt:z.string().datetime().nullable().optional()
+    deadlineAt:z.string().datetime().nullable().optional(),
+    requesterName:z.string().trim().min(2).max(120).nullable().optional(),
+    requesterPhone:z.string().trim().max(50).nullable().optional(),
+    responsibleContactId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
@@ -1278,13 +1305,23 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    let responsible=null;
+    if(v.responsibleContactId&&v.objectId){
+      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,[req.user.organization_id,v.objectId,v.responsibleContactId]);
+      if(!contact.rowCount){await client.query("ROLLBACK");return res.status(400).json({error:"Ответственный не закреплён за выбранным объектом"});}
+      responsible=contact.rows[0];
+    }else if(v.objectId){
+      const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true ORDER BY cc.full_name LIMIT 1`,[req.user.organization_id,v.objectId]);
+      responsible=contact.rows[0]||null;
+    }
     const result=await client.query(
       `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
        planned_at=CASE WHEN $5::boolean THEN $6::timestamptz ELSE planned_at END,
-       deadline_at=CASE WHEN $7::boolean THEN $8::timestamptz ELSE deadline_at END,updated_at=now()
-       WHERE id=$9 AND organization_id=$10
-       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id`,
-      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,req.params.id,req.user.organization_id]
+       deadline_at=CASE WHEN $7::boolean THEN $8::timestamptz ELSE deadline_at END,
+       requester_name=COALESCE($9,requester_name),requester_phone=COALESCE($10,requester_phone),responsible_contact_id=$11,responsible_name=$12,responsible_phone=$13,updated_at=now()
+       WHERE id=$14 AND organization_id=$15
+       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone`,
+      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
