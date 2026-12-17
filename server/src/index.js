@@ -1531,6 +1531,7 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
     address:z.string().trim().max(500).optional(),
     customerId:z.string().uuid().optional().nullable(),
     responsibleIds:z.array(z.string().uuid()).max(50).default([]),
+    staffUserIds:z.array(z.string().uuid()).max(100).default([]),
     departmentName:z.string().trim().max(120).optional(),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
@@ -1564,6 +1565,12 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
       if(contacts.rowCount!==new Set(v.responsibleIds).size)return res.status(400).json({error:"Ответственные должны относиться к выбранному заказчику"});
     }
   }else if(v.responsibleIds.length)return res.status(400).json({error:"Сначала выберите заказчика"});
+  if(v.staffUserIds.length){
+    const uniqueIds=new Set(v.staffUserIds);
+    if(uniqueIds.size!==v.staffUserIds.length)return res.status(400).json({error:"Сотрудник указан несколько раз"});
+    const eligible=await query("SELECT u.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.organization_id=$1 AND m.is_active=true WHERE u.id=ANY($2::uuid[]) AND u.is_active=true",[req.user.organization_id,v.staffUserIds]);
+    if(eligible.rowCount!==v.staffUserIds.length)return res.status(400).json({error:"Выберите действующих сотрудников своей организации"});
+  }
   const client=await pool.connect();let result;
   try{
     await client.query("BEGIN");
@@ -1574,6 +1581,8 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
       [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId,v.publicDescription||""]
     );
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,result.rows[0].id,contactId]);
+    for(const userId of v.staffUserIds)await client.query("INSERT INTO object_staff_assignments(organization_id,object_id,user_id,started_on,assigned_by) VALUES($1,$2,$3,CURRENT_DATE,$4)",[req.user.organization_id,result.rows[0].id,userId,req.user.id]);
+    if(v.staffUserIds.length)await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) SELECT $1,u.id,'Вас закрепили за объектом',$4,'object',$3 FROM users u WHERE u.id=ANY($2::uuid[])",[req.user.organization_id,v.staffUserIds,result.rows[0].id,result.rows[0].name]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
     await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Добавлен новый объект',$2,'object',$3)",[req.user.organization_id,result.rows[0].name,result.rows[0].id]);
     await client.query("COMMIT");
