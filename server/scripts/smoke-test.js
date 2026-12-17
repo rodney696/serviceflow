@@ -269,7 +269,7 @@ try{
   assert.equal(stablePublicLink.token,createdPublicLink.token,"reopening an object returns the same permanent public link");
   const rotatedPublicLink=await call("/objects/"+object.id+"/public-link/rotate",{method:"POST",token:login.token});
   assert.notEqual(rotatedPublicLink.token,createdPublicLink.token,"link rotation creates a new token");
-  await call("/public/requests/"+activePublicToken,{expected:404});
+  await call("/public/requests/"+createdPublicLink.token,{expected:404});
   const activePublicToken=rotatedPublicLink.token;
   const publicInfo=await call("/public/requests/"+activePublicToken);
   assert.equal(publicInfo.object.name,object.name,"public link resolves to its exact object");
