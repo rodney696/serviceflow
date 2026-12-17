@@ -2285,3 +2285,16 @@ input:disabled,select:disabled,textarea:disabled{
   .sidebar nav{gap:12px}
   .nav-group-title{padding-left:12px;font-size:9px}
 }
+
+
+/* Object staff assignment history */
+.object-staff-assignments .panel-title{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+.object-staff-assignments .panel-title h3{margin:0}
+.object-staff-editor,.object-staff-history{margin-top:12px;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px}
+.object-staff-editor>summary,.object-staff-history>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;list-style:none}
+.object-staff-editor>summary::-webkit-details-marker,.object-staff-history>summary::-webkit-details-marker{display:none}
+.object-staff-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px;margin:12px 0}
+.object-staff-history-row{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-bottom:1px solid var(--border,#e5e7eb)}
+.object-staff-history-row:last-child{border-bottom:0}
+.object-staff-history-row span,.object-staff-history-row small{color:var(--muted,#667085)}
+.object-staff-editor .primary-action{margin-top:8px}
