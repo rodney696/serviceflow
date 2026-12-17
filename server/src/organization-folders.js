@@ -17,7 +17,7 @@ async function validateMembers(db, organizationId, memberIds) {
   const result = await db.query(
     `SELECT m.user_id FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
-     WHERE m.organization_id=$1 AND u.is_active=true AND m.user_id=ANY($2::uuid[])`,
+     WHERE m.organization_id=$1 AND m.is_active=true AND u.is_active=true AND m.user_id=ANY($2::uuid[])`,
     [organizationId, memberIds]
   );
   return result.rowCount === memberIds.length;
@@ -32,7 +32,7 @@ async function readFolder(db, organizationId, folderId) {
      FROM organization_folders f
      LEFT JOIN users manager ON manager.id=f.manager_id
      LEFT JOIN organization_folder_members fm ON fm.folder_id=f.id AND fm.organization_id=f.organization_id
-     LEFT JOIN memberships m ON m.organization_id=fm.organization_id AND m.user_id=fm.user_id 
+     LEFT JOIN memberships m ON m.organization_id=fm.organization_id AND m.user_id=fm.user_id AND m.is_active=true 
      LEFT JOIN users u ON u.id=fm.user_id AND u.is_active=true AND m.user_id IS NOT NULL
      WHERE f.organization_id=$1 AND f.id=$2
      GROUP BY f.id,manager.full_name`,
@@ -51,7 +51,7 @@ router.get("/organization/folders", requireAuth, async (req, res) => {
      FROM organization_folders f
      LEFT JOIN users manager ON manager.id=f.manager_id
      LEFT JOIN organization_folder_members fm ON fm.folder_id=f.id AND fm.organization_id=f.organization_id
-     LEFT JOIN memberships m ON m.organization_id=fm.organization_id AND m.user_id=fm.user_id 
+     LEFT JOIN memberships m ON m.organization_id=fm.organization_id AND m.user_id=fm.user_id AND m.is_active=true 
      LEFT JOIN users u ON u.id=fm.user_id AND u.is_active=true AND m.user_id IS NOT NULL
      WHERE f.organization_id=$1 AND ($2::boolean OR f.is_active=true)
      GROUP BY f.id,manager.full_name
