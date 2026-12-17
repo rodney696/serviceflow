@@ -216,10 +216,19 @@ app.get("/api/public/requests/:token",publicRequestReadLimiter,async(req,res)=>{
   const object=await findPublicRequestObject(req.params.token);
   if(!object||!object.qr_enabled)return res.status(404).json({error:"Публичная форма недоступна"});
   res.set("Cache-Control","no-store");
+  const serviceTypes=await query(
+    `SELECT t.id,t.name,t.description,t.requires_object,t.requires_location,d.name AS direction_name
+     FROM service_request_types t
+     JOIN service_directions d ON d.id=t.direction_id AND d.organization_id=t.organization_id AND d.is_active=true
+     WHERE t.organization_id=$1 AND t.is_active=true
+     ORDER BY d.sort_order,lower(d.name),t.sort_order,lower(t.name)`,
+    [object.organization_id]
+  );
   res.json({
     enabled:true,contractActive:object.contract_active,
     object:{name:object.name,address:object.address||"",description:object.public_description||""},
     organizationName:object.organization_name,
+    serviceTypes:serviceTypes.rows.map(item=>({id:item.id,name:item.name,directionName:item.direction_name,requiresLocation:item.requires_location})),
     companyContacts:{mobilePhone:object.company_mobile_phone,landlinePhone:object.company_landline_phone,email:object.company_email},
     dispatcherContacts:{mobilePhone:object.dispatcher_mobile_phone,landlinePhone:object.dispatcher_landline_phone,email:object.dispatcher_email}
   });
@@ -230,7 +239,9 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     requesterPhone:z.string().trim().min(5).max(50),
     description:z.string().trim().min(5).max(5000),
     reportedPriority:z.enum(["low","normal","high"]),
-    occurredOn:z.string().refine(isValidDateInput).optional()
+    occurredOn:z.string().refine(isValidDateInput).optional(),
+    serviceRequestTypeId:z.string().uuid().nullable().optional(),
+    locationText:z.string().trim().max(250).optional().default("")
   }).strict().safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Заполните ФИО, телефон и описание проблемы"});
   const client=await pool.connect();
@@ -239,6 +250,9 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const object=await findPublicRequestObject(req.params.token,(sql,params)=>client.query(sql,params));
     if(!object||!object.qr_enabled){await client.query("ROLLBACK");return res.status(404).json({error:"Публичная форма недоступна"});}
     if(!object.contract_active){await client.query("ROLLBACK");return res.status(409).json({error:"Договор обслуживания завершён. Приём заявок через эту форму временно недоступен. Для обращения свяжитесь с компанией или диспетчерской."});}
+    const routing=await resolveTicketRouting(client,object.organization_id,parsed.data.serviceRequestTypeId||null,null,true);
+    if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
+    if(routing.requiresLocation&&!parsed.data.locationText.trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Укажите помещение или место, где возникла проблема"});}
     const responsible=await client.query(
       `SELECT cc.full_name,cc.phone FROM object_responsibles r
        JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
@@ -258,12 +272,12 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const inserted=await client.query(
       `INSERT INTO tickets(organization_id,object_id,title,description,status,priority,created_by,
         requester_name,requester_phone,responsible_name,responsible_phone,source,occurred_on,
-        reported_priority,priority_review_status)
-       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12)
+        reported_priority,priority_review_status,service_request_type_id,department_folder_id,location_text)
+       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12,$13,$14,$15)
        RETURNING id,number,created_at`,
       [object.organization_id,object.id,title,parsed.data.description,internalPriority,
        parsed.data.requesterName,parsed.data.requesterPhone,contact.full_name||null,contact.phone||null,
-       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus]
+       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus,routing.requestTypeId,routing.folderId,parsed.data.locationText]
     );
     const ticket=inserted.rows[0];
     await client.query(
@@ -274,6 +288,20 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,$2,$3,'ticket',$4)",
       [object.organization_id,reportedPriority==="high"?"Новая заявка: высокая срочность требует проверки":"Новая заявка через публичную ссылку",`Заявка №${ticket.number} · ${object.name}`,ticket.id]
     );
+    if(routing.folderId){
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
+         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3
+         FROM (
+           SELECT fm.user_id FROM organization_folder_members fm
+           WHERE fm.organization_id=$1 AND fm.folder_id=$4
+           UNION
+           SELECT f.manager_id FROM organization_folders f
+           WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id IS NOT NULL
+         ) recipients`,
+        [object.organization_id,`Заявка №${ticket.number} · ${object.name}`,ticket.id,routing.folderId]
+      );
+    }
     await client.query("COMMIT");
     res.status(201).json({created:true,number:ticket.number,receivedAt:ticket.created_at});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
@@ -590,7 +618,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
   res.json({items:result.rows});
 });
 
-async function resolveTicketRouting(db, organizationId, requestTypeId, folderId) {
+async function resolveTicketRouting(db, organizationId, requestTypeId, folderId, allowUnrouted = false) {
   if (!requestTypeId) {
     if (folderId) return { error: "Сначала выберите вид обращения" };
     return { requestTypeId: null, folderId: null };
@@ -619,6 +647,7 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId)
     return { requestTypeId, folderId, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   }
   if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
+  if (allowUnrouted) return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   return { error: "Выберите подразделение, которое будет выполнять заявку" };
 }
 
