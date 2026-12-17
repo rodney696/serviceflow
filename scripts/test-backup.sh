@@ -222,5 +222,34 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   exit 1
 }
 
-bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh"
-echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
+# Backup pruning must preview first, retain three valid copies, and never delete a damaged copy.
+RETENTION="$TMP/retention"
+mkdir -p "$RETENTION"
+for stamp in 20261210T010000Z-a 20261211T010000Z-b 20261212T010000Z-c 20261213T010000Z-d 20261214T010000Z-e; do
+  dir="$RETENTION/serviceflow-$stamp"
+  mkdir -p "$dir"
+  printf 'database %s\n' "$stamp" > "$dir/database.dump"
+  printf 'uploads %s\n' "$stamp" > "$dir/uploads.tar.gz"
+  printf 'backup metadata %s\n' "$stamp" > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+done
+damaged="$RETENTION/serviceflow-20261215T010000Z-damaged"
+mkdir -p "$damaged"
+printf 'database damaged\n' > "$damaged/database.dump"
+printf 'uploads damaged\n' > "$damaged/uploads.tar.gz"
+printf 'metadata damaged\n' > "$damaged/backup-info.txt"
+(cd "$damaged" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+printf 'corruption\n' >> "$damaged/database.dump"
+
+bash "$ROOT/scripts/prune-backups.sh" --keep 3 >/dev/null
+[[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 6 ]] || {
+  echo "Backup preview unexpectedly deleted files." >&2; exit 1;
+}
+bash "$ROOT/scripts/prune-backups.sh" --keep 3 --apply >/dev/null
+[[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' ! -name '*damaged' | wc -l)" -eq 3 ]] || {
+  echo "Backup pruning did not retain exactly three valid copies." >&2; exit 1;
+}
+[[ -d "$damaged" ]] || { echo "Backup pruning deleted a damaged copy." >&2; exit 1; }
+
+bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh"
+echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."
