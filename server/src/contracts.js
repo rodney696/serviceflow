@@ -331,6 +331,7 @@ async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=fal
     await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
+  await processTrashFileQueue();
   return {purged:true};
 }
 
