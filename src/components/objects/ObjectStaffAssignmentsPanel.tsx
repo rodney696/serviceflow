@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, History, Users } from "lucide-react";
+import { History, Users } from "lucide-react";
 
 type Assignment = {
   id:string; user_id:string; full_name:string; started_on:string; ended_on:string|null;
