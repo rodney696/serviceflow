@@ -97,7 +97,7 @@ ensure_secret() {
   local random_bytes="$3"
   local current generated tmp_env
   current="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
-  if [[ -z "$current" || ${#current} -lt "$minimum_length" || "$current" == replace-with-* ]]; then
+  if [[ -z "$current" || ${#current} -lt "$minimum_length" || "$current" == replace-with-* || "$current" == change_me* || "$current" == change-me* || "$current" == your_secret_here* || "$current" == your-secret-here* ]]; then
     generated="$(openssl rand -hex "$random_bytes")"
     tmp_env="$(mktemp "${ROOT}/.env.XXXXXX")"
     if ! awk -v key="$key" -v value="$generated" '
