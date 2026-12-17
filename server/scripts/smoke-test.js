@@ -616,6 +616,32 @@ try{
   const archivedTeams=await call("/team/teams?includeInactive=1",{token:login.token});
   assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.is_active,false,"admin can inspect archived teams without deleting their history");
 
+  const rootFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI Operations",description:"Top-level organization folder",memberIds:[workerOne.user.id],managerId:workerOne.user.id
+  }});
+  assert.equal(rootFolder.name,"CI Operations","admin can create an organization folder");
+  assert.deepEqual(rootFolder.members.map(member=>member.id),[workerOne.user.id],"folder membership is stored");
+  const childFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI IT",parentId:rootFolder.id,memberIds:[workerOne.user.id],managerId:workerOne.user.id
+  }});
+  assert.equal(childFolder.parent_id,rootFolder.id,"organization folders support nesting");
+  await call("/organization/folders",{method:"POST",token:login.token,expected:409,body:{
+    name:"ci operations",memberIds:[workerOne.user.id]
+  }});
+  const folderTree=await call("/organization/folders",{token:login.token});
+  assert.ok(folderTree.items.some(folder=>folder.id===rootFolder.id),"employees can view their organization folder tree");
+  await call("/organization/folders/"+rootFolder.id,{method:"DELETE",token:login.token,expected:409});
+  const updatedFolder=await call("/organization/folders/"+childFolder.id,{method:"PATCH",token:login.token,body:{
+    name:"CI IT Support",memberIds:[workerTwo.user.id],managerId:workerTwo.user.id
+  }});
+  assert.equal(updatedFolder.name,"CI IT Support","admin can rename folders and update members");
+  await call("/organization/folders/"+childFolder.id,{method:"DELETE",token:login.token});
+  await call("/organization/folders/"+rootFolder.id,{method:"DELETE",token:login.token});
+  const activeFolders=await call("/organization/folders",{token:login.token});
+  assert.equal(activeFolders.items.some(folder=>folder.id===rootFolder.id),false,"archived folders are hidden from the active tree");
+  const archivedFolders=await call("/organization/folders?includeInactive=1",{token:login.token});
+  assert.equal(archivedFolders.items.find(folder=>folder.id===rootFolder.id)?.is_active,false,"admin can inspect archived folders");
+
   const serviceDirection=await call("/services/directions",{method:"POST",token:login.token,expected:201,body:{
     name:"IT Support",description:"Internal IT requests",color:"#2563eb",sortOrder:10
   }});
