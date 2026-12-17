@@ -232,7 +232,7 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const reportedPriority=parsed.data.reportedPriority;
     const internalPriority=reportedPriority==="low"?"low":"normal";
     const reviewStatus=reportedPriority==="high"?"pending":"not_required";
-    const title=parsed.data.description.replace(/\\s+/g," ").slice(0,160);
+    const title=parsed.data.description.replace(/\s+/g," ").slice(0,160);
     const inserted=await client.query(
       `INSERT INTO tickets(organization_id,object_id,title,description,status,priority,created_by,
         requester_name,requester_phone,responsible_name,responsible_phone,source,occurred_on,
