@@ -14,7 +14,7 @@ export function TicketTable({rows,onClaim,onOpen,emptyText="Пока пусто"
     <thead><tr><th scope="col">Номер</th><th scope="col">Заявка</th><th scope="col">Объект</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th><th scope="col">Действия</th></tr></thead>
     <tbody>{rows.map(ticket=><tr key={ticket.id}>
       <td className="ticket-id">#{ticket.number}</td>
-      <td><button type="button" className="ticket-open" aria-label={`Открыть заявку №${ticket.number}: ${ticket.title}`} onClick={()=>onOpen?.(ticket)}>{ticket.title}</button></td>
+      <td><button type="button" className="ticket-open" aria-label={`Открыть заявку №${ticket.number}: ${ticket.title}`} onClick={()=>onOpen?.(ticket)}>{ticket.title}</button>{(ticket.service_request_type_name||ticket.department_folder_name)&&<small style={{display:"block",marginTop:4,color:"#8290a6",fontSize:11}}>{[ticket.service_direction_name,ticket.service_request_type_name,ticket.department_folder_name].filter(Boolean).join(" · ")}</small>}</td>
       <td>{ticket.object_name||"—"}</td>
       <td><span className={"status "+(statusTone[ticket.status]||"gray")}>{statusNames[ticket.status]||ticket.status}</span></td>
       <td>{ticket.assignee_name||"Не назначен"}</td>
