@@ -361,6 +361,26 @@ try{
   const workloadAfterAvailabilityReset=await call("/team/workload",{token:login.token});
   assert.equal(workloadAfterAvailabilityReset.items.find(person=>person.id===initialized.user.id).availability_status,"available","employee can clear their own availability status");
 
+  const absenceStart=new Date().toISOString().slice(0,10);
+  const absenceEnd=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+  const absenceRequest=await call("/team/absences",{method:"POST",token:login.token,expected:201,body:{type:"vacation",startsOn:absenceStart,endsOn:absenceEnd,note:"Ежегодный отпуск"}});
+  assert.equal(absenceRequest.status,"pending","employee vacation request waits for manager approval");
+  await call("/team/absences",{method:"POST",token:login.token,expected:409,body:{type:"day_off",startsOn:absenceStart,endsOn:absenceEnd}});
+  const managerAbsences=await call("/team/absences",{token:availabilityManagerAccepted.token});
+  assert.ok(managerAbsences.items.some(item=>item.id===absenceRequest.id),"manager can see team absence requests");
+  await call("/team/absences/"+absenceRequest.id+"/review",{method:"POST",token:availabilityManagerAccepted.token,expected:200,body:{decision:"approve",reason:"Согласовано"}});
+  const workloadDuringAbsence=await call("/team/workload",{token:login.token});
+  const adminDuringAbsence=workloadDuringAbsence.items.find(person=>person.id===initialized.user.id);
+  assert.equal(adminDuringAbsence.availability_status,"unavailable","approved absence makes employee unavailable for the selected period");
+  assert.equal(adminDuringAbsence.availability_reason,"Отпуск","team sees the absence category without private medical details");
+  await call("/team/absences/"+absenceRequest.id+"/cancel",{method:"POST",token:login.token,expected:200});
+  const workloadAfterAbsence=await call("/team/workload",{token:login.token});
+  assert.equal(workloadAfterAbsence.items.find(person=>person.id===initialized.user.id).availability_status,"available","cancelling an absence restores the previous availability");
+  const sickLeave=await call("/team/absences",{method:"POST",token:login.token,expected:201,body:{type:"sick_leave",startsOn:absenceStart,endsOn:absenceEnd,note:"private medical note"}});
+  assert.equal(sickLeave.status,"approved","sick leave immediately marks the employee unavailable without waiting for approval");
+  assert.equal(sickLeave.note,"","medical details are not stored or returned in absence records");
+  await call("/team/absences/"+sickLeave.id+"/cancel",{method:"POST",token:login.token,expected:200});
+
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{
     objectId:object.id,title:"Invalid calendar date",intervalDays:30,nextDueAt:"2027-02-30"
   }});
