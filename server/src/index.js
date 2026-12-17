@@ -452,8 +452,20 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
     const result=await client.query(
       `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,updated_at=now()
        WHERE id=$8 AND organization_id=$9 AND is_archived=false
+         AND (
+           $10='admin'
+           OR EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=customers.organization_id AND o.customer_id=customers.id AND o.is_archived=false
+               AND serviceflow_can_access_object($9,$11,o.id)
+           )
+           OR NOT EXISTS (
+             SELECT 1 FROM objects o
+             WHERE o.organization_id=customers.organization_id AND o.customer_id=customers.id AND o.is_archived=false
+           )
+         )
        RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at,updated_at`,
-      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,req.params.id,req.user.organization_id]
+      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заказчик не найден"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.updated','customer',$3,$4)",
