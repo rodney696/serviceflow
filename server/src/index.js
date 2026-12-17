@@ -546,14 +546,14 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,group_id=$8,updated_at=now()
-       WHERE id=$9 AND organization_id=$10 AND is_archived=false
+      `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,group_id=CASE WHEN $8::boolean THEN $9::uuid ELSE group_id END,updated_at=now()
+       WHERE id=$10 AND organization_id=$11 AND is_archived=false
          AND (
-           $11='admin'
+           $12='admin'
            OR EXISTS (
              SELECT 1 FROM objects o
              WHERE o.organization_id=customers.organization_id AND o.customer_id=customers.id AND o.is_archived=false
-               AND serviceflow_can_access_object($10,$12,o.id)
+               AND serviceflow_can_access_object($11,$13,o.id)
            )
            OR NOT EXISTS (
              SELECT 1 FROM objects o
@@ -561,7 +561,7 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
            )
          )
        RETURNING id,name,legal_name,inn,phone,email,address,notes,group_id,created_at,updated_at`,
-      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,v.groupId||null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
+      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,v.groupId!==undefined,v.groupId||null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заказчик не найден"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.updated','customer',$3,$4)",
