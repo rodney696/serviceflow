@@ -190,6 +190,7 @@ if [[ "${SERVICEFLOW_SKIP_BACKUP_SETUP:-0}" != "1" ]]; then
   log "Создаю первую проверенную резервную копию базы и документов."
   bash scripts/backup.sh
   bash scripts/prune-backups.sh --apply
+  bash scripts/maintenance-cleanup.sh --apply
 else
   log "Настройка резервного копирования пропущена тестовым режимом."
 fi
