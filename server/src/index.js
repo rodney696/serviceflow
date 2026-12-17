@@ -565,7 +565,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
-      t.service_request_type_id,t.department_folder_id,
+      t.service_request_type_id,t.department_folder_id,t.location_text,
       o.name AS object_name,u.full_name AS assignee_name,
       srt.name AS service_request_type_name,sd.name AS service_direction_name,department.name AS department_folder_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
@@ -596,7 +596,7 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId)
     return { requestTypeId: null, folderId: null };
   }
   const type = await db.query(
-    `SELECT id FROM service_request_types
+    `SELECT id,requires_object,requires_location FROM service_request_types
      WHERE id=$1 AND organization_id=$2 AND is_active=true
        AND EXISTS (SELECT 1 FROM service_directions d WHERE d.id=direction_id AND d.organization_id=$2 AND d.is_active=true)`,
     [requestTypeId, organizationId]
@@ -610,13 +610,13 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId)
   );
   if (!allowed.rowCount) {
     if (folderId) return { error: "Для этого вида обращения подразделение не настроено" };
-    return { requestTypeId, folderId: null };
+    return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   }
   if (folderId) {
     if (!allowed.rows.some(row => row.id === folderId)) return { error: "Выбранное подразделение не выполняет этот вид обращения" };
-    return { requestTypeId, folderId };
+    return { requestTypeId, folderId, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   }
-  if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id };
+  if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
   return { error: "Выберите подразделение, которое будет выполнять заявку" };
 }
 
