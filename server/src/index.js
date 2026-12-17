@@ -756,6 +756,67 @@ app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requ
   res.json({items:result.rows});
 });
 
+app.get("/api/dashboard/analytics",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+  const parsed=z.object({days:z.coerce.number().int().refine(value=>[7,30,90].includes(value))}).safeParse(req.query);
+  if(!parsed.success)return res.status(400).json({error:"Выберите период 7, 30 или 90 дней"});
+  const result=await query(
+    `WITH visible_tickets AS (
+       SELECT t.id,t.status,t.created_at,t.deadline_at,t.assignee_id,t.object_id,t.organization_id
+       FROM tickets t
+       WHERE t.organization_id=$1
+         AND ($4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))
+     ), bounds AS (
+       SELECT date_trunc('day',now()) - (($5::int-1)*interval '1 day') AS date_from,
+              date_trunc('day',now()) AS date_to
+     )
+     SELECT
+       (SELECT count(*)::int FROM visible_tickets) AS total,
+       (SELECT count(*)::int FROM visible_tickets WHERE status IN ('accepted','in_progress','waiting_equipment')) AS active,
+       (SELECT count(*)::int FROM visible_tickets WHERE status='completed') AS completed,
+       (SELECT count(*)::int FROM visible_tickets WHERE deadline_at<now() AND status NOT IN ('completed','cancelled')) AS overdue,
+       (SELECT count(*)::int FROM visible_tickets t,bounds b WHERE t.created_at>=b.date_from AND t.created_at<b.date_to+interval '1 day') AS created_in_period,
+       (SELECT count(DISTINCT a.entity_id)::int
+        FROM activity_log a JOIN visible_tickets t ON t.id=a.entity_id
+        WHERE a.organization_id=$1 AND a.entity_type='ticket'
+          AND a.action IN ('ticket.status_changed','ticket.employee_status_changed')
+          AND COALESCE(a.details->>'toStatus',a.details->>'to')='completed'
+          AND a.created_at >= (SELECT date_from FROM bounds)
+          AND a.created_at < (SELECT date_to FROM bounds)+interval '1 day') AS completed_in_period,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+          'date',to_char(day,'YYYY-MM-DD'),'created',created_count,'completed',completed_count
+        ) ORDER BY day),'[]'::jsonb)
+        FROM (
+          SELECT series.day,
+            (SELECT count(*)::int FROM visible_tickets t WHERE t.created_at>=series.day AND t.created_at<series.day+interval '1 day') AS created_count,
+            (SELECT count(DISTINCT a.entity_id)::int
+             FROM activity_log a JOIN visible_tickets t ON t.id=a.entity_id
+             WHERE a.organization_id=$1 AND a.entity_type='ticket'
+               AND a.action IN ('ticket.status_changed','ticket.employee_status_changed')
+               AND COALESCE(a.details->>'toStatus',a.details->>'to')='completed'
+               AND a.created_at>=series.day AND a.created_at<series.day+interval '1 day') AS completed_count
+          FROM bounds CROSS JOIN LATERAL generate_series(bounds.date_from,bounds.date_to,interval '1 day') AS series(day)
+        ) daily) AS daily,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object('status',s.status,'count',COALESCE(c.amount,0)) ORDER BY s.position),'[]'::jsonb)
+        FROM (VALUES ('new',1),('accepted',2),('in_progress',3),('waiting_equipment',4),('completed',5),('cancelled',6)) AS s(status,position)
+        LEFT JOIN (SELECT status,count(*)::int AS amount FROM visible_tickets GROUP BY status) c ON c.status=s.status) AS statuses,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',name,'count',amount) ORDER BY amount DESC),'[]'::jsonb)
+        FROM (
+          SELECT COALESCE(o.name,'Без объекта') AS name,count(*)::int AS amount
+          FROM visible_tickets t CROSS JOIN bounds b
+          LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
+          WHERE t.created_at>=b.date_from AND t.created_at<b.date_to+interval '1 day'
+          GROUP BY COALESCE(o.name,'Без объекта')
+          ORDER BY amount DESC,name
+          LIMIT 5
+        ) top_objects) AS top_objects,
+       (SELECT date_from::date FROM bounds) AS from_date,
+       (SELECT date_to::date FROM bounds) AS to_date`,
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user),parsed.data.days]
+  );
+  res.json(result.rows[0]);
+});
+
 app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
   const parsed=z.object({
     from:z.string().refine(isValidDateInput).optional(),
