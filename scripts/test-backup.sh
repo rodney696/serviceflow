@@ -288,5 +288,37 @@ tar -xzf "$TMP/transfer-test.tar.gz" -C "$PACK_EXTRACT"
 (cd "$PACK_EXTRACT" && sha256sum -c TRANSFER-SHA256SUMS)
 (cd "$PACK_EXTRACT/data-backup" && sha256sum -c SHA256SUMS)
 
+# A verified post-purge backup invalidates older full backups and transfer packages.
+PURGE_TEST="$TMP/purge-retention"
+MOCK_BIN="$TMP/mock-bin"
+mkdir -p "$PURGE_TEST" "$MOCK_BIN"
+old_stamp="$(date -u -d '2 days ago' +%Y%m%dT%H%M%SZ)"
+new_stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+purge_epoch="$(date -u -d '1 day ago' +%s)"
+make_valid_backup(){
+  local dir="$1"
+  mkdir -p "$dir"
+  printf 'database\n' > "$dir/database.dump"
+  printf 'uploads\n' > "$dir/uploads.tar.gz"
+  printf 'info\n' > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+}
+make_valid_backup "$PURGE_TEST/serviceflow-$old_stamp-1"
+make_valid_backup "$PURGE_TEST/serviceflow-$new_stamp-2"
+old_transfer="$PURGE_TEST/serviceflow-transfer-$old_stamp.tar.gz"
+printf 'old transfer package\n' > "$old_transfer"
+(cd "$PURGE_TEST" && sha256sum "$(basename "$old_transfer")" > "$(basename "$old_transfer").sha256")
+cat > "$MOCK_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+if [[ "$1" == "compose" && "$2" == "exec" ]]; then echo "$PURGE_EPOCH"; exit 0; fi
+exit 1
+MOCK
+chmod +x "$MOCK_BIN/docker"
+PATH="$MOCK_BIN:$PATH" PURGE_EPOCH="$purge_epoch" BACKUP_ROOT="$PURGE_TEST" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
+[[ ! -d "$PURGE_TEST/serviceflow-$old_stamp-1" ]] || { echo "Pre-purge backup was not invalidated." >&2; exit 1; }
+[[ -d "$PURGE_TEST/serviceflow-$new_stamp-2" ]] || { echo "Post-purge backup was removed." >&2; exit 1; }
+[[ ! -f "$old_transfer" ]] || { echo "Pre-purge transfer package was not invalidated." >&2; exit 1; }
+
 bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh"
 echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."
