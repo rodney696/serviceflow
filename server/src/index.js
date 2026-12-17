@@ -1692,6 +1692,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   const parsed=z.object({
     title:z.string().trim().min(2).max(180),
     description:z.string().max(10000).optional(),
+    locationText:z.string().trim().max(250).nullable().optional(),
     objectId:z.string().uuid().nullable().optional(),
     priority:z.enum(["low","normal","high","critical"]),
     plannedAt:z.string().datetime().nullable().optional(),
@@ -1724,6 +1725,8 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
       v.departmentFolderId!==undefined?v.departmentFolderId:priorityState.rows[0].department_folder_id
     );
     if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
+    if(routing.requiresObject&&!v.objectId){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения необходимо указать объект"});}
+    if(routing.requiresLocation&&!String(v.locationText??"").trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Для выбранного вида обращения укажите помещение или место"});}
     let responsible=null;
     if(v.responsibleContactId&&v.objectId){
       const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,[req.user.organization_id,v.objectId,v.responsibleContactId]);
@@ -1741,10 +1744,11 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
        requester_name=COALESCE($9,requester_name),requester_phone=COALESCE($10,requester_phone),responsible_contact_id=$11,responsible_name=$12,responsible_phone=$13,
        service_request_type_id=CASE WHEN $14::boolean THEN $15::uuid ELSE service_request_type_id END,
        department_folder_id=CASE WHEN $16::boolean THEN $17::uuid ELSE department_folder_id END,
+       location_text=CASE WHEN $18::boolean THEN COALESCE($19,'') ELSE location_text END,
        updated_at=now()
-       WHERE id=$18 AND organization_id=$19
-       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id`,
-      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,req.params.id,req.user.organization_id]
+       WHERE id=$20 AND organization_id=$21
+       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
+      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
