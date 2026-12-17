@@ -1767,7 +1767,7 @@ button,input,select,textarea{
 }
 
 
-/* Give placeholder sections the same top breathing room as other content panels. */
-.page-content>.placeholder-panel{
-  margin-top:16px;
+/* Keep placeholder sections slightly separated from the page header. */
+.page-content .placeholder-panel{
+  margin-top:8px;
 }
