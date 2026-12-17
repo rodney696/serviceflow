@@ -502,7 +502,7 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     }
     if(!force){
       const active=await client.query(
-        "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND status='active' AND end_date>=CURRENT_DATE LIMIT 1",
+        "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND (status='draft' OR (status='active' AND end_date>=CURRENT_DATE)) LIMIT 1",
         [organizationId,customerId]
       );
       if(active.rowCount){await client.query("ROLLBACK");return {skipped:"active_contract"};}
