@@ -24,6 +24,16 @@ ServiceFlow — универсальная self-hosted платформа для
 curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh | sudo bash
 ```
 
+Если вы предпочитаете сначала проверить установщик, скачайте его отдельно, просмотрите содержимое и только затем запустите:
+
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/rodney696/serviceflow/main/install.sh
+less install.sh
+sudo bash ./install.sh
+rm -f ./install.sh
+```
+
+
 Установщик предложит указать домен. Если домен уже направлен на сервер, введите его — ServiceFlow автоматически получит и будет продлевать HTTPS-сертификат. Если домена пока нет, нажмите Enter: установщик определит публичный IPv4 и запросит короткоживущий сертификат Let's Encrypt для IP. В обоих случаях HTTPS настраивается автоматически через встроенный Caddy.
 
 Установщик проверит Docker Engine и Docker Compose, загрузит проект в `/opt/serviceflow`, создаст защищённый `.env` с уникальными секретами и запустит приложение. После установки откройте выведенный адрес `https://...`.
@@ -49,6 +59,25 @@ curl -fsSL https://raw.githubusercontent.com/rodney696/serviceflow/main/install.
 - [Установка на iPhone, iPad и Android](docs/mobile-app.md)
 - [Чек-лист визуального тестирования](docs/visual-testing-checklist.md)
 - [Обновления и релизы](docs/updates-and-releases.md)
+
+## Проверки и тесты
+
+API unit tests запускаются встроенным тест-раннером Node.js:
+
+```bash
+cd server
+npm ci
+npm test
+```
+
+Из корня репозитория после установки зависимостей API можно использовать короткую команду:
+
+```bash
+npm --prefix server ci
+npm test
+```
+
+Полный CI дополнительно проверяет миграции PostgreSQL, API smoke-сценарии, конфигурацию Docker Compose, установщик, резервное копирование и production-зависимости через `npm audit`. Для проверки изменений перед публикацией используйте GitHub Actions на pull request.
 
 ## Структура проекта
 
