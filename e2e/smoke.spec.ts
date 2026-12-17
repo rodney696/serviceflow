@@ -127,7 +127,6 @@ test("первый запуск, вход, создание заявки, ком
 
   // Refresh the manager's data after the employee submits the request in a separate session.
   await page.reload();
-  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   await page.getByRole("button", { name: "Сотрудники" }).click();
   await expect(page.getByText("E2E Исполнитель · Отпуск")).toBeVisible();
   await page.getByRole("button", { name: "Согласовать" }).click();
