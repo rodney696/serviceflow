@@ -41,7 +41,7 @@ router.patch("/settings/retention", requireAuth, requirePermission("settings.man
   if(!parsed.success)return res.status(400).json({error:"Проверьте параметры хранения"});
   const result=await query(
     `UPDATE organization_settings SET contract_auto_purge_enabled=$1,backup_retention_count=$2,backup_retention_days=$3,trash_retention_days=$4,updated_at=now()
-     WHERE organization_id=$4
+     WHERE organization_id=$5
      RETURNING contract_retention_years,contract_auto_purge_enabled,backup_retention_count,backup_retention_days,trash_retention_days`,
     [parsed.data.contractAutoPurgeEnabled,parsed.data.backupRetentionCount,parsed.data.backupRetentionDays,parsed.data.trashRetentionDays,req.user.organization_id]
   );
