@@ -493,8 +493,8 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
          WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
            AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
        ), '[]'::jsonb) AS objects
-     FROM customers c LEFT JOIN customer_groups cg ON cg.id=c.group_id AND cg.organization_id=c.organization_id
-     WHERE c.organization_id=$1 AND c.is_archived=false
+     FROM customers c LEFT JOIN customer_groups cg ON cg.id=c.group_id AND cg.organization_id=c.organization_id AND cg.deleted_at IS NULL
+     WHERE c.organization_id=$1 AND c.is_archived=false AND c.deleted_at IS NULL
        AND (
          $2='admin'
          OR EXISTS (
