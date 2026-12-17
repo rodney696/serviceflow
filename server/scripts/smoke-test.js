@@ -677,11 +677,15 @@ try{
   }});
   const qrDepartmentDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
-    const savedQrTicket=await qrDepartmentDb.query("SELECT source,service_request_type_id,department_folder_id,location_text FROM tickets WHERE organization_id=$1 AND number=$2",[initialized.organization.id,qrDepartmentTicket.number]);
+    const savedQrTicket=await qrDepartmentDb.query("SELECT id,source,service_request_type_id,department_folder_id,location_text FROM tickets WHERE organization_id=$1 AND number=$2",[initialized.organization.id,qrDepartmentTicket.number]);
     assert.equal(savedQrTicket.rows[0].source,"public","QR ticket retains its public source");
     assert.equal(savedQrTicket.rows[0].service_request_type_id,serviceType.id,"QR ticket stores the selected service type");
     assert.equal(savedQrTicket.rows[0].department_folder_id,serviceFolder.id,"QR ticket is routed to its configured department");
     assert.equal(savedQrTicket.rows[0].location_text,"Room 14","QR ticket stores the room or work location");
+    const qrDepartmentMemberNotifications=await call("/notifications",{token:workerOne.token});
+    assert.ok(qrDepartmentMemberNotifications.items.some(item=>item.entity_id===savedQrTicket.rows[0].id&&item.title==="Новая заявка в подразделении"),"QR-routed ticket notifies its department");
+    const qrOtherEmployeeNotifications=await call("/notifications",{token:workerTwo.token});
+    assert.equal(qrOtherEmployeeNotifications.items.some(item=>item.entity_id===savedQrTicket.rows[0].id),false,"QR-routed department notification stays private to authorized recipients");
   }finally{await qrDepartmentDb.end();}
   await call("/public/requests/"+activePublicToken,{method:"POST",expected:400,body:{
     requesterName:"CI QR Missing Room",requesterPhone:"+37120000002",description:"Не работает принтер.",
