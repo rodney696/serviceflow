@@ -241,11 +241,11 @@ printf 'metadata damaged\n' > "$damaged/backup-info.txt"
 (cd "$damaged" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
 printf 'corruption\n' >> "$damaged/database.dump"
 
-BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 >/dev/null
 [[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 6 ]] || {
   echo "Backup preview unexpectedly deleted files." >&2; exit 1;
 }
-BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --apply >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --apply >/dev/null
 [[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' ! -name '*damaged' | wc -l)" -eq 3 ]] || {
   echo "Backup pruning did not retain exactly three valid copies." >&2; exit 1;
 }
@@ -260,13 +260,43 @@ done
 bad_package="$RETENTION/serviceflow-transfer-20261212T020000Z.tar.gz"
 printf 'damaged package\n' > "$bad_package"
 printf '%064d  %s\n' 0 "$(basename "$bad_package")" > "$bad_package.sha256"
-BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --keep-transfers 1 --keep-transfers-days 1 --apply >/dev/null
 [[ "$(find "$RETENTION" -maxdepth 1 -type f -name 'serviceflow-transfer-*.tar.gz' ! -name '*20261212*' | wc -l)" -eq 1 ]] || {
   echo "Transfer package pruning did not retain exactly one valid package." >&2; exit 1;
 }
 [[ -f "$bad_package" && -f "$bad_package.sha256" ]] || {
   echo "Transfer package pruning deleted a package with an invalid checksum." >&2; exit 1;
 }
+
+# Apply the installation-wide database policy: keep the newest two copies
+# regardless of age, and also preserve all verified copies younger than 30 days.
+POLICY_ROOT="$TMP/policy-retention"
+POLICY_BIN="$TMP/policy-bin"
+mkdir -p "$POLICY_ROOT" "$POLICY_BIN"
+for age in 45 25 10 5; do
+  stamp="$(date -u -d "$age days ago" +%Y%m%dT%H%M%SZ)"
+  make_valid_backup "$POLICY_ROOT/serviceflow-$stamp-policy$age"
+done
+cat > "$POLICY_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+if [[ "$1" == "compose" && "$2" == "exec" ]]; then
+  if [[ "$*" == *"backup_retention_count"* ]]; then echo '2|30'; exit 0; fi
+  if [[ "$*" == *"data_purge_audit"* ]]; then echo ''; exit 0; fi
+fi
+exit 1
+MOCK
+chmod +x "$POLICY_BIN/docker"
+PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" >/dev/null
+[[ "$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 4 ]] || {
+  echo "Configured retention preview unexpectedly deleted backups." >&2; exit 1;
+}
+PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" --apply >/dev/null
+[[ "$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 3 ]] || {
+  echo "Configured retention did not preserve the newest two plus recent backups." >&2; exit 1;
+}
+old_policy_backup="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name '*policy45')"
+[[ -z "$old_policy_backup" ]] || { echo "Configured retention kept a backup older than its age limit." >&2; exit 1; }
 
 # Verify the portable package layout and both checksum layers.
 PACK_WORK="$TMP/pack-work"
