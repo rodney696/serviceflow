@@ -135,6 +135,14 @@ test("первый запуск, вход, создание заявки, ком
   await employeePage.reload();
   await expect(employeePage.getByRole("heading", { name: "Моя занятость" })).toBeVisible();
   await expect(employeePage.getByText("Согласовано").last()).toBeVisible();
+
+  // On a phone, the employee gets a separate, simplified workspace and bottom navigation.
+  await employeePage.setViewportSize({ width: 390, height: 844 });
+  await employeePage.reload();
+  await expect(employeePage.locator(".mobile-workspace h2")).toHaveText("Мой день");
+  await expect(employeePage.getByRole("navigation", { name: "Мобильная навигация" })).toBeVisible();
+  await employeePage.getByRole("button", { name: "Занятость" }).click();
+  await expect(employeePage.getByRole("heading", { name: "Моя занятость" })).toBeVisible();
   await employeeContext.close();
 
   // Return the administrator to the tickets page before checking the mobile request form.
