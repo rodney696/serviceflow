@@ -308,7 +308,7 @@ try{
       [publicTicketId]
     );
     assert.equal(reviewed.rows[0].priority,"low","dispatcher can lower an applicant-reported high priority after review");
-    assert.equal(reviewed.rows[0].priority_review_status,"reviewed","priority review is marked complete");
+    assert.equal(reviewed.rows[0].priority_review_status,"changed","a changed applicant priority is marked as changed");
     assert.equal(reviewed.rows[0].priority_reviewed_by,initialized.user.id,"priority review records the dispatcher");
     assert.ok(reviewed.rows[0].priority_reviewed_at,"priority review records its timestamp");
     assert.match(reviewed.rows[0].priority_review_reason,/не влияет на безопасность/,"priority review requires and stores a reason");
