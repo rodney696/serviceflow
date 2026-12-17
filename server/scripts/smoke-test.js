@@ -702,6 +702,10 @@ try{
   assert.ok(departmentMemberTickets.items.some(item=>item.id===departmentTicket.id),"department member can see the new department queue ticket");
   const otherEmployeeTickets=await call("/tickets",{token:workerTwo.token});
   assert.equal(otherEmployeeTickets.items.some(item=>item.id===departmentTicket.id),false,"employees outside the department cannot see its unassigned queue");
+  const departmentMemberNotifications=await call("/notifications",{token:workerOne.token});
+  assert.ok(departmentMemberNotifications.items.some(item=>item.entity_id===departmentTicket.id&&item.title==="Новая заявка в подразделении"),"department members receive a notification for their queue");
+  const otherEmployeeNotifications=await call("/notifications",{token:workerTwo.token});
+  assert.equal(otherEmployeeNotifications.items.some(item=>item.entity_id===departmentTicket.id),false,"employees outside the department do not receive private department queue notifications");
   await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerTwo.token,expected:404});
   const departmentClaim=await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerOne.token,expected:200});
   assert.equal(departmentClaim.assignee_id,workerOne.user.id,"department member can claim a ticket from their department queue");
