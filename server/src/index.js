@@ -379,6 +379,21 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
 
 
 
+async function resolveCustomerDepartment(client, organizationId, customerId, departmentName) {
+  const name=String(departmentName||"").trim();
+  if(!name)return null;
+  if(!customerId)throw Object.assign(new Error("Сначала выберите заказчика для подразделения"),{status:400});
+  const result=await client.query(
+    `INSERT INTO customer_departments(organization_id,customer_id,name)
+     VALUES($1,$2,$3)
+     ON CONFLICT (organization_id,customer_id,(lower(name)))
+     DO UPDATE SET name=EXCLUDED.name
+     RETURNING id`,
+    [organizationId,customerId,name]
+  );
+  return result.rows[0].id;
+}
+
 app.get("/api/customers", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
     `SELECT c.id,c.name,c.legal_name,c.inn,c.phone,c.email,c.address,c.notes,c.created_at,
@@ -390,8 +405,12 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
          FROM customer_contacts cc WHERE cc.organization_id=c.organization_id AND cc.customer_id=c.id
        ), '[]'::jsonb) AS contacts,
        COALESCE((
-         SELECT jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'address',o.address) ORDER BY o.name)
-         FROM objects o
+         SELECT jsonb_agg(jsonb_build_object('id',d.id,'name',d.name) ORDER BY d.name)
+         FROM customer_departments d WHERE d.organization_id=c.organization_id AND d.customer_id=c.id
+       ), '[]'::jsonb) AS departments,
+       COALESCE((
+         SELECT jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'address',o.address,'department_name',d.name) ORDER BY d.name NULLS FIRST,o.name)
+         FROM objects o LEFT JOIN customer_departments d ON d.id=o.department_id AND d.organization_id=o.organization_id
          WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
            AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
        ), '[]'::jsonb) AS objects
@@ -516,8 +535,9 @@ app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.
 
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,o.created_at
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at
      FROM objects o LEFT JOIN customers c ON c.id=o.customer_id AND c.organization_id=o.organization_id
+     LEFT JOIN customer_departments d ON d.id=o.department_id AND d.organization_id=o.organization_id
      WHERE o.organization_id=$1 AND o.is_archived=false
        AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
      ORDER BY o.name LIMIT 500`,
@@ -528,11 +548,12 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
 
 app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,o.created_at,o.updated_at,
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at,o.updated_at,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'position',cc.position,'phone',cc.phone,'email',cc.email) ORDER BY cc.full_name)
          FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
          WHERE r.organization_id=o.organization_id AND r.object_id=o.id), '[]'::jsonb) AS responsibles
      FROM objects o LEFT JOIN customers c ON c.id=o.customer_id AND c.organization_id=o.organization_id
+     LEFT JOIN customer_departments d ON d.id=o.department_id AND d.organization_id=o.organization_id
      WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
        AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
@@ -911,6 +932,7 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
     address:z.string().trim().max(500).optional(),
     customerId:z.string().uuid().optional().nullable(),
     responsibleIds:z.array(z.string().uuid()).max(50).default([]),
+    departmentName:z.string().trim().max(120).optional(),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
     notes:z.string().max(10000).optional()
@@ -944,10 +966,11 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   const client=await pool.connect();let result;
   try{
     await client.query("BEGIN");
+    const departmentId=await resolveCustomerDepartment(client,req.user.organization_id,v.customerId||null,v.departmentName);
     result=await client.query(
-      `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes,customer_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,created_at`,
-      [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null]
+      `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes,customer_id,department_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,created_at`,
+      [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId]
     );
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,result.rows[0].id,contactId]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
@@ -964,6 +987,7 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
     address:z.string().trim().max(500).optional(),
     customerId:z.string().uuid().optional().nullable(),
     responsibleIds:z.array(z.string().uuid()).max(50).default([]),
+    departmentName:z.string().trim().max(120).optional(),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
     notes:z.string().max(10000).optional()
@@ -983,11 +1007,12 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
     await client.query("BEGIN");
     const current=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) FOR UPDATE",[req.params.id,req.user.organization_id,req.user.role,req.user.id]);
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    const departmentId=await resolveCustomerDepartment(client,req.user.organization_id,v.customerId||null,v.departmentName);
     const result=await client.query(
-      `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,updated_at=now()
-       WHERE id=$7 AND organization_id=$8 AND is_archived=false
-       RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,created_at,updated_at`,
-      [v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,req.params.id,req.user.organization_id]
+      `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,department_id=$7,updated_at=now()
+       WHERE id=$8 AND organization_id=$9 AND is_archived=false
+       RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,created_at,updated_at`,
+      [v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId,req.params.id,req.user.organization_id]
     );
     await client.query("DELETE FROM object_responsibles WHERE organization_id=$1 AND object_id=$2",[req.user.organization_id,req.params.id]);
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,req.params.id,contactId]);
