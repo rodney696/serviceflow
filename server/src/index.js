@@ -415,13 +415,17 @@ app.get("/api/customer-groups", requireAuth, requirePermission("objects.view"), 
 app.post("/api/customer-groups", requireAuth, requirePermission("objects.create"), async (req,res) => {
   const parsed=z.object({name:z.string().trim().min(2).max(120)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите название папки"});
-  const result=await query("INSERT INTO customer_groups(organization_id,name) VALUES($1,$2) RETURNING id,name",[req.user.organization_id,parsed.data.name]);
+  let result;
+  try{result=await query("INSERT INTO customer_groups(organization_id,name) VALUES($1,$2) RETURNING id,name",[req.user.organization_id,parsed.data.name]);}
+  catch(error){if(error.code==="23505")return res.status(409).json({error:"Папка с таким названием уже существует"});throw error;}
   res.status(201).json({...result.rows[0],customer_count:0});
 });
 app.patch("/api/customer-groups/:id", requireAuth, requirePermission("customers.edit"), async (req,res) => {
   const parsed=z.object({name:z.string().trim().min(2).max(120)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите название папки"});
-  const result=await query("UPDATE customer_groups SET name=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,name",[parsed.data.name,req.params.id,req.user.organization_id]);
+  let result;
+  try{result=await query("UPDATE customer_groups SET name=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,name",[parsed.data.name,req.params.id,req.user.organization_id]);}
+  catch(error){if(error.code==="23505")return res.status(409).json({error:"Папка с таким названием уже существует"});throw error;}
   if(!result.rowCount)return res.status(404).json({error:"Папка не найдена"});
   res.json(result.rows[0]);
 });
@@ -512,8 +516,9 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
     groupId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
-  const v=parsed.data,client=await pool.connect();
+  const v=parsed.data;
   if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
+  const client=await pool.connect();
   try{
     await client.query("BEGIN");
     const result=await client.query(
