@@ -2353,3 +2353,7 @@ input:disabled,select:disabled,textarea:disabled{
 .team-settings-actions>span{flex:1}
 .team-settings-actions .danger{border-color:#f0d2d2;color:#a33b3b}
 @media(max-width:600px){.team-settings-modal{width:calc(100vw - 16px);max-height:calc(100dvh - 20px);padding:16px}.team-member-picker-list{grid-template-columns:1fr}.team-settings-actions>*{flex:1}.team-settings-actions>span{display:none}.team-settings-actions button{min-height:42px}}
+
+.team-settings-modal .modal-head p{margin:5px 0 0;color:#7a879b;font-size:11px}
+.team-settings-fields textarea{border:1px solid #e2e8f2;border-radius:9px;padding:10px 12px;font:inherit;font-weight:400;color:#34435f;outline-color:#80a5f2}
+.team-settings-actions .primary-action{width:auto}
