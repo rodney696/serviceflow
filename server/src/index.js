@@ -1447,23 +1447,33 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   }
 });
 
-app.patch("/api/tickets/:id/schedule", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, async (req,res) => {
   const parsed=z.object({plannedAt:z.string().datetime().nullable(),deadlineAt:z.string().datetime().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректные дату и время"});
   const {plannedAt,deadlineAt}=parsed.data;
-  if(plannedAt&&deadlineAt&&new Date(deadlineAt)<new Date(plannedAt))return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
+  const canEditDeadline=req.user.role==="admin"||req.user.permissions?.["tickets.edit"]===true;
+  if(!canEditDeadline&&req.user.permissions?.["tickets.comment"]!==true)return res.status(403).json({error:"Недостаточно прав для планирования заявки"});
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const result=await client.query(
-      "UPDATE tickets SET planned_at=$1,deadline_at=$2,updated_at=now() WHERE id=$3 AND organization_id=$4 RETURNING id,planned_at,deadline_at",
-      [plannedAt,deadlineAt,req.params.id,req.user.organization_id]
+    const current=await client.query(
+      "SELECT id,assignee_id,status,deadline_at FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
     );
-    if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    const ticket=current.rows[0];
+    if(!canEditDeadline&&ticket.assignee_id!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Плановый выезд может менять только назначенный исполнитель"});}
+    if(["completed","cancelled"].includes(ticket.status)){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя менять план завершённой или отменённой заявки"});}
+    const effectiveDeadline=canEditDeadline?deadlineAt:ticket.deadline_at;
+    if(plannedAt&&effectiveDeadline&&new Date(effectiveDeadline)<new Date(plannedAt)){await client.query("ROLLBACK");return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});}
+    const result=await client.query(
+      "UPDATE tickets SET planned_at=$1,deadline_at=CASE WHEN $2::boolean THEN $3::timestamptz ELSE deadline_at END,updated_at=now() WHERE id=$4 AND organization_id=$5 RETURNING id,planned_at,deadline_at",
+      [plannedAt,canEditDeadline,deadlineAt,req.params.id,req.user.organization_id]
+    );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.schedule_changed','ticket',$3,$4)",
-      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({planned_at:plannedAt,deadline_at:deadlineAt})]);
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({planned_at:plannedAt,deadline_at:result.rows[0].deadline_at,deadline_changed:canEditDeadline})]);
     await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Обновлён план заявки',$2,'ticket',$3)",
-      [req.user.organization_id,"Изменены плановый выезд или срок выполнения",result.rows[0].id]);
+      [req.user.organization_id,canEditDeadline?"Изменены плановый выезд или срок выполнения":"Исполнитель согласовал плановый выезд",result.rows[0].id]);
     await client.query("COMMIT");
     res.json(result.rows[0]);
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
