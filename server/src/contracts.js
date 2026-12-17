@@ -380,4 +380,29 @@ export async function runRetentionSweep(){
   return {purged,checked:due.rowCount};
 }
 
+
+let retentionTimer=null;
+let retentionRun=null;
+export function startRetentionWorker(){
+  if(retentionTimer)return;
+  const run=async()=>{
+    if(retentionRun)return retentionRun;
+    retentionRun=(async()=>{
+      try{
+        const result=await runRetentionSweep();
+        if(result.checked||result.purged)console.log("ServiceFlow retention sweep:",result);
+      }catch(error){console.error("ServiceFlow retention sweep failed:",error.message);}
+      finally{retentionRun=null;}
+    })();
+    return retentionRun;
+  };
+  void run();
+  retentionTimer=setInterval(()=>void run(),6*60*60*1000);
+  retentionTimer.unref?.();
+}
+export async function stopRetentionWorker(){
+  if(retentionTimer){clearInterval(retentionTimer);retentionTimer=null;}
+  if(retentionRun)await retentionRun;
+}
+
 export default router;
