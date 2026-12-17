@@ -52,11 +52,11 @@ export default function PublicRequestPage(){
     <div className="public-request-shell">
       <header className="public-request-brand"><span className="public-brand-mark"><Building2 size={22}/></span><span><b>ServiceFlow</b><small>Обращения и услуги</small></span></header>
       {loading?<section className="public-request-card"><p>Загружаем информацию об объекте…</p></section>
-      :sentNumber!==null?<section className="public-request-card public-request-success"><CheckCircle2 size={42}/><h1>Заявка отправлена</h1><p>Обращение принято и передано диспетчеру.</p><div className="public-ticket-number">Заявка №{sentNumber}</div><small>Сохраните номер, чтобы при необходимости сообщить его диспетчеру.</small></section>
+      :sentNumber!==null?<section className="public-request-card public-request-success"><CheckCircle2 size={42}/><h1>Заявка отправлена</h1><p>Обращение принято. Ответственные сотрудники получат уведомление.</p><div className="public-ticket-number">Заявка №{sentNumber}</div><small>Сохраните номер, чтобы при необходимости сообщить его диспетчеру.</small></section>
       :error&&!info?<section className="public-request-card"><h1>Форма недоступна</h1><p>{error}</p><p>Проверьте ссылку или свяжитесь с компанией.</p></section>
       :info&&!info.contractActive?<section className="public-request-card"><h1>Обслуживание по договору завершено</h1><p>Приём заявок через эту форму временно недоступен. Для обращения свяжитесь с компанией или диспетчерской.</p><div className="public-contact-list">{contactLines("Контакты компании",info.companyContacts)}{contactLines("Диспетчерская",info.dispatcherContacts)}</div></section>
       :info?<>
-        <section className="public-request-object"><span className="public-object-eyebrow">Объект обслуживания</span><h1>{info.object.name}</h1>{info.object.address&&<p>{info.object.address}</p>}{info.object.description&&<div className="public-object-description">{info.object.description}</div>}</section>
+        <section className="public-request-object"><span className="public-object-eyebrow">Объект / площадка</span><h1>{info.object.name}</h1>{info.object.address&&<p>{info.object.address}</p>}{info.object.description&&<div className="public-object-description">{info.object.description}</div>}</section>
         <form className="public-request-card" onSubmit={submit}>
           <div className="public-form-heading"><h2>Оставить заявку</h2><p>Опишите проблему — обращение поступит диспетчеру ServiceFlow.</p></div>
           <label>Ваше ФИО<input required minLength={2} maxLength={120} autoComplete="name" value={draft.requesterName} onChange={e=>setDraft({...draft,requesterName:e.target.value})} placeholder="Фамилия Имя Отчество"/></label>
@@ -67,7 +67,7 @@ export default function PublicRequestPage(){
           {error&&<p className="public-form-error" role="alert">{error}</p>}
           <button type="submit" className="public-submit" disabled={busy}><Send size={16}/>{busy?"Отправляем…":"Отправить заявку"}</button>
         </form>
-        <footer className="public-request-footer"><span>ServiceFlow · Универсальная платформа для обращений и услуг</span><span><Clock3 size={13}/> Обращение поступит диспетчеру</span><div className="public-contact-list">{contactLines("Контакты компании",info.companyContacts)}{contactLines("Диспетчерская",info.dispatcherContacts)}</div></footer>
+        <footer className="public-request-footer"><span>ServiceFlow · Универсальная платформа для обращений и услуг</span><span><Clock3 size={13}/> Обращение поступит ответственным сотрудникам</span><div className="public-contact-list">{contactLines("Контакты компании",info.companyContacts)}{contactLines("Диспетчерская",info.dispatcherContacts)}</div></footer>
       </>:null}
     </div>
   </main>;
