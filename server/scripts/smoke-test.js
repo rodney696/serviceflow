@@ -73,12 +73,16 @@ try{
   });
   assert.equal(querySetupTokenResponse.status,403,"setup token in the URL query string is ignored; the token must be sent in the POST body");
   assert.match(querySetupTokenResponse.headers.get("cache-control")||"",/no-store/i,"setup responses are never cached");
+  const setupStatusBefore=await call("/setup/status");
+  assert.equal(setupStatusBefore.initialized,false,"setup status is false before the first organization exists");
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password}});
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
   await call("/setup/initialize",{method:"POST",expected:400,body:{login:"admin",password,setupToken,operatingMode:"unknown"}});
   const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken,operatingMode:"internal"}});
   assert.ok(initialized.token);
   assert.equal(initialized.user.login,"admin");
+  const setupStatusAfter=await call("/setup/status");
+  assert.equal(setupStatusAfter.initialized,true,"setup status remains initialized after bootstrap");
 
   await call("/setup/initialize",{method:"POST",expected:409,body:{login:"admin",password,setupToken}});
 
