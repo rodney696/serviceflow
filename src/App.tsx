@@ -121,7 +121,7 @@ export default function App(){
   const [token,setToken]=useState(()=>sessionStorage.getItem("sf-token")||"");
   const [user,setUser]=useState<User|null>(null);
   const [setup,setSetup]=useState<boolean|null>(null);
-  const [active,setActive]=useState("Главная");
+  const [active,setActive]=useState(()=>{const saved=sessionStorage.getItem("sf-active-page");return saved&&["Главная","Диспетчерская","Заявки","Заказчики","Объекты","Календарь","Обслуживание","Закупки","Обратная связь","Документы","Сотрудники","Отчёты","Настройки","Уведомления"].includes(saved)?saved:"Главная";});
   const [modules,setModules]=useState<Record<string,boolean>>(defaultModules);
   const [mobileOpen,setMobileOpen]=useState(false);
   const [query,setQuery]=useState("");
@@ -220,6 +220,7 @@ export default function App(){
       mobileMenuTrigger.current?.focus();
     };
   },[mobileOpen,modalActive]);
+  useEffect(()=>{sessionStorage.setItem("sf-active-page",active);},[active]);
   useEffect(()=>{if(active==="Настройки"&&token)void loadPushDevices();},[active,token]);
   useEffect(()=>{
     if(!modalActive)return;
@@ -674,10 +675,10 @@ export default function App(){
     if(passwordDraft.newPassword!==passwordDraft.confirmPassword){setNotice("Новый пароль и подтверждение не совпадают");return;}
     try{
       await request("/auth/password",token,{method:"PATCH",body:JSON.stringify({currentPassword:passwordDraft.currentPassword,newPassword:passwordDraft.newPassword})});
-      sessionStorage.removeItem("sf-token");setToken("");setUser(null);setPasswordModal(false);setPasswordDraft({currentPassword:"",newPassword:"",confirmPassword:""});setAuth(current=>({...current,password:""}));setNotice("Пароль изменён. Войдите с новым паролем.");
+      sessionStorage.removeItem("sf-token");sessionStorage.removeItem("sf-active-page");setActive("Главная");setToken("");setUser(null);setPasswordModal(false);setPasswordDraft({currentPassword:"",newPassword:"",confirmPassword:""});setAuth(current=>({...current,password:""}));setNotice("Пароль изменён. Войдите с новым паролем.");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось изменить пароль");}
   }
-  async function logout(){try{await request("/auth/logout",token,{method:"POST"});}catch{}sessionStorage.removeItem("sf-token");setToken("");setUser(null);setTickets([]);setObjects([]);}
+  async function logout(){try{await request("/auth/logout",token,{method:"POST"});}catch{}sessionStorage.removeItem("sf-token");sessionStorage.removeItem("sf-active-page");setActive("Главная");setToken("");setUser(null);setTickets([]);setObjects([]);}
   async function createEmployee(){
     try{const data=await request("/users/invitations",token,{method:"POST",body:JSON.stringify({fullName:form.fullName,role:form.role||"employee"})});setModal(null);setForm({});setInviteUrl(window.location.origin+data.invitePath);setNotice("Приглашение создано");}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось создать приглашение");}
