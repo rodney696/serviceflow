@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS service_request_types (
   FOREIGN KEY (direction_id, organization_id)
     REFERENCES service_directions(id, organization_id) ON DELETE CASCADE,
   FOREIGN KEY (default_team_id, organization_id)
-    REFERENCES staff_teams(id, organization_id) ON DELETE SET NULL
+    REFERENCES staff_teams(id, organization_id) ON DELETE RESTRICT
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS service_request_types_org_direction_name_uidx
