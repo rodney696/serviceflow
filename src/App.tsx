@@ -319,8 +319,13 @@ function AuthenticatedApp(){
   async function loadData(t:string){
     setLoading(true);
     try{
+      // Read module settings first so disabled optional modules are never requested.
+      // Their API routes intentionally return 404 when an organization has them disabled.
+      const settingsData=await request("/settings",t).catch(()=>null);
+      const enabledModules={...defaultModules,...(settingsData?.modules||{})};
+      if(settingsData)setModules(enabledModules);
       const results=await Promise.allSettled([
-        request("/tickets",t),request("/objects",t),request("/customers",t),request("/notifications",t),request("/notifications/preferences",t),request("/users",t),request("/procurement",t),request("/settings",t),request("/documents",t),request("/feedback",t),request("/reports/summary?from="+reportFrom+"&to="+reportTo,t),request("/maintenance/plans",t),request("/team/workload",t),request("/ticket-transfer-offers",t),request("/dashboard/analytics?days="+dashboardPeriod,t),request("/customer-groups",t),request("/team/absences",t),request("/organization/folders",t)
+        request("/tickets",t),request("/objects",t),request("/customers",t),request("/notifications",t),request("/notifications/preferences",t),request("/users",t),request("/procurement",t),Promise.resolve(settingsData),request("/documents",t),request("/feedback",t),enabledModules.reports?request("/reports/summary?from="+reportFrom+"&to="+reportTo,t):Promise.resolve(null),enabledModules.maintenance?request("/maintenance/plans",t):Promise.resolve(null),request("/team/workload",t),request("/ticket-transfer-offers",t),request("/dashboard/analytics?days="+dashboardPeriod,t),request("/customer-groups",t),request("/team/absences",t),request("/organization/folders",t)
       ]);
       if(results[0].status==="fulfilled")setTickets(results[0].value.items||[]);
       if(results[1].status==="fulfilled")setObjects(results[1].value.items||[]);
@@ -329,11 +334,11 @@ function AuthenticatedApp(){
       if(results[4].status==="fulfilled")setNotificationPreferences(results[4].value.preferences||{});
       if(results[5].status==="fulfilled")setEmployees(results[5].value.items||[]);
       if(results[6].status==="fulfilled")setPurchases(results[6].value.items||[]);
-      if(results[7].status==="fulfilled"){const settingsData=results[7].value;setModules({...defaultModules,...settingsData.modules});}
+      if(results[7].status==="fulfilled"&&results[7].value)setModules({...defaultModules,...results[7].value.modules});
       if(results[8].status==="fulfilled")setDocuments(results[8].value.items||[]);
       if(results[9].status==="fulfilled")setFeedback(results[9].value.items||[]);
-      if(results[10].status==="fulfilled")setReportSummary(results[10].value);
-      if(results[11].status==="fulfilled")setMaintenancePlans(results[11].value.items||[]);
+      if(results[10].status==="fulfilled"&&results[10].value)setReportSummary(results[10].value);
+      if(results[11].status==="fulfilled"&&results[11].value)setMaintenancePlans(results[11].value.items||[]);
       if(results[12].status==="fulfilled")setTeamWorkload(results[12].value.items||[]);
       if(results[13].status==="fulfilled")setTransferOffers(results[13].value.items||[]);
       if(results[14].status==="fulfilled")setDashboardAnalytics(results[14].value);
@@ -758,6 +763,7 @@ function AuthenticatedApp(){
       const data=await request("/settings/modules",token,{method:"PATCH",body:JSON.stringify({modules})});
       setModules({...defaultModules,...data.modules});
       if(nav.some(item=>item.label===active&&item.module&&data.modules[item.module]===false))setActive("Главная");
+      await loadData(token);
       setNotice("Настройки модулей сохранены для организации");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить настройки");}
   }
