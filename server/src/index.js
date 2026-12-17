@@ -1320,7 +1320,8 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
     departmentName:z.string().trim().max(120).optional(),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
-    notes:z.string().max(10000).optional()
+    notes:z.string().max(10000).optional(),
+    publicDescription:z.string().max(2000).optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
@@ -1354,9 +1355,9 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
     await client.query("BEGIN");
     const departmentId=await resolveCustomerDepartment(client,req.user.organization_id,v.customerId||null,v.departmentName);
     result=await client.query(
-      `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes,customer_id,department_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,created_at`,
-      [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId]
+      `INSERT INTO objects(organization_id,name,address,contact_name,contact_phone,notes,customer_id,department_id,public_description)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,public_description,created_at`,
+      [req.user.organization_id,v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId,v.publicDescription||""]
     );
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,result.rows[0].id,contactId]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.created','object',$3,$4)",[req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name,customerId:v.customerId||null})]);
@@ -1376,7 +1377,8 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
     departmentName:z.string().trim().max(120).optional(),
     contactName:z.string().trim().max(120).optional(),
     contactPhone:z.string().trim().max(50).optional(),
-    notes:z.string().max(10000).optional()
+    notes:z.string().max(10000).optional(),
+    publicDescription:z.string().max(2000).optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные объекта"});
   const v=parsed.data;
@@ -1412,10 +1414,10 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
     const departmentId=await resolveCustomerDepartment(client,req.user.organization_id,v.customerId||null,v.departmentName);
     const result=await client.query(
-      `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,department_id=$7,updated_at=now()
-       WHERE id=$8 AND organization_id=$9 AND is_archived=false
-       RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,created_at,updated_at`,
-      [v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId,req.params.id,req.user.organization_id]
+      `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,department_id=$7,public_description=$8,updated_at=now()
+       WHERE id=$9 AND organization_id=$10 AND is_archived=false
+       RETURNING id,name,address,contact_name,contact_phone,notes,customer_id,department_id,public_description,created_at,updated_at`,
+      [v.name,v.address||null,v.contactName||null,v.contactPhone||null,v.notes||null,v.customerId||null,departmentId,v.publicDescription||"",req.params.id,req.user.organization_id]
     );
     await client.query("DELETE FROM object_responsibles WHERE organization_id=$1 AND object_id=$2",[req.user.organization_id,req.params.id]);
     for(const contactId of v.responsibleIds)await client.query("INSERT INTO object_responsibles(organization_id,object_id,contact_id) VALUES($1,$2,$3)",[req.user.organization_id,req.params.id,contactId]);
