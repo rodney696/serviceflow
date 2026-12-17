@@ -286,10 +286,6 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,NULL,'ticket.created_public','ticket',$2,$3)",
       [object.organization_id,ticket.id,JSON.stringify({source:"public",reportedPriority,occurredOn:parsed.data.occurredOn||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:parsed.data.locationText||""})]
     );
-    await client.query(
-      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,$2,$3,'ticket',$4)",
-      [object.organization_id,reportedPriority==="high"?"Новая заявка: высокая срочность требует проверки":"Новая заявка через публичную ссылку",`Заявка №${ticket.number} · ${object.name}`,ticket.id]
-    );
     if(routing.folderId){
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
@@ -306,6 +302,11 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
              AND (m.role='admin' OR m.permissions @> '{"tickets.view":true,"tickets.view_all":true}'::jsonb)
          ) recipients`,
         [object.organization_id,`Заявка №${ticket.number} · ${object.name}`,ticket.id,routing.folderId]
+      );
+    }else{
+      await client.query(
+        "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,$2,$3,'ticket',$4)",
+        [object.organization_id,reportedPriority==="high"?"Новая заявка: высокая срочность требует проверки":"Новая заявка через публичную ссылку",`Заявка №${ticket.number} · ${object.name}`,ticket.id]
       );
     }
     await client.query("COMMIT");
