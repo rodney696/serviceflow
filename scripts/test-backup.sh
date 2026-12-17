@@ -245,7 +245,7 @@ BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 >/dev/nu
 [[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 6 ]] || {
   echo "Backup preview unexpectedly deleted files." >&2; exit 1;
 }
-bash "$ROOT/scripts/prune-backups.sh" --keep 3 --apply >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --apply >/dev/null
 [[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' ! -name '*damaged' | wc -l)" -eq 3 ]] || {
   echo "Backup pruning did not retain exactly three valid copies." >&2; exit 1;
 }
