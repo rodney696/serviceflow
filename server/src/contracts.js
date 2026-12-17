@@ -484,7 +484,7 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     await client.query("SELECT id FROM customer_departments WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
     await client.query("SELECT id FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
     await client.query("SELECT id FROM object_comments WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
-    await client.query("SELECT id FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
+    await client.query("SELECT object_id FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
     await client.query("SELECT id FROM ticket_comments WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
     await client.query("SELECT id FROM ticket_reports WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
     await client.query("SELECT id FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
