@@ -2234,3 +2234,27 @@ input:disabled,select:disabled,textarea:disabled{
   .mobile-quick-stats b{font-size:21px}
   .mobile-ticket-card{padding:11px}
 }
+
+
+/* Staff team management */
+.staff-teams-panel{margin-top:16px}
+.team-create-form,.team-editor-card{display:grid;gap:12px}
+.team-create-form{padding:14px;border:1px solid #e8edf5;border-radius:12px;background:#fbfcff}
+.team-create-form>label,.team-editor-card>label{display:grid;gap:6px;color:#465673;font-size:12px;font-weight:650}
+.team-create-form input:not([type=checkbox]),.team-editor-card input:not([type=checkbox]){width:100%;min-width:0}
+.team-member-picker{display:flex;flex-wrap:wrap;gap:9px 16px;min-width:0;margin:0;padding:10px 12px;border:1px solid #e4eaf3;border-radius:10px}
+.team-member-picker legend{padding:0 5px;color:#64738d;font-size:11px;font-weight:700}
+.team-member-picker label{display:flex;align-items:center;gap:7px;min-width:0;color:#52617a;font-size:12px}
+.team-member-picker input,.team-archive-toggle input{width:16px;height:16px;flex:0 0 auto}
+.team-archive-toggle{display:flex;align-items:center;gap:7px;color:#718099;font-size:11px}
+.staff-teams-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin-top:14px}
+.team-editor-card{align-content:start;padding:14px;border:1px solid #e7edf5;border-radius:12px;background:#fff;box-shadow:0 3px 12px rgba(35,55,90,.04)}
+.team-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.team-editor-heading>div{display:grid;gap:4px;min-width:0}
+.team-editor-heading b{color:#34435f;overflow-wrap:anywhere}
+.team-editor-heading span:not(.status){color:#8290a6;font-size:11px}
+.team-editor-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+@media(max-width:560px){
+  .team-create-form,.team-editor-card{padding:11px}
+  .team-editor-actions>*{max-width:100%}
+}
