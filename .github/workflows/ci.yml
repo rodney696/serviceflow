@@ -150,8 +150,14 @@ jobs:
           '
       - name: Build frontend container
         run: docker build --tag serviceflow-web:ci .
-      - name: Validate Nginx configuration
-        run: docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
+      - name: Validate Nginx configuration and trusted client IP forwarding
+        run: |
+          docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
+          grep -Fq 'proxy_set_header X-Forwarded-For $http_x_forwarded_for;' nginx.conf
+          if grep -Fq '$proxy_add_x_forwarded_for' nginx.conf; then
+            echo "Nginx must not append its container address to the trusted client IP chain."
+            exit 1
+          fi
       - name: Verify frontend runs non-root with a read-only filesystem
         run: |
           set -Eeuo pipefail
