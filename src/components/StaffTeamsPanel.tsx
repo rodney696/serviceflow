@@ -108,7 +108,6 @@ function TeamSettingsDialog({ team, employees, token, onClose, onSaved }: {
 
 export default function StaffTeamsPanel({ token, employees, canView, canManage }: Props) {
   const [teams, setTeams] = useState<Team[]>([]);
-  const [includeInactive, setIncludeInactive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingTeam, setEditingTeam] = useState<Team | null | undefined>(undefined);
@@ -116,14 +115,14 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
   async function load() {
     setLoading(true); setError("");
     try {
-      const result = await api<{ items: Team[] }>(token, "/team/teams" + (includeInactive && canManage ? "?includeInactive=1" : ""));
+      const result = await api<{ items: Team[] }>(token, "/team/teams");
       setTeams(result.items);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось загрузить бригады");
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { if (canView) void load(); }, [token, canView, includeInactive]);
+  useEffect(() => { if (canView) void load(); }, [token, canView]);
 
   if (!canView) return null;
   const closeAndReload = () => { setEditingTeam(undefined); void load(); };
@@ -133,7 +132,6 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
       <div className="panel-title"><h2>Бригады</h2></div>
       <div className="team-panel-actions">
         {canManage && <button type="button" className="primary-action compact" onClick={() => setEditingTeam(null)}>Создать бригаду</button>}
-        {canManage && <label className="team-archive-toggle"><input type="checkbox" checked={includeInactive} onChange={event => setIncludeInactive(event.target.checked)} />Показывать архив</label>}
       </div>
     </div>
     <p className="calendar-caption">Создавайте команды и управляйте их составом в отдельном окне настроек.</p>
