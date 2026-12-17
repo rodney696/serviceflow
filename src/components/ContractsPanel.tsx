@@ -64,8 +64,10 @@ export function ContractsPanel({token,customers,objects,request,canManage}:{toke
   </section>;
 }
 
-export function RetentionPanel({token,request,download,canManage,canPurge,canConfigure}:{token:string;request:RequestFn;download:DownloadFn;canManage:boolean;canPurge:boolean;canConfigure:boolean}){
-  const [items,setItems]=useState<any[]>([]);\n  const [exports,setExports]=useState<any[]>([]);
+export function RetentionPanel({token,request,download,canManage,canPurge,canConfigure,canRestoreTrash,canPurgeTrash}:{token:string;request:RequestFn;download:DownloadFn;canManage:boolean;canPurge:boolean;canConfigure:boolean;canRestoreTrash:boolean;canPurgeTrash:boolean}){
+  const [items,setItems]=useState<any[]>([]);
+  const [exports,setExports]=useState<any[]>([]);
+  const [trashItems,setTrashItems]=useState<any[]>([]);
   const [error,setError]=useState("");
   const [selected,setSelected]=useState<any|null>(null);
   const [impact,setImpact]=useState<any|null>(null);
@@ -74,10 +76,23 @@ export function RetentionPanel({token,request,download,canManage,canPurge,canCon
   const [force,setForce]=useState(false);
   const [busy,setBusy]=useState(false);
   const [policy,setPolicy]=useState({contract_retention_years:1,contract_auto_purge_enabled:true,backup_retention_count:3,backup_retention_days:30});
-  async function load(){try{const [data,exportData]=await Promise.all([request("/retention/customers",token),request("/retention/exports",token)]);setItems(data.items||[]);setExports(exportData.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить архив");}}\n  async function downloadArchive(path:string,fileName:string){try{const response=await download(path,token);if(!response.ok)throw new Error("Не удалось скачать архив");const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);}catch(e){setError(e instanceof Error?e.message:"Не удалось скачать архив");}}
+  async function load(){try{const [data,exportData,trashData]=await Promise.all([request("/retention/customers",token),request("/retention/exports",token),request("/trash",token)]);setItems(data.items||[]);setExports(exportData.items||[]);setTrashItems(trashData.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить архив");}}
+  async function downloadArchive(path:string,fileName:string){try{const response=await download(path,token);if(!response.ok)throw new Error("Не удалось скачать архив");const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);}catch(e){setError(e instanceof Error?e.message:"Не удалось скачать архив");}}
   async function loadPolicy(){try{const data=await request("/settings/retention",token);setPolicy(data);}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить параметры хранения");}}
   async function savePolicy(){try{const data=await request("/settings/retention",token,{method:"PATCH",body:JSON.stringify({contractAutoPurgeEnabled:policy.contract_auto_purge_enabled,backupRetentionCount:policy.backup_retention_count,backupRetentionDays:policy.backup_retention_days})});setPolicy(data);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить параметры хранения");}}
   useEffect(()=>{void load();if(canConfigure)void loadPolicy();},[token,canConfigure]);
+  async function restoreTrash(item:any){
+    if(!window.confirm("Восстановить запись «"+item.display_name+"»?"))return;
+    try{await request("/trash/"+item.id+"/restore",token,{method:"POST"});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Не удалось восстановить запись");}
+  }
+  async function purgeTrash(item:any){
+    if(!canPurgeTrash)return;
+    const confirmation=window.prompt("Для окончательного удаления введите точное название: "+item.display_name);
+    if(confirmation!==item.display_name)return;
+    try{await request("/trash/"+item.id,token,{method:"DELETE",body:JSON.stringify({confirmationName:confirmation})});await load();}
+    catch(e){setError(e instanceof Error?e.message:"Не удалось очистить запись");}
+  }
   async function preview(item:any){
     try{const data=await request("/retention/customers/"+item.id+"/purge-preview",token);setSelected(item);setImpact(data.impact);setConfirmationName("");setReason("");setForce(false);}
     catch(e){setError(e instanceof Error?e.message:"Не удалось подготовить предпросмотр");}
@@ -100,7 +115,8 @@ export function RetentionPanel({token,request,download,canManage,canPurge,canCon
   }
   return <section className="panel retention-panel">
     <div className="panel-head"><div className="panel-title"><Archive/><h2>Архив и очистка данных</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
-    <p className="modal-hint">После завершения последнего договора данные хранятся 12 месяцев. Затем включённая автоматическая очистка удаляет данные контрагента и связанные документы. Действующие договоры и запрет удаления защищают данные от очистки.</p>\n    {canConfigure&&<div className="settings-module-list"><h3>Политика хранения</h3><label className="settings-module-option"><span><b>Автоматическая очистка после года</b><small>Если выключить, данные останутся в архиве до ручного решения администратора.</small></span><input type="checkbox" checked={policy.contract_auto_purge_enabled} onChange={e=>setPolicy(v=>({...v,contract_auto_purge_enabled:e.target.checked}))}/></label><p className="modal-hint">Срок хранения: {policy.contract_retention_years} год после окончания последнего договора. Локально сохраняются последние {policy.backup_retention_count} резервные копии; внешние копии следует удалять по сроку хранения, установленному в хранилище.</p><button className="primary-action" type="button" onClick={()=>void savePolicy()}>Сохранить политику хранения</button></div>}
+    <p className="modal-hint">После завершения последнего договора данные хранятся 12 месяцев. Затем включённая автоматическая очистка удаляет данные контрагента и связанные документы. Действующие договоры и запрет удаления защищают данные от очистки.</p>
+    {canConfigure&&<div className="settings-module-list"><h3>Политика хранения</h3><label className="settings-module-option"><span><b>Автоматическая очистка после года</b><small>Если выключить, данные останутся в архиве до ручного решения администратора.</small></span><input type="checkbox" checked={policy.contract_auto_purge_enabled} onChange={e=>setPolicy(v=>({...v,contract_auto_purge_enabled:e.target.checked}))}/></label><p className="modal-hint">Срок хранения: {policy.contract_retention_years} год после окончания последнего договора. Локально сохраняются последние {policy.backup_retention_count} резервные копии; внешние копии следует удалять по сроку хранения, установленному в хранилище.</p><button className="primary-action" type="button" onClick={()=>void savePolicy()}>Сохранить политику хранения</button></div>}
     {error&&<div className="notice-banner is-error" role="alert">{error}</div>}
     <div className="retention-list">{items.map(item=><article className="contract-card" key={item.id}>
       <div className="contract-card-heading"><div><b>{item.name}</b><span>{item.contracts_count} договоров · {item.objects_count} объектов</span></div><span className={"contract-status status-"+(item.status||"active")}>{item.hold?"Защищено от удаления":item.status==="purge_due"?"Ожидает очистки":item.status==="retention"?"Архив · хранение":item.is_archived?"Архив":"Активен"}</span></div>
@@ -108,6 +124,8 @@ export function RetentionPanel({token,request,download,canManage,canPurge,canCon
       {item.hold_reason&&<small>Причина запрета: {item.hold_reason}</small>}
       <div className="form-actions">{canManage&&<button className="secondary-action" type="button" onClick={()=>void toggleHold(item)}>{item.hold?"Снять запрет удаления":"Защитить от удаления"}</button>}<button className="secondary-action" type="button" onClick={()=>void downloadArchive("/retention/customers/"+item.id+"/export","ServiceFlow-customer-archive.tar.gz")}><Download size={14}/> Экспортировать</button><button className="secondary-action" type="button" onClick={()=>void preview(item)}>Предпросмотр очистки</button>{canPurge&&<button className="secondary-action danger-action" type="button" onClick={()=>void preview(item)}><Trash2 size={14}/> Принудительная очистка</button>}</div>
     </article>)}{items.length===0&&<div className="empty-state">Контрагенты пока не перешли в архив.</div>}</div>
+    {exports.length>0&&<div className="settings-module-list"><h3>Готовые архивы для скачивания</h3>{exports.map(item=><div className="settings-module-option" key={item.id}><span><b>{item.customer_name}</b><small>{(Number(item.size_bytes)/1024/1024).toFixed(2)} МБ · SHA256: {item.sha256.slice(0,12)}… · доступен до {new Date(item.expires_at).toLocaleDateString("ru-RU")}</small></span><button className="text-button" type="button" onClick={()=>void downloadArchive("/retention/exports/"+item.id+"/download","ServiceFlow-customer-archive.tar.gz")}><Download size={14}/> Скачать</button></div>)}</div>}
+    <div className="settings-module-list recycle-bin-list"><h3>Корзина ({trashItems.length})</h3><p className="modal-hint">Удалённые папки и документы хранятся 90 дней. До окончательной очистки их можно восстановить.</p>{trashItems.map(item=><div className="settings-module-option" key={item.id}><span><b>{item.display_name}</b><small>{item.entity_type==="customer_group"?"Папка контрагентов":item.entity_type==="object_document"?"Документ":"Запись"} · Удалил: {item.deleted_by||"Система"} · до {new Date(item.purge_after).toLocaleDateString("ru-RU")}</small></span><div className="form-actions">{canRestoreTrash&&<button className="text-button" type="button" onClick={()=>void restoreTrash(item)}>Восстановить</button>}{canPurgeTrash&&<button className="text-button danger-action" type="button" onClick={()=>void purgeTrash(item)}>Удалить навсегда</button>}</div></div>)}{trashItems.length===0&&<div className="empty-state">Корзина пуста.</div>}</div>
     {selected&&impact&&<div className="modal-backdrop" onClick={()=>{setSelected(null);setImpact(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="purge-title" onClick={e=>e.stopPropagation()}>
       <div className="modal-head"><h2 id="purge-title">Предпросмотр окончательной очистки</h2><button type="button" aria-label="Закрыть" onClick={()=>{setSelected(null);setImpact(null);}}><X/></button></div>
       <div className="notice-banner is-error"><ShieldAlert size={16}/> Действие необратимо. Будут удалены заявки и история по объектам этого контрагента, договоры, контакты, документы и связанные записи.</div>
