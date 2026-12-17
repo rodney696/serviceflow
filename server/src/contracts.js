@@ -271,7 +271,7 @@ router.post("/trash/:id/restore", requireAuth, requirePermission("trash.restore"
 
 async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=false,confirmationName=null}){
   const client=await pool.connect();
-  let documentPath=null;
+  let documentStorageKey=null;
   try{
     await client.query("BEGIN");
     const found=await client.query(
@@ -286,7 +286,7 @@ async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=fal
       await client.query("DELETE FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",[item.entity_id,organizationId]);
     }else if(item.entity_type==="object_document"){
       const doc=await client.query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL RETURNING storage_key",[item.entity_id,organizationId]);
-      if(doc.rowCount)documentPath=path.resolve(uploadRoot,doc.rows[0].storage_key);
+      if(doc.rowCount){documentStorageKey=doc.rows[0].storage_key;await client.query("INSERT INTO trash_file_cleanup_queue(organization_id,storage_key) VALUES($1,$2)",[organizationId,documentStorageKey]);}
     }else{
       await client.query("ROLLBACK");return {skipped:"unsupported_entity"};
     }
@@ -296,9 +296,6 @@ async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=fal
     await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
-  if(documentPath&&isInside(uploadRoot,documentPath)){
-    await fs.unlink(documentPath).catch(error=>{if(error.code!=="ENOENT")console.warn("Could not remove purged document:",error.message);});
-  }
   return {purged:true};
 }
 
@@ -309,6 +306,34 @@ router.delete("/trash/:id", requireAuth, requirePermission("trash.purge"), async
   if(result.skipped)return res.status(409).json({error:result.skipped==="confirmation_mismatch"?"Название записи не совпадает":"Запись в корзине недоступна"});
   res.json(result);
 });
+
+async function processTrashFileQueue(){
+  const pending=await query("SELECT id,storage_key FROM trash_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 100");
+  const realRoot=await fs.realpath(uploadRoot);
+  for(const item of pending.rows){
+    const target=path.resolve(uploadRoot,item.storage_key);
+    if(!isInside(uploadRoot,target)){
+      await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error='Unsafe cleanup path' WHERE id=$1",[item.id]);
+      continue;
+    }
+    try{
+      const realTarget=await fs.realpath(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      if(realTarget&&!isInside(realRoot,realTarget)){
+        await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error='Resolved path escapes upload root' WHERE id=$1",[item.id]);
+        continue;
+      }
+      const stat=await fs.lstat(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      if(stat?.isSymbolicLink()){
+        await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error='Refusing to remove symbolic link' WHERE id=$1",[item.id]);
+        continue;
+      }
+      await fs.rm(target,{force:true});
+      await query("UPDATE trash_file_cleanup_queue SET processed_at=now(),attempts=attempts+1,last_error=NULL WHERE id=$1",[item.id]);
+    }catch(error){
+      await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]);
+    }
+  }
+}
 
 async function processExpiredTrash(){
   const due=await query("SELECT id,organization_id FROM trash_items WHERE restored_at IS NULL AND purged_at IS NULL AND purge_after<=now() ORDER BY purge_after LIMIT 100");
@@ -714,6 +739,7 @@ export async function runRetentionSweep(){
   await processPurgeFileQueue();
   await processExpiredCustomerExports();
   await processExpiredTrash();
+  await processTrashFileQueue();
   return {purged,checked:due.rowCount};
 }
 
