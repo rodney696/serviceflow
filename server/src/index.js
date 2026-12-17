@@ -1442,11 +1442,12 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   try{
     await client.query("BEGIN");
     const absence=await client.query(
-      `SELECT id FROM staff_absences
-       WHERE organization_id=$1 AND user_id=$2 AND status='approved'
-         AND CURRENT_DATE BETWEEN starts_on AND ends_on
-       LIMIT 1 FOR UPDATE`,
-      [req.user.organization_id,req.user.id]
+      `SELECT a.id FROM staff_absences a
+       JOIN tickets t ON t.id=$3 AND t.organization_id=a.organization_id
+       WHERE a.organization_id=$1 AND a.user_id=$2 AND a.status='approved'
+         AND COALESCE(t.planned_at::date,CURRENT_DATE) BETWEEN a.starts_on AND a.ends_on
+       LIMIT 1 FOR UPDATE OF a`,
+      [req.user.organization_id,req.user.id,req.params.id]
     );
     if(absence.rowCount){
       await client.query("ROLLBACK");
@@ -1487,7 +1488,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   try{
     await client.query("BEGIN");
     const ticket=await client.query(
-      "SELECT id,status,assignee_id,object_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id,status,assignee_id,object_id,planned_at FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
       [req.params.id,req.user.organization_id]
     );
     if(!ticket.rowCount){
@@ -1511,6 +1512,17 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
       if(!member.rowCount){
         await client.query("ROLLBACK");
         return res.status(400).json({error:"Исполнитель не найден, не имеет права просматривать заявки, заблокирован или не имеет доступа к объекту"});
+      }
+      const absence=await client.query(
+        `SELECT id FROM staff_absences
+         WHERE organization_id=$1 AND user_id=$2 AND status='approved'
+           AND COALESCE($3::date,CURRENT_DATE) BETWEEN starts_on AND ends_on
+         LIMIT 1 FOR UPDATE`,
+        [req.user.organization_id,parsed.data.assigneeId,current.planned_at]
+      );
+      if(absence.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(409).json({error:"Нельзя назначить заявку сотруднику на период его отсутствия"});
       }
     }
     const result=await client.query(
