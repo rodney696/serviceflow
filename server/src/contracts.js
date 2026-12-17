@@ -188,6 +188,31 @@ router.post("/contracts/:id/terminate", requireAuth, requirePermission("contract
   res.json(result.rows[0]);
 });
 
+
+router.get("/retention/customers/:id/export", requireAuth, requirePermission("retention.view"), async (req,res) => {
+  const archive=await createCustomerExport({organizationId:req.user.organization_id,customerId:req.params.id,actorId:req.user.id});
+  res.download(archive.archivePath,"ServiceFlow-"+archive.customer_name.replace(/[^A-Za-z0-9._-]/g,"_")+"-archive.tar.gz");
+});
+
+router.get("/retention/exports", requireAuth, requirePermission("retention.view"), async (req,res) => {
+  const result=await query(
+    "SELECT id,customer_id,customer_name,sha256,size_bytes,created_at,expires_at FROM customer_exports WHERE organization_id=$1 AND expires_at>now() ORDER BY created_at DESC LIMIT 100",
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
+router.get("/retention/exports/:id/download", requireAuth, requirePermission("retention.view"), async (req,res) => {
+  const result=await query("SELECT customer_name,archive_path,expires_at FROM customer_exports WHERE id=$1 AND organization_id=$2 AND expires_at>now()",
+    [req.params.id,req.user.organization_id]);
+  if(!result.rowCount)return res.status(404).json({error:"Архив не найден или срок его хранения истёк"});
+  const absolute=path.resolve(uploadRoot,result.rows[0].archive_path);
+  if(!isInside(uploadRoot,absolute))return res.status(400).json({error:"Некорректный путь архива"});
+  const stat=await fs.lstat(absolute).catch(()=>null);
+  if(!stat?.isFile()||stat.isSymbolicLink())return res.status(404).json({error:"Файл архива недоступен"});
+  res.download(absolute,"ServiceFlow-customer-archive.tar.gz");
+});
+
 router.get("/retention/customers", requireAuth, requirePermission("retention.view"), async (req,res) => {
   const result=await query(
     `SELECT c.id,c.name,c.legal_name,c.is_archived,r.status,r.retention_started_at,r.retention_until,r.hold,r.hold_reason,r.archived_at,r.purge_due_at,
@@ -254,6 +279,15 @@ router.get("/retention/customers/:id/purge-preview", requireAuth, requirePermiss
 });
 
 async function purgeCustomerData({organizationId,customerId,actorId,force=false,reason="Automatic contract retention"}) {
+  const preflight=await query(
+    "SELECT c.name,r.hold,r.retention_until,r.status FROM customers c LEFT JOIN customer_retention r ON r.customer_id=c.id AND r.organization_id=c.organization_id WHERE c.id=$1 AND c.organization_id=$2",
+    [customerId,organizationId]
+  );
+  if(!preflight.rowCount)return {skipped:"not_found"};
+  if(preflight.rows[0].hold)return {skipped:"legal_hold"};
+  if(!force&&(preflight.rows[0].status!=="purge_due"||!preflight.rows[0].retention_until||new Date(preflight.rows[0].retention_until)>new Date()))return {skipped:"retention_not_due"};
+  // Keep a downloadable, checksummed customer archive for 30 days before irreversible removal.
+  await createCustomerExport({organizationId,customerId,actorId});
   const client=await pool.connect();
   let objectIds=[];
   let customerName="";
@@ -425,6 +459,24 @@ router.post("/retention/customers/:id/purge", requireAuth, requirePermission("re
 });
 
 
+
+async function processExpiredCustomerExports(){
+  const expired=await query("SELECT id,archive_path FROM customer_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 50");
+  for(const item of expired.rows){
+    const target=path.resolve(uploadRoot,item.archive_path);
+    if(!isInside(uploadRoot,target)){
+      await query("UPDATE customer_exports SET last_error='Unsafe archive path' WHERE id=$1",[item.id]);
+      continue;
+    }
+    try{
+      await fs.rm(target,{force:true});
+      await query("DELETE FROM customer_exports WHERE id=$1",[item.id]);
+    }catch(error){
+      await query("UPDATE customer_exports SET last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]);
+    }
+  }
+}
+
 export async function runRetentionSweep(){
   await query(
     `WITH due AS (
@@ -505,6 +557,7 @@ export async function runRetentionSweep(){
     if(result.purged)purged++;
   }
   await processPurgeFileQueue();
+  await processExpiredCustomerExports();
   return {purged,checked:due.rowCount};
 }
 
