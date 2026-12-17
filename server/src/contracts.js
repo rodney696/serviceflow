@@ -324,4 +324,60 @@ router.post("/retention/customers/:id/purge", requireAuth, requirePermission("re
   res.json(result);
 });
 
+
+export async function runRetentionSweep(){
+  await query(
+    `WITH expired_contracts AS (
+       SELECT c.organization_id,c.customer_id,
+         max(COALESCE(c.terminated_at,c.end_date)) AS last_service_date
+       FROM contracts c
+       WHERE c.status IN ('active','terminated','renewed')
+       GROUP BY c.organization_id,c.customer_id
+       HAVING bool_and(COALESCE(c.terminated_at,c.end_date)<CURRENT_DATE)
+         AND NOT EXISTS (
+           SELECT 1 FROM contracts active
+           WHERE active.organization_id=c.organization_id AND active.customer_id=c.customer_id
+             AND active.status='active' AND active.end_date>=CURRENT_DATE
+         )
+     )
+     INSERT INTO customer_retention(organization_id,customer_id,status,retention_started_at,retention_until,archived_at)
+     SELECT e.organization_id,e.customer_id,'retention',e.last_service_date,
+       (e.last_service_date + make_interval(years=>s.contract_retention_years))::date,now()
+     FROM expired_contracts e
+     JOIN organization_settings s ON s.organization_id=e.organization_id
+     ON CONFLICT(organization_id,customer_id) DO UPDATE SET
+       status=CASE WHEN customer_retention.hold THEN customer_retention.status ELSE 'retention' END,
+       retention_started_at=EXCLUDED.retention_started_at,
+       retention_until=EXCLUDED.retention_until,
+       archived_at=COALESCE(customer_retention.archived_at,now()),
+       updated_at=now()
+     WHERE customer_retention.status IN ('active','archived','retention')`
+  );
+  await query(
+    `UPDATE customers c SET is_archived=true,updated_at=now()
+     FROM customer_retention r
+     WHERE r.organization_id=c.organization_id AND r.customer_id=c.id
+       AND r.status IN ('retention','purge_due')`
+  );
+  await query(
+    `UPDATE customer_retention r SET status='purge_due',purge_due_at=now(),updated_at=now()
+     FROM organization_settings s
+     WHERE s.organization_id=r.organization_id AND s.contract_auto_purge_enabled=true
+       AND r.status='retention' AND r.hold=false AND r.retention_until<=CURRENT_DATE`
+  );
+  const due=await query(
+    "SELECT organization_id,customer_id FROM customer_retention WHERE status='purge_due' AND hold=false ORDER BY retention_until LIMIT 25"
+  );
+  let purged=0;
+  for(const item of due.rows){
+    const result=await purgeCustomerData({
+      organizationId:item.organization_id,customerId:item.customer_id,actorId:null,
+      force:false,reason:"Automatic deletion after one-year post-contract retention"
+    });
+    if(result.purged)purged++;
+  }
+  await processPurgeFileQueue();
+  return {purged,checked:due.rowCount};
+}
+
 export default router;
