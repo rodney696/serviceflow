@@ -2388,9 +2388,10 @@ app.post("/api/users/:id/password-reset-link",requireAuth,requirePermission("use
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const target=await client.query("SELECT u.id,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2 FOR UPDATE OF u,m",[req.params.id,req.user.organization_id]);
+    const target=await client.query("SELECT u.id,u.is_active,m.role,m.is_active AS membership_active FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2 FOR UPDATE OF u,m",[req.params.id,req.user.organization_id]);
     if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Сотрудник не найден"});}
     if(target.rows[0].role==="admin"&&req.user.role!=="admin"){await client.query("ROLLBACK");return res.status(403).json({error:"Нельзя создавать ссылку для другого администратора"});}
+    if(!target.rows[0].is_active||!target.rows[0].membership_active){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя создать ссылку для учётной записи с закрытым доступом"});}
     await client.query("UPDATE user_password_reset_tokens SET used_at=now() WHERE user_id=$1 AND organization_id=$2 AND used_at IS NULL",[req.params.id,req.user.organization_id]);
     await client.query("INSERT INTO user_password_reset_tokens(organization_id,user_id,token_hash,expires_at,created_by) VALUES($1,$2,$3,now()+interval '30 minutes',$4)",[req.user.organization_id,req.params.id,tokenHash,req.user.id]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.password_reset_link_created','user',$3,'{}')",[req.user.organization_id,req.user.id,req.params.id]);
@@ -2414,7 +2415,7 @@ app.post("/api/auth/password-reset",passwordLimiter,async(req,res)=>{
     await client.query("UPDATE memberships SET session_version=session_version+1 WHERE user_id=$1",[reset.rows[0].user_id]);
     await client.query("UPDATE user_password_reset_tokens SET used_at=now() WHERE id=$1",[reset.rows[0].id]);
     await client.query("UPDATE user_password_reset_tokens SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[reset.rows[0].user_id]);
-    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,NULL,'user.password_reset_completed','user',$2,'{}')",[reset.rows[0].organization_id,reset.rows[0].user_id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.password_reset_completed','user',$2,'{}')",[reset.rows[0].organization_id,reset.rows[0].user_id]);
     await client.query("COMMIT");
     res.json({changed:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
