@@ -3,4 +3,4 @@ ALTER TABLE organization_settings
   CHECK (operating_mode IN ('internal','service_provider','hybrid'));
 
 COMMENT ON COLUMN organization_settings.operating_mode IS
-  'internal: requests for own staff and premises; service_provider: contract-based external customer service; hybrid: both workflows.';
+  'internal: requests and workflows within the organization; service_provider: services and requests for external clients across any industry; hybrid: both workflows.';
