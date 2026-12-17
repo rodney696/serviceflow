@@ -54,7 +54,7 @@ BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
 # the most conservative (largest) values configured by any organization.
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   policy="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT COALESCE(MAX(backup_retention_count),3)::text || chr(124) || COALESCE(MAX(backup_retention_days),30)::text FROM organization_settings"' 2>/dev/null | tr -d '\r' || true)"
-  if [[ "$policy" =~ ^([1-9][0-9]*)\\|([1-9][0-9]*)$ ]]; then
+  if [[ "$policy" =~ ^([1-9][0-9]*)\|([1-9][0-9]*)$ ]]; then
     (( KEEP_EXPLICIT )) || KEEP="${BASH_REMATCH[1]}"
     (( KEEP_DAYS_EXPLICIT )) || KEEP_DAYS="${BASH_REMATCH[2]}"
   else
