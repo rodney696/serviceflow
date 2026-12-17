@@ -1067,7 +1067,17 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
      ORDER BY created_at DESC LIMIT 100`,
     [req.user.organization_id,req.params.id,req.user.id,hasTeamTicketAccess(req.user)]
   );
-  res.json({...result.rows[0],tickets:tickets.rows});
+    const staffAssignments=await query(
+    `SELECT a.id,a.user_id,u.full_name,a.started_on,a.ended_on,a.assigned_at,a.ended_at,
+       a.assigned_by,assigner.full_name AS assigned_by_name,a.ended_by,ender.full_name AS ended_by_name
+     FROM object_staff_assignments a JOIN users u ON u.id=a.user_id
+     LEFT JOIN users assigner ON assigner.id=a.assigned_by
+     LEFT JOIN users ender ON ender.id=a.ended_by
+     WHERE a.organization_id=$1 AND a.object_id=$2
+     ORDER BY a.started_on DESC,a.assigned_at DESC`,
+    [req.user.organization_id,req.params.id]
+  );
+  res.json({...result.rows[0],tickets:tickets.rows,staffAssignments:staffAssignments.rows});
 });
 
 app.get("/api/maintenance/plans",requireAuth,requireModule("maintenance"),requirePermission("maintenance.view"),async(req,res)=>{
@@ -1629,6 +1639,38 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
       [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:v.name,customerId:v.customerId||null})]);
     await client.query("COMMIT");
     res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
+app.put("/api/objects/:id/staff-assignments", requireAuth, requirePermission("objects.edit"), async (req,res) => {
+  const parsed=z.object({assignments:z.array(z.object({userId:z.string().uuid(),startedOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional()}).strict()).max(100)}).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте список закреплённых сотрудников"});
+  const ids=parsed.data.assignments.map(item=>item.userId);
+  if(new Set(ids).size!==ids.length)return res.status(400).json({error:"Сотрудник указан несколько раз"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const object=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) FOR UPDATE",[req.params.id,req.user.organization_id,req.user.role,req.user.id]);
+    if(!object.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    if(ids.length){
+      const eligible=await client.query(`SELECT u.id FROM users u JOIN memberships m ON m.user_id=u.id AND m.organization_id=$1 AND m.is_active=true WHERE u.id=ANY($2::uuid[]) AND u.is_active=true`,[req.user.organization_id,ids]);
+      if(eligible.rowCount!==ids.length){await client.query("ROLLBACK");return res.status(400).json({error:"Выберите действующих сотрудников своей организации"});}
+    }
+    const current=await client.query("SELECT user_id FROM object_staff_assignments WHERE organization_id=$1 AND object_id=$2 AND ended_on IS NULL FOR UPDATE",[req.user.organization_id,req.params.id]);
+    const currentIds=new Set(current.rows.map(row=>row.user_id));
+    const nextIds=new Set(ids);
+    const removed=[...currentIds].filter(id=>!nextIds.has(id));
+    const added=ids.filter(id=>!currentIds.has(id));
+    if(removed.length)await client.query("UPDATE object_staff_assignments SET ended_on=CURRENT_DATE,ended_at=now(),ended_by=$3 WHERE organization_id=$1 AND object_id=$2 AND user_id=ANY($4::uuid[]) AND ended_on IS NULL",[req.user.organization_id,req.params.id,req.user.id,removed]);
+    for(const item of parsed.data.assignments)if(!currentIds.has(item.userId))await client.query("INSERT INTO object_staff_assignments(organization_id,object_id,user_id,started_on,assigned_by) VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5)",[req.user.organization_id,req.params.id,item.userId,item.startedOn||null,req.user.id]);
+    if(added.length||removed.length){
+      await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.staff_assignments_changed','object',$3,$4)",[req.user.organization_id,req.user.id,req.params.id,JSON.stringify({added,removed})]);
+      if(added.length)await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) SELECT $1,u.id,'Вас закрепили за объектом',o.name,'object',o.id FROM users u JOIN objects o ON o.id=$2 AND o.organization_id=$1 WHERE u.id=ANY($3::uuid[])",[req.user.organization_id,req.params.id,added]);
+    }
+    const rows=await client.query(`SELECT a.id,a.user_id,u.full_name,a.started_on,a.ended_on,a.assigned_at,a.ended_at,a.assigned_by,assigner.full_name AS assigned_by_name,a.ended_by,ender.full_name AS ended_by_name FROM object_staff_assignments a JOIN users u ON u.id=a.user_id LEFT JOIN users assigner ON assigner.id=a.assigned_by LEFT JOIN users ender ON ender.id=a.ended_by WHERE a.organization_id=$1 AND a.object_id=$2 ORDER BY a.started_on DESC,a.assigned_at DESC`,[req.user.organization_id,req.params.id]);
+    await client.query("COMMIT");
+    res.json({items:rows.rows});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
 });
