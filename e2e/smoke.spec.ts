@@ -53,7 +53,7 @@ test("первый запуск, вход, создание заявки, ком
 
   // A normal page reload must restore the authenticated session and preserve the created ticket.
   await page.reload();
-  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
   await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
 
