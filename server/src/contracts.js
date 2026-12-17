@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -599,7 +599,8 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
   return {purged:true,customerName,objectCount:objectIds.length};
 }
 
-const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
+const uploadRoot=process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads";
+if(!path.isAbsolute(uploadRoot))throw new Error("UPLOAD_DIR must be an absolute path");
 const archiveRoot=path.join(uploadRoot,".archives");
 const execFileAsync=promisify(execFile);
 function isInside(root,candidate){const relative=path.relative(root,candidate);return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);}
@@ -649,15 +650,20 @@ async function createCustomerExport({organizationId,customerId,actorId=null,dbCl
   let archivePath=null;
   try{
     for(const doc of docsResult.rows){
-      const source=resolveDocumentStoragePath(uploadRoot,organizationId,doc.object_id,doc.storage_key);
+      const storageMatch=typeof doc.storage_key==="string"
+        ? doc.storage_key.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:pdf|doc|docx|xls|xlsx|txt|csv|png|jpg|jpeg))$/i)
+        : null;
+      if(!storageMatch||storageMatch[1].toLowerCase()!==organizationId||storageMatch[2].toLowerCase()!==normalizeStorageUuid(doc.object_id)){
+        throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
+      }
+      const source=path.join(uploadRoot,storageMatch[1],storageMatch[2],storageMatch[3]);
       if(!isInside(uploadRoot,source))throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
       const realRoot=await fs.realpath(uploadRoot);
       const realSource=await fs.realpath(source);
       if(!isInside(realRoot,realSource))throw new Error("Путь вложения выходит за пределы хранилища; экспорт остановлен");
       const stat=await fs.lstat(source);
       if(!stat.isFile()||stat.isSymbolicLink())throw new Error("Файл вложения отсутствует или имеет небезопасный тип; экспорт остановлен");
-      const safeName=String(doc.original_name||"document").replace(/[^A-Za-z0-9._-]/g,"_").slice(-120)||"document";
-      const relativeName=normalizeStorageUuid(doc.id)+"_"+safeName;
+      const relativeName=randomUUID()+path.extname(storageMatch[3]).toLowerCase();
       await fs.copyFile(source,path.join(docsDir,relativeName));
       documentManifest.push({id:doc.id,object_id:doc.object_id,original_name:doc.original_name,content_type:doc.content_type,file_size:doc.file_size,created_at:doc.created_at,archive_path:"documents/"+relativeName});
     }
