@@ -12,6 +12,7 @@ KEEP_EXPLICIT=0
 KEEP_DAYS_EXPLICIT=0
 TRANSFER_KEEP_EXPLICIT=0
 TRANSFER_KEEP_DAYS_EXPLICIT=0
+POLICY_LOADED=0
 APPLY=0
 
 usage() {
@@ -55,11 +56,19 @@ BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   policy="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT COALESCE(MAX(backup_retention_count),3)::text || chr(124) || COALESCE(MAX(backup_retention_days),30)::text FROM organization_settings"' 2>/dev/null | tr -d '\r' || true)"
   if [[ "$policy" =~ ^([1-9][0-9]*)\|([1-9][0-9]*)$ ]]; then
+    POLICY_LOADED=1
     (( KEEP_EXPLICIT )) || KEEP="${BASH_REMATCH[1]}"
     (( KEEP_DAYS_EXPLICIT )) || KEEP_DAYS="${BASH_REMATCH[2]}"
   else
     echo "Не удалось прочитать политику резервного копирования из БД; применяю безопасные значения по умолчанию (3 копии, 30 дней)." >&2
   fi
+fi
+if (( ! POLICY_LOADED )); then
+  if (( APPLY && (!KEEP_EXPLICIT || !KEEP_DAYS_EXPLICIT) )); then
+    echo "Отказ от удаления: не удалось прочитать политику хранения из БД. Проверьте PostgreSQL или явно укажите --keep и --keep-days." >&2
+    exit 1
+  fi
+  echo "Политика из БД недоступна; использую безопасные значения по умолчанию для предварительного просмотра." >&2
 fi
 (( TRANSFER_KEEP_EXPLICIT )) || TRANSFER_KEEP=1
 (( TRANSFER_KEEP_DAYS_EXPLICIT )) || TRANSFER_KEEP_DAYS="$KEEP_DAYS"
