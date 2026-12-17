@@ -87,7 +87,7 @@ router.post("/contracts", requireAuth, requirePermission("contracts.manage"), as
     if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
     if(value.objectIds.length){
       const objects=await client.query(
-        "SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_archived=false",
+        "SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_archived=false AND deleted_at IS NULL",
         [req.user.organization_id,value.customerId,[...new Set(value.objectIds)]]
       );
       if(objects.rowCount!==new Set(value.objectIds).size){
@@ -138,7 +138,7 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
       [req.params.id,req.user.organization_id]
     );
     if(!existing.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Договор не найден"});}
-    const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 FOR UPDATE",[existing.rows[0].customer_id,req.user.organization_id]);
+    const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[existing.rows[0].customer_id,req.user.organization_id]);
     if(!customerLock.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
     if(existing.rows[0].customer_id!==value.customerId){
       await client.query("ROLLBACK");return res.status(400).json({error:"Нельзя перенести договор к другому контрагенту. Создайте новый договор."});
@@ -728,8 +728,8 @@ export async function runRetentionSweep(){
      JOIN organization_settings s ON s.organization_id=e.organization_id
      ON CONFLICT(organization_id,customer_id) DO UPDATE SET
        status='retention',
-       retention_started_at=EXCLUDED.retention_started_at,
-       retention_until=EXCLUDED.retention_until,
+       retention_started_at=GREATEST(COALESCE(customer_retention.retention_started_at,EXCLUDED.retention_started_at),EXCLUDED.retention_started_at),
+       retention_until=GREATEST(COALESCE(customer_retention.retention_until,EXCLUDED.retention_until),EXCLUDED.retention_until),
        archived_at=COALESCE(customer_retention.archived_at,now()),
        updated_at=now()
      WHERE customer_retention.status IN ('active','archived','retention')`
