@@ -14,7 +14,7 @@ const today=()=>{
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 };
 export default function PublicRequestPage(){
-  const token=window.location.pathname.split("/").filter(Boolean).at(-1)||"";
+  const token=(()=>{const parts=window.location.pathname.split("/").filter(Boolean);return parts[parts.length-1]||"";})();
   const [info,setInfo]=useState<PublicInfo|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
