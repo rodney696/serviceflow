@@ -45,6 +45,53 @@ awk '
   /(^|\/)\.\.(\/|$)/ { bad=1 }
   END { exit bad }
 ' "$TMP/source-list" || { echo "Архив исходного кода содержит запрещённые конфигурационные файлы." >&2; exit 1; }
+grep -Eq '(^|/)(id_rsa|id_ed25519|[^/]*[.](pem|key))
+COMMIT="$(sed -n 's/^Source commit: //p' "$TMP/transfer-manifest.txt")"
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "В манифесте не указан корректный commit." >&2; exit 1; }
+echo "Версия ServiceFlow в пакете: $COMMIT"
+echo "ВНИМАНИЕ: будут обновлены файлы приложения и заменены база данных и загруженные документы."
+echo "Файл .env, локальный Caddyfile и Docker volumes сохраняются. Убедитесь, что домен/IP настроены на новом сервере."
+if [[ "$AUTO_CONFIRM" != "--yes" ]]; then
+  read -r -p "Введите TRANSFER для подтверждения: " answer
+  [[ "$answer" == "TRANSFER" ]] || { echo "Отменено."; exit 1; }
+fi
+
+# Preserve host-specific .env and Caddyfile: the source archive contains tracked files only.
+tar -xf "$TMP/source.tar" -C "$ROOT"
+printf '%s\n' "$COMMIT" > "$ROOT/.serviceflow-source-commit"
+chmod 600 "$ROOT/.serviceflow-source-commit"
+echo "Собираю контейнеры версии $COMMIT..."
+docker compose build api web
+docker compose up -d db
+
+ready=0
+for _ in $(seq 1 60); do
+  if docker compose exec -T db sh -ec 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+[[ "$ready" -eq 1 ]] || { echo "PostgreSQL не перешёл в состояние готовности." >&2; exit 1; }
+
+echo "Сохраняю текущее состояние целевого сервера перед заменой данных..."
+bash "$ROOT/scripts/backup.sh"
+echo "Восстанавливаю базу и документы..."
+bash "$ROOT/scripts/restore.sh" "$TMP/data-backup" --yes
+docker compose up -d api web caddy
+echo "Настраиваю ежедневные резервные копии и создаю первую копию перенесённых данных..."
+bash "$ROOT/scripts/install-backup-schedule.sh"
+bash "$ROOT/scripts/backup.sh"
+bash "$ROOT/scripts/prune-backups.sh" --apply
+
+echo
+echo "Перенос завершён."
+echo "Проверьте вход, заявки, документы, права, домен/HTTPS и состояние контейнеров."
+echo "Commit исходного пакета: $COMMIT"
+echo "Для обновлений на новом сервере используйте release этого commit или свежую официальную версию ServiceFlow."
+ "$TMP/source-list" && {
+  echo "Архив исходного кода содержит файл, похожий на приватный ключ." >&2; exit 1;
+} || true
 
 COMMIT="$(sed -n 's/^Source commit: //p' "$TMP/transfer-manifest.txt")"
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "В манифесте не указан корректный commit." >&2; exit 1; }
