@@ -320,5 +320,5 @@ PATH="$MOCK_BIN:$PATH" PURGE_EPOCH="$purge_epoch" BACKUP_ROOT="$PURGE_TEST" bash
 [[ -d "$PURGE_TEST/serviceflow-$new_stamp-2" ]] || { echo "Post-purge backup was removed." >&2; exit 1; }
 [[ ! -f "$old_transfer" ]] || { echo "Pre-purge transfer package was not invalidated." >&2; exit 1; }
 
-bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh"
+bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh" "$ROOT/scripts/create-transfer-package.sh" "$ROOT/scripts/restore-transfer-package.sh"
 echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."
