@@ -1663,7 +1663,7 @@ app.put("/api/objects/:id/staff-assignments", requireAuth, requirePermission("ob
     const removed=[...currentIds].filter(id=>!nextIds.has(id));
     const added=ids.filter(id=>!currentIds.has(id));
     if(removed.length)await client.query("UPDATE object_staff_assignments SET ended_on=CURRENT_DATE,ended_at=now(),ended_by=$3 WHERE organization_id=$1 AND object_id=$2 AND user_id=ANY($4::uuid[]) AND ended_on IS NULL",[req.user.organization_id,req.params.id,req.user.id,removed]);
-    for(const item of parsed.data.assignments)if(!currentIds.has(item.userId))await client.query("INSERT INTO object_staff_assignments(organization_id,object_id,user_id,started_on,assigned_by) VALUES($1,$2,$3,COALESCE($4::date,CURRENT_DATE),$5)",[req.user.organization_id,req.params.id,item.userId,item.startedOn||null,req.user.id]);
+    for(const item of parsed.data.assignments)if(!currentIds.has(item.userId))await client.query("INSERT INTO object_staff_assignments(organization_id,object_id,user_id,started_on,assigned_by) VALUES($1,$2,$3,CURRENT_DATE,$4)",[req.user.organization_id,req.params.id,item.userId,req.user.id]);
     if(added.length||removed.length){
       await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.staff_assignments_changed','object',$3,$4)",[req.user.organization_id,req.user.id,req.params.id,JSON.stringify({added,removed})]);
       if(added.length)await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) SELECT $1,u.id,'Вас закрепили за объектом',o.name,'object',o.id FROM users u JOIN objects o ON o.id=$2 AND o.organization_id=$1 WHERE u.id=ANY($3::uuid[])",[req.user.organization_id,req.params.id,added]);
