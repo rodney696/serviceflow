@@ -6,6 +6,36 @@ import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 
 const router = Router();
 
+async function notifyAbsenceScheduleConflicts(client,{organizationId,userId,startsOn,endsOn,absenceId}){
+  const result=await client.query(
+    `SELECT count(*)::int AS count,
+       COALESCE(string_agg('#'||number::text,', ' ORDER BY number),'') AS ticket_numbers,
+       COALESCE((SELECT full_name FROM users WHERE id=$2),'Сотрудник') AS employee_name
+     FROM tickets
+     WHERE organization_id=$1 AND assignee_id=$2
+       AND status NOT IN ('completed','cancelled')
+       AND planned_at IS NOT NULL
+       AND planned_at::date BETWEEN $3::date AND $4::date`,
+    [organizationId,userId,startsOn,endsOn]
+  );
+  const conflict=result.rows[0];
+  if(conflict.count>0){
+    const body=`У сотрудника ${conflict.employee_name} есть ${conflict.count} заявок с плановым выездом в период отсутствия (${startsOn} — ${endsOn}): ${conflict.ticket_numbers}. Проверьте и при необходимости переназначьте.`;
+    await client.query(
+      `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+       SELECT $1,recipients.user_id,'Плановые выезды пересекаются с отсутствием',$2,'staff_absence',$3,'team'
+       FROM (
+         SELECT m.user_id FROM memberships m
+         WHERE m.organization_id=$1 AND m.is_active=true
+           AND (m.role='admin' OR m.permissions @> '{"team.availability.manage":true}'::jsonb)
+         UNION SELECT $4::uuid
+       ) recipients`,
+      [organizationId,body,absenceId,userId]
+    );
+  }
+  return conflict.count;
+}
+
 router.post("/team/availability", requireAuth, async (req, res) => {
   const parsed = z.object({
     targetUserId: z.string().uuid().optional(),
@@ -375,6 +405,9 @@ router.post("/team/absences", requireAuth, async (req, res) => {
        RETURNING id,user_id,absence_type,starts_on,ends_on,status,note,requested_by,reviewed_by,reviewed_at,created_at`,
       [req.user.organization_id,targetUserId,v.type,v.startsOn,v.endsOn,status,v.type==="sick_leave"?"":v.note,req.user.id,status==="approved"?req.user.id:null]
     );
+    const scheduleConflicts=status==="approved"
+      ?await notifyAbsenceScheduleConflicts(client,{organizationId:req.user.organization_id,userId:targetUserId,startsOn:v.startsOn,endsOn:v.endsOn,absenceId:inserted.rows[0].id})
+      :0;
     if(status==="pending"){
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
@@ -400,7 +433,7 @@ router.post("/team/absences", requireAuth, async (req, res) => {
       [req.user.organization_id,req.user.id,inserted.rows[0].id,JSON.stringify({userId:targetUserId,type:v.type,startsOn:v.startsOn,endsOn:v.endsOn,status})]
     );
     await client.query("COMMIT");
-    res.status(201).json({...inserted.rows[0],note:v.type==="sick_leave"?"":inserted.rows[0].note});
+    res.status(201).json({...inserted.rows[0],note:v.type==="sick_leave"?"":inserted.rows[0].note,scheduleConflicts});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
 });
@@ -442,6 +475,9 @@ router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
       "UPDATE staff_absences SET status=$1,reviewed_by=$2,reviewed_at=now(),review_note=$3,updated_at=now() WHERE id=$4",
       [status,req.user.id,parsed.data.reason,absence.id]
     );
+    const scheduleConflicts=status==="approved"
+      ?await notifyAbsenceScheduleConflicts(client,{organizationId:req.user.organization_id,userId:absence.user_id,startsOn:absence.starts_on,endsOn:absence.ends_on,absenceId:absence.id})
+      :0;
     await client.query(
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category) VALUES($1,$2,$3,$4,'staff_absence',$5,'team')",
       [req.user.organization_id,absence.user_id,status==="approved"?"Отсутствие согласовано":"Запрос на отсутствие отклонён",
@@ -452,7 +488,7 @@ router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
       [req.user.organization_id,req.user.id,`staff.absence_${status}`,absence.id,JSON.stringify({userId:absence.user_id,reason:parsed.data.reason})]
     );
     await client.query("COMMIT");
-    res.json({id:absence.id,status,reviewedBy:req.user.id});
+    res.json({id:absence.id,status,reviewedBy:req.user.id,scheduleConflicts});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
 });
