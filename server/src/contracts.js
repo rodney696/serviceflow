@@ -327,6 +327,33 @@ router.post("/retention/customers/:id/purge", requireAuth, requirePermission("re
 
 export async function runRetentionSweep(){
   await query(
+    `WITH due AS (
+       SELECT c.organization_id,c.id AS contract_id,c.contract_number,c.end_date,c.customer_id,d.days_before,cu.name AS customer_name
+       FROM contracts c
+       JOIN customers cu ON cu.id=c.customer_id AND cu.organization_id=c.organization_id
+       CROSS JOIN unnest(ARRAY[30,14,7,0]::smallint[]) AS d(days_before)
+       WHERE c.status='active' AND c.end_date=CURRENT_DATE+d.days_before
+     ), recipients AS (
+       SELECT d.*,m.user_id
+       FROM due d JOIN memberships m ON m.organization_id=d.organization_id AND m.is_active=true
+       WHERE m.role='admin' OR (m.role='manager' AND COALESCE((m.permissions->>'contracts.view')::boolean,false)=true)
+     ), logged AS (
+       INSERT INTO contract_notification_log(organization_id,contract_id,user_id,days_before)
+       SELECT organization_id,contract_id,user_id,days_before FROM recipients
+       ON CONFLICT(contract_id,user_id,days_before) DO NOTHING
+       RETURNING organization_id,contract_id,user_id,days_before
+     )
+     INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+     SELECT r.organization_id,r.user_id,
+       CASE WHEN r.days_before=0 THEN 'Договор заканчивается сегодня' ELSE 'Скоро заканчивается договор' END,
+       'Договор № '||r.contract_number||' · '||r.customer_name||
+         CASE WHEN r.days_before=0 THEN ' — последний день действия.' ELSE ' — осталось '||r.days_before||' дн.' END,
+       'contract',r.contract_id,'contracts'
+     FROM logged l JOIN recipients r
+       ON r.organization_id=l.organization_id AND r.contract_id=l.contract_id
+       AND r.user_id=l.user_id AND r.days_before=l.days_before`
+  );
+  await query(
     `WITH expired_contracts AS (
        SELECT c.organization_id,c.customer_id,
          max(COALESCE(c.terminated_at,c.end_date)) AS last_service_date
@@ -334,6 +361,7 @@ export async function runRetentionSweep(){
        WHERE c.status IN ('active','terminated','renewed')
        GROUP BY c.organization_id,c.customer_id
        HAVING bool_and(COALESCE(c.terminated_at,c.end_date)<CURRENT_DATE)
+         AND NOT EXISTS (SELECT 1 FROM contracts draft WHERE draft.organization_id=c.organization_id AND draft.customer_id=c.customer_id AND draft.status='draft')
          AND NOT EXISTS (
            SELECT 1 FROM contracts active
            WHERE active.organization_id=c.organization_id AND active.customer_id=c.customer_id
