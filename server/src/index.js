@@ -19,6 +19,7 @@ import ticketCollaborationRouter from "./ticket-collaboration.js";
 import contractRouter, { startRetentionWorker, stopRetentionWorker } from "./contracts.js";
 import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
+import { resolveDocumentStoragePath } from "./storage-paths.js";
 
 const runtimeConfig = validateEnvironment();
 
@@ -1277,8 +1278,15 @@ app.get("/api/objects/:id/documents/:documentId/download",requireAuth,requireMod
   const result=await query("SELECT original_name,storage_key,content_type FROM object_documents WHERE id=$1 AND organization_id=$2 AND object_id=$3 AND deleted_at IS NULL",
     [req.params.documentId,req.user.organization_id,req.params.id]);
   if(!result.rowCount)return res.status(404).json({error:"Документ не найден"});
-  const absolute=path.resolve(uploadRoot,result.rows[0].storage_key);
+  let absolute;
+  try{absolute=resolveDocumentStoragePath(uploadRoot,req.user.organization_id,req.params.id,result.rows[0].storage_key);}
+  catch{return res.status(400).json({error:"Некорректный путь документа"});}
   if(!isPathInside(uploadRoot,absolute))return res.status(400).json({error:"Некорректный путь документа"});
+  const realRoot=await fs.realpath(uploadRoot);
+  const realFile=await fs.realpath(absolute).catch(()=>null);
+  if(!realFile||!isPathInside(realRoot,realFile))return res.status(404).json({error:"Файл документа недоступен"});
+  const stat=await fs.lstat(absolute).catch(()=>null);
+  if(!stat?.isFile()||stat.isSymbolicLink())return res.status(404).json({error:"Файл документа недоступен"});
   res.type(result.rows[0].content_type);
   res.download(absolute,result.rows[0].original_name);
 });
