@@ -463,7 +463,7 @@ app.delete("/api/customer-groups/:id", requireAuth, requirePermission("customers
     const group=await client.query("SELECT id,name FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[req.params.id,req.user.organization_id]);
     if(!group.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Папка не найдена"});}
     await client.query("UPDATE customer_groups SET deleted_at=now(),updated_at=now() WHERE organization_id=$1 AND id=$2",[req.user.organization_id,req.params.id]);
-    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by) VALUES($1,'customer_group',$2,$3,$4)",
+    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by,purge_after) SELECT $1,'customer_group',$2,$3,$4,now()+make_interval(days=>s.trash_retention_days) FROM organization_settings s WHERE s.organization_id=$1",
       [req.user.organization_id,req.params.id,JSON.stringify({name:group.rows[0].name}),req.user.id]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'trash.item_deleted','customer_group',$3,$4)",
       [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({name:group.rows[0].name})]);
@@ -1049,7 +1049,7 @@ app.delete("/api/objects/:id/documents/:documentId",requireAuth,requireModule("d
       return res.status(404).json({error:"Документ не найден"});
     }
     const deleted=result.rows[0];
-    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by) VALUES($1,'object_document',$2,$3,$4)",
+    await client.query("INSERT INTO trash_items(organization_id,entity_type,entity_id,payload,deleted_by,purge_after) SELECT $1,'object_document',$2,$3,$4,now()+make_interval(days=>s.trash_retention_days) FROM organization_settings s WHERE s.organization_id=$1",
       [req.user.organization_id,deleted.id,JSON.stringify(deleted),req.user.id]);
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.document_deleted','object',$3,$4)",
