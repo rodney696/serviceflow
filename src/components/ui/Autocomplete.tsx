@@ -68,6 +68,7 @@ export function Autocomplete({
     "aria-autocomplete": "list" as const,
     "aria-expanded": open && matches.length > 0,
     onFocus: () => setOpen(true),
+    onBlur: () => setOpen(false),
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       onChange(event.target.value);
       setActive(0);
