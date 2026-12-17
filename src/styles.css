@@ -1808,3 +1808,13 @@ select:disabled{
   select{min-height:44px}
 }
 
+
+
+/* Keep the calendar empty state separated from adjacent calendar content. */
+.calendar-workspace>.empty-state{
+  position:relative;
+  width:100%;
+  min-width:0;
+  margin:8px 0;
+  box-sizing:border-box;
+}
