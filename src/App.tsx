@@ -138,7 +138,7 @@ function AuthenticatedApp(){
   const [user,setUser]=useState<User|null>(null);
   const [setup,setSetup]=useState<boolean|null>(null);
   const [active,setActive]=useState(()=>{const saved=sessionStorage.getItem("sf-active-page");return saved==="Объекты"||saved==="Заказчики"?"Контрагенты":saved&&["Главная","Мой день","Диспетчерская","Заявки","Контрагенты","Договоры","Архив и очистка","Календарь","Обслуживание","Закупки","Обратная связь","Документы","Сотрудники","Отчёты","Настройки","Уведомления"].includes(saved)?saved:"Главная";});
-  useEffect(()=>{if(user&&user.role!=="admin"&&window.matchMedia("(max-width: 700px)").matches)setActive("Мой день");},[user?.id]);
+  useEffect(()=>{if(!user)return;const isPhone=window.matchMedia("(max-width: 700px)").matches;if(isPhone&&user.role!=="admin")setActive("Мой день");else if(!isPhone&&sessionStorage.getItem("sf-active-page")==="Мой день")setActive("Главная");},[user?.id]);
   const [modules,setModules]=useState<Record<string,boolean>>(defaultModules);
   const [qrBetaEnabled,setQrBetaEnabled]=useState(false);
   const [publicLinkUrl,setPublicLinkUrl]=useState("");
