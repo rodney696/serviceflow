@@ -386,6 +386,10 @@ try{
   await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
     targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
   }});
+  const upcomingAbsenceWorkload=await call("/team/workload",{token:login.token});
+  const workerTwoUpcomingAbsence=upcomingAbsenceWorkload.items.find(person=>person.id===workerTwo.user.id);
+  assert.equal(workerTwoUpcomingAbsence.next_absence_type,"vacation","team workload includes the next approved future absence");
+  assert.equal(String(workerTwoUpcomingAbsence.next_absence_starts_on).slice(0,10),futureAbsenceStart,"future absence start date is exposed to authorized team workload");
   const futureVisitTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI future visit availability guard",description:"A future visit must respect the assigned employee's approved absence",objectId:object.id,priority:"normal"
   }});
