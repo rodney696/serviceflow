@@ -665,6 +665,17 @@ async function processExpiredCustomerExports(){
       await query("UPDATE customer_exports SET last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]);
     }
   }
+  // Recover abandoned temporary export work directories after a crashed API process.
+  try{
+    const entries=await fs.readdir(archiveRoot,{withFileTypes:true});
+    const cutoff=Date.now()-24*60*60*1000;
+    for(const entry of entries){
+      if(!entry.name.startsWith(".export-")||!entry.isDirectory())continue;
+      const target=path.join(archiveRoot,entry.name);
+      const stat=await fs.lstat(target).catch(()=>null);
+      if(stat?.isDirectory()&&!stat.isSymbolicLink()&&stat.mtimeMs<cutoff)await fs.rm(target,{recursive:true,force:true});
+    }
+  }catch(error){console.warn("Could not clean stale customer export work directories:",error.message);}
 }
 
 export async function runRetentionSweep(){
