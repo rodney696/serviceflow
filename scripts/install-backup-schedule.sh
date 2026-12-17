@@ -8,7 +8,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 command -v systemctl >/dev/null 2>&1 || { echo "systemd не найден; ежедневное резервное копирование не настроено." >&2; exit 1; }
 [[ -x "$(command -v docker)" ]] || { echo "Docker не найден." >&2; exit 1; }
-[[ -f "$ROOT/scripts/backup.sh" && -f "$ROOT/scripts/prune-backups.sh" ]] || { echo "Скрипты резервного копирования не найдены." >&2; exit 1; }
+[[ -f "$ROOT/scripts/backup.sh" && -f "$ROOT/scripts/prune-backups.sh" && -f "$ROOT/scripts/maintenance-cleanup.sh" ]] || { echo "Скрипты резервного копирования не найдены." >&2; exit 1; }
 
 cat > /etc/systemd/system/serviceflow-backup.service <<UNIT
 [Unit]
@@ -24,7 +24,7 @@ UMask=0077
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-ExecStart=/bin/bash -c 'bash scripts/backup.sh && bash scripts/prune-backups.sh --apply'
+ExecStart=/bin/bash -c 'bash scripts/backup.sh && bash scripts/prune-backups.sh --apply && bash scripts/maintenance-cleanup.sh --apply'
 UNIT
 
 cat > /etc/systemd/system/serviceflow-backup.timer <<'UNIT'
