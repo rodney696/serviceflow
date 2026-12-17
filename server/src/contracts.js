@@ -789,7 +789,7 @@ export async function runRetentionSweep(){
        FROM contracts c
        WHERE c.status IN ('active','terminated','renewed')
        GROUP BY c.organization_id,c.customer_id
-       HAVING bool_and(COALESCE(c.terminated_at,c.end_date)<CURRENT_DATE)
+       HAVING bool_and(COALESCE(c.terminated_at,c.end_date)<=CURRENT_DATE)
          AND NOT EXISTS (SELECT 1 FROM contracts draft WHERE draft.organization_id=c.organization_id AND draft.customer_id=c.customer_id AND draft.status='draft')
          AND NOT EXISTS (
            SELECT 1 FROM contracts active
