@@ -1592,7 +1592,7 @@ app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("ti
   try{
     await client.query("BEGIN");
     const current=await client.query(
-      "SELECT id,priority,reported_priority,priority_review_status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id,number,priority,reported_priority,priority_review_status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
       [req.params.id,req.user.organization_id]
     );
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
@@ -1613,7 +1613,7 @@ app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("ti
     );
     await client.query(
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category) VALUES($1,NULL,'Проверена срочность заявки',$2,'ticket',$3,'ticket_status')",
-      [req.user.organization_id,"Заявка №"+req.params.id+": приоритет подтверждён диспетчером",req.params.id]
+      [req.user.organization_id,"Заявка №"+current.rows[0].number+": приоритет проверен диспетчером",req.params.id]
     );
     await client.query("COMMIT");
     res.json(result.rows[0]);
