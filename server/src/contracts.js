@@ -81,7 +81,7 @@ router.post("/contracts", requireAuth, requirePermission("contracts.manage"), as
   try{
     await client.query("BEGIN");
     const customer=await client.query(
-      "SELECT id FROM customers WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",
       [value.customerId,req.user.organization_id]
     );
     if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
@@ -112,7 +112,7 @@ router.post("/contracts", requireAuth, requirePermission("contracts.manage"), as
        DO UPDATE SET status='active',retention_started_at=NULL,retention_until=NULL,archived_at=NULL,purge_due_at=NULL,updated_at=now()`,
       [req.user.organization_id,value.customerId]
     );
-    await client.query("UPDATE customers SET is_archived=false,updated_at=now() WHERE id=$1 AND organization_id=$2",[value.customerId,req.user.organization_id]);
+    await client.query("UPDATE customers SET is_archived=false,updated_at=now() WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL",[value.customerId,req.user.organization_id]);
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'contract.created','contract',$3,$4)",
       [req.user.organization_id,req.user.id,inserted.rows[0].id,JSON.stringify({contractNumber:value.contractNumber,customerId:value.customerId,objectIds:value.objectIds})]
