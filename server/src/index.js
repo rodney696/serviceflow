@@ -133,7 +133,7 @@ function requireModule(moduleName){
 }
 async function requireObjectInOrganization(req,res,next){
   const found=await query(
-    `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false
+    `SELECT o.id,o.name FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND o.deleted_at IS NULL
      AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id]
   );
@@ -523,7 +523,7 @@ app.post("/api/customers", requireAuth, requirePermission("objects.create"), asy
   const parsed=z.object({name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(240).optional(),inn:z.string().trim().max(20).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),address:z.string().trim().max(500).optional(),notes:z.string().max(10000).optional(),groupId:z.string().uuid().nullable().optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
   const v=parsed.data;
-  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
+  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
