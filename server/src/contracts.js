@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 
@@ -187,6 +189,139 @@ router.patch("/retention/customers/:id/hold", requireAuth, requirePermission("re
     res.json({customerId:req.params.id,hold:parsed.data.hold});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
+});
+
+
+router.get("/retention/customers/:id/purge-preview", requireAuth, requirePermission("retention.view"), async (req,res) => {
+  const customer=await query("SELECT id,name FROM customers WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!customer.rowCount)return res.status(404).json({error:"Контрагент не найден"});
+  const result=await query(
+    `WITH object_ids AS (
+       SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2
+     ), ticket_ids AS (
+       SELECT id FROM tickets WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)
+     )
+     SELECT
+       (SELECT count(*)::int FROM object_ids) AS objects,
+       (SELECT count(*)::int FROM ticket_ids) AS tickets,
+       (SELECT count(*)::int FROM contracts WHERE organization_id=$1 AND customer_id=$2) AS contracts,
+       (SELECT count(*)::int FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2) AS contacts,
+       (SELECT count(*)::int FROM object_documents WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)) AS documents,
+       (SELECT COALESCE(sum(file_size),0)::bigint FROM object_documents WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)) AS document_bytes,
+       (SELECT count(*)::int FROM object_comments WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)) AS object_comments,
+       (SELECT count(*)::int FROM ticket_comments WHERE organization_id=$1 AND ticket_id IN (SELECT id FROM ticket_ids)) AS ticket_comments,
+       (SELECT count(*)::int FROM ticket_reports WHERE organization_id=$1 AND ticket_id IN (SELECT id FROM ticket_ids)) AS ticket_reports,
+       (SELECT count(*)::int FROM procurement_requests WHERE organization_id=$1 AND (object_id IN (SELECT id FROM object_ids) OR ticket_id IN (SELECT id FROM ticket_ids))) AS procurement_requests,
+       (SELECT count(*)::int FROM maintenance_plans WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)) AS maintenance_plans,
+       (SELECT count(*)::int FROM maintenance_visits WHERE organization_id=$1 AND object_id IN (SELECT id FROM object_ids)) AS maintenance_visits`,
+    [req.user.organization_id,req.params.id]
+  );
+  await query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,$4,'purge_previewed',$5)",
+    [req.user.organization_id,req.user.id,req.params.id,customer.rows[0].name,JSON.stringify(result.rows[0])]);
+  res.json({customer:customer.rows[0],impact:result.rows[0]});
+});
+
+async function purgeCustomerData({organizationId,customerId,actorId,force=false,reason="Automatic contract retention"}) {
+  const client=await pool.connect();
+  let objectIds=[];
+  let customerName="";
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      `SELECT c.id,c.name,r.hold,r.retention_until,r.status
+       FROM customers c LEFT JOIN customer_retention r ON r.customer_id=c.id AND r.organization_id=c.organization_id
+       WHERE c.id=$1 AND c.organization_id=$2 FOR UPDATE OF c`,
+      [customerId,organizationId]
+    );
+    if(!found.rowCount){await client.query("ROLLBACK");return {skipped:"not_found"};}
+    const state=found.rows[0];customerName=state.name;
+    if(state.hold){await client.query("ROLLBACK");return {skipped:"legal_hold"};}
+    if(!force){
+      if(state.status!=="purge_due"||!state.retention_until||new Date(state.retention_until)>new Date()){
+        await client.query("ROLLBACK");return {skipped:"retention_not_due"};
+      }
+      const active=await client.query(
+        "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND status='active' AND end_date>=CURRENT_DATE LIMIT 1",
+        [organizationId,customerId]
+      );
+      if(active.rowCount){await client.query("ROLLBACK");return {skipped:"active_contract"};}
+    }
+    const objects=await client.query("SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
+    objectIds=objects.rows.map(row=>row.id);
+    const tickets=await client.query("SELECT id FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+    const ticketIds=tickets.rows.map(row=>row.id);
+    const plans=await client.query("SELECT id FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+    const planIds=plans.rows.map(row=>row.id);
+    const procurement=await client.query(
+      "SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",
+      [organizationId,objectIds,ticketIds]
+    );
+    const procurementIds=procurement.rows.map(row=>row.id);
+
+    await client.query(
+      `DELETE FROM notifications WHERE organization_id=$1 AND
+       ((entity_type='object' AND entity_id=ANY($2::uuid[]))
+        OR (entity_type='ticket' AND entity_id=ANY($3::uuid[]))
+        OR (entity_type='maintenance_plan' AND entity_id=ANY($4::uuid[]))
+        OR (entity_type='procurement' AND entity_id=ANY($5::uuid[])))`,
+      [organizationId,objectIds,ticketIds,planIds,procurementIds]
+    );
+    await client.query(
+      `DELETE FROM activity_log WHERE organization_id=$1 AND
+       ((entity_type='customer' AND entity_id=$2)
+        OR (entity_type='object' AND entity_id=ANY($3::uuid[]))
+        OR (entity_type='ticket' AND entity_id=ANY($4::uuid[]))
+        OR (entity_type='maintenance_plan' AND entity_id=ANY($5::uuid[]))
+        OR (entity_type='procurement' AND entity_id=ANY($6::uuid[])))`,
+      [organizationId,customerId,objectIds,ticketIds,planIds,procurementIds]
+    );
+    await client.query("DELETE FROM procurement_requests WHERE organization_id=$1 AND id=ANY($2::uuid[])",[organizationId,procurementIds]);
+    await client.query("DELETE FROM tickets WHERE organization_id=$1 AND id=ANY($2::uuid[])",[organizationId,ticketIds]);
+    await client.query("DELETE FROM objects WHERE organization_id=$1 AND id=ANY($2::uuid[])",[organizationId,objectIds]);
+    await client.query("DELETE FROM contracts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]);
+    await client.query(
+      "INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,$4,'purged',$5)",
+      [organizationId,actorId,customerId,customerName,JSON.stringify({reason,objectCount:objectIds.length,ticketCount:ticketIds.length,contractCount:1,forced:force})]
+    );
+    for(const objectId of objectIds){
+      await client.query("INSERT INTO purge_file_cleanup_queue(organization_id,object_id) VALUES($1,$2)",[organizationId,objectId]);
+    }
+    await client.query("DELETE FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+  await processPurgeFileQueue();
+  return {purged:true,customerName,objectCount:objectIds.length};
+}
+
+const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
+async function processPurgeFileQueue(){
+  const pending=await query("SELECT id,organization_id,object_id FROM purge_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 50");
+  for(const item of pending.rows){
+    const target=path.resolve(uploadRoot,item.organization_id,item.object_id);
+    const relative=path.relative(uploadRoot,target);
+    if(!relative||relative.startsWith(".."+path.sep)||path.isAbsolute(relative)){
+      await query("UPDATE purge_file_cleanup_queue SET attempts=attempts+1,last_error='Unsafe cleanup path' WHERE id=$1",[item.id]);
+      continue;
+    }
+    try{
+      await fs.rm(target,{recursive:true,force:true});
+      await query("UPDATE purge_file_cleanup_queue SET processed_at=now(),attempts=attempts+1,last_error=NULL WHERE id=$1",[item.id]);
+    }catch(error){
+      await query("UPDATE purge_file_cleanup_queue SET attempts=attempts+1,last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]);
+    }
+  }
+}
+
+router.post("/retention/customers/:id/purge", requireAuth, requirePermission("retention.purge"), async (req,res) => {
+  const parsed=z.object({confirmationName:z.string().trim().min(1).max(180),reason:z.string().trim().min(5).max(1000),force:z.boolean().default(false)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Для очистки укажите точное название контрагента и причину"});
+  const found=await query("SELECT name FROM customers WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!found.rowCount)return res.status(404).json({error:"Контрагент не найден"});
+  if(found.rows[0].name!==parsed.data.confirmationName)return res.status(400).json({error:"Название контрагента не совпадает"});
+  const result=await purgeCustomerData({organizationId:req.user.organization_id,customerId:req.params.id,actorId:req.user.id,force:parsed.data.force,reason:parsed.data.reason});
+  if(result.skipped)return res.status(409).json({error:"Очистка пока недоступна",reason:result.skipped});
+  res.json(result);
 });
 
 export default router;
