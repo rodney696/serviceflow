@@ -18,6 +18,7 @@ import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
 import contractRouter, { startRetentionWorker, stopRetentionWorker } from "./contracts.js";
 import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
+import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
 
 const runtimeConfig = validateEnvironment();
 
@@ -2191,6 +2192,7 @@ const port=runtimeConfig.port;
 await migrate();
 startPushDeliveryWorker();
 startRetentionWorker();
+startTicketScheduleReminderWorker();
 const server=app.listen(port,"0.0.0.0",()=>console.log(`ServiceFlow API listening on ${port}`));
 let shuttingDown=false;
 async function shutdown(signal){
@@ -2215,7 +2217,7 @@ async function shutdown(signal){
       resolve();
     });
   });
-  const workerStopped=Promise.all([stopPushDeliveryWorker(),stopRetentionWorker()]).catch(error=>{
+  const workerStopped=Promise.all([stopPushDeliveryWorker(),stopRetentionWorker(),stopTicketScheduleReminderWorker()]).catch(error=>{
     console.error("Push worker shutdown failed:",error.message);
     process.exitCode=1;
   });
