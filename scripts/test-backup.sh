@@ -241,7 +241,7 @@ printf 'metadata damaged\n' > "$damaged/backup-info.txt"
 (cd "$damaged" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
 printf 'corruption\n' >> "$damaged/database.dump"
 
-bash "$ROOT/scripts/prune-backups.sh" --keep 3 >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 >/dev/null
 [[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 6 ]] || {
   echo "Backup preview unexpectedly deleted files." >&2; exit 1;
 }
@@ -260,7 +260,7 @@ done
 bad_package="$RETENTION/serviceflow-transfer-20261212T020000Z.tar.gz"
 printf 'damaged package\n' > "$bad_package"
 printf '%064d  %s\n' 0 "$(basename "$bad_package")" > "$bad_package.sha256"
-bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
 [[ "$(find "$RETENTION" -maxdepth 1 -type f -name 'serviceflow-transfer-*.tar.gz' ! -name '*20261212*' | wc -l)" -eq 1 ]] || {
   echo "Transfer package pruning did not retain exactly one valid package." >&2; exit 1;
 }
