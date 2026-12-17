@@ -662,6 +662,25 @@ try{
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
+  const qrCatalog=await call("/public/requests/"+activePublicToken,{token:undefined});
+  assert.ok(qrCatalog.serviceTypes.some(item=>item.id===serviceType.id),"public QR form exposes active service types without internal department details");
+  const qrDepartmentTicket=await call("/public/requests/"+activePublicToken,{method:"POST",expected:201,body:{
+    requesterName:"CI QR Service Applicant",requesterPhone:"+37120000001",description:"Не работает принтер в кабинете.",
+    reportedPriority:"normal",occurredOn:new Date().toISOString().slice(0,10),serviceRequestTypeId:serviceType.id,locationText:"Room 14"
+  }});
+  const qrDepartmentDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const savedQrTicket=await qrDepartmentDb.query("SELECT source,service_request_type_id,department_folder_id,location_text FROM tickets WHERE organization_id=$1 AND number=$2",[initialized.organization.id,qrDepartmentTicket.number]);
+    assert.equal(savedQrTicket.rows[0].source,"public","QR ticket retains its public source");
+    assert.equal(savedQrTicket.rows[0].service_request_type_id,serviceType.id,"QR ticket stores the selected service type");
+    assert.equal(savedQrTicket.rows[0].department_folder_id,serviceFolder.id,"QR ticket is routed to its configured department");
+    assert.equal(savedQrTicket.rows[0].location_text,"Room 14","QR ticket stores the room or work location");
+  }finally{await qrDepartmentDb.end();}
+  await call("/public/requests/"+activePublicToken,{method:"POST",expected:400,body:{
+    requesterName:"CI QR Missing Room",requesterPhone:"+37120000002",description:"Не работает принтер.",
+    reportedPriority:"normal",serviceRequestTypeId:serviceType.id
+  }});
+
   const departmentTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI department queue ticket",description:"A ticket should be visible only to the configured department",objectId:object.id,
     priority:"normal",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id,locationText:"Room 12"
