@@ -17,6 +17,7 @@ import { validateEnvironment } from "./config.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
 import ticketTeamsRouter from "./ticket-teams.js";
+import serviceCatalogRouter from "./service-catalog.js";
 import contractRouter, { startRetentionWorker, stopRetentionWorker } from "./contracts.js";
 import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
@@ -35,7 +36,7 @@ const allowedPermissionKeys = new Set([
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.view_all","procurement.create","procurement.review","procurement.receive",
   "maintenance.view","maintenance.manage","maintenance.complete",
-  "contracts.view","contracts.manage","retention.view","retention.manage","retention.purge","trash.view","trash.restore","trash.purge"
+  "contracts.view","contracts.manage","retention.view","retention.manage","retention.purge","trash.view","trash.restore","trash.purge","services.manage"
 ]);
 const app = express();
 // API is reachable only from the internal Docker network; Nginx is its sole trusted proxy.
@@ -60,6 +61,7 @@ app.use("/api",apiLimiter);
 app.use(express.json({ limit: "256kb" }));
 app.use("/api", ticketCollaborationRouter);
 app.use("/api", ticketTeamsRouter);
+app.use("/api", serviceCatalogRouter);
 app.use("/api", contractRouter);
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
