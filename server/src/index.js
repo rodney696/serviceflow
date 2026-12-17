@@ -514,7 +514,7 @@ app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage
 app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
-      t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,
+      t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
       o.name AS object_name,u.full_name AS assignee_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
