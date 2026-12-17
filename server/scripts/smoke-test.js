@@ -297,6 +297,7 @@ try{
     assert.equal(savedPublicTicket.rows[0].requester_phone,"+37120000000","public requester phone is saved to the regular ticket");
   }finally{await publicTicketDb.end();}
   assert.ok(publicTicketId,"public ticket id is available for dispatcher review");
+  await call("/tickets/"+publicTicketId+"/priority-review",{method:"PATCH",token:login.token,expected:400,body:{priority:"low"}});
   await call("/tickets/"+publicTicketId+"/priority-review",{method:"PATCH",token:login.token,body:{
     priority:"low",reason:"Проверка показала, что неисправность не влияет на безопасность."
   }});
