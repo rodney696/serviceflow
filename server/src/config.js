@@ -1,16 +1,20 @@
 import { z } from "zod";
 
+function isTemplateSecret(value) {
+  return typeof value === "string" && /^(?:replace-with-|change_me$|your_secret_here$)/i.test(value.trim());
+}
+
 const requiredSecretsSchema = z.object({
   DATABASE_URL: z.string().trim().min(1, "обязательная переменная не задана").refine(value => {
     try {
       const parsed = new URL(value);
-      return ["postgres:", "postgresql:"].includes(parsed.protocol) && Boolean(parsed.hostname) && parsed.pathname.length > 1;
+      return ["postgres:", "postgresql:"].includes(parsed.protocol) && Boolean(parsed.hostname) && parsed.pathname.length > 1 && !isTemplateSecret(decodeURIComponent(parsed.password || ""));
     } catch {
       return false;
     }
   }, "должен быть корректным URL PostgreSQL"),
-  JWT_SECRET: z.string().trim().min(32, "должен содержать не менее 32 символов"),
-  SETUP_TOKEN: z.string().trim().min(24, "должен содержать не менее 24 символов")
+  JWT_SECRET: z.string().trim().min(32, "должен содержать не менее 32 символов").refine(value => !isTemplateSecret(value), "не должен содержать шаблонное значение"),
+  SETUP_TOKEN: z.string().trim().min(24, "должен содержать не менее 24 символов").refine(value => !isTemplateSecret(value), "не должен содержать шаблонное значение")
 });
 
 export function validateEnvironment(env = process.env) {
