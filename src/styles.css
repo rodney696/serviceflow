@@ -93,7 +93,8 @@
 .object-document-row b{font-size:10px;overflow-wrap:anywhere}
 .object-document-row small{font-size:9px;color:#929db0}
 .object-document-row .icon-action{border:0;background:transparent;color:#9aa6ba;cursor:pointer;padding:5px}
-.object-upload-control{display:flex;align-items:center;justify-content:center;gap:7px;border:1px dashed #cbd6e8;border-radius:9px;padding:11px;color:#5e7194;font-size:10px;font-weight:700;cursor:pointer}
+.object-upload-control{display:flex;align-items:center;justify-content:center;gap:7px;border:1px dashed #cbd6e8;border-radius:9px;padding:11px;color:#5e7194;font-size:10px;font-weight:700;line-height:1.2;cursor:pointer}
+.object-upload-control>svg{display:block;flex:0 0 14px;width:14px;height:14px;margin:0;align-self:center}
 .object-upload-control input{display:none}
 
 
