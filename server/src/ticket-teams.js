@@ -42,7 +42,7 @@ async function readTeam(db, organizationId, teamId) {
        ) AS members,
        COALESCE(
          jsonb_agg(jsonb_build_object(
-           'id',u.id,'fullName',u.full_name,'addedAt',tm.added_at,'removedAt',tm.removed_at,
+           'id',tm.id,'fullName',u.full_name,'addedAt',tm.added_at,'removedAt',tm.removed_at,
            'addedByName',added_by.full_name,'removedByName',removed_by.full_name
          ) ORDER BY tm.added_at DESC)
            FILTER (WHERE tm.removed_at IS NOT NULL AND u.id IS NOT NULL),
@@ -80,7 +80,7 @@ router.get("/team/teams", requireAuth, async (req, res) => {
        ) AS members,
        COALESCE(
          jsonb_agg(jsonb_build_object(
-           'id',u.id,'fullName',u.full_name,'addedAt',tm.added_at,'removedAt',tm.removed_at,
+           'id',tm.id,'fullName',u.full_name,'addedAt',tm.added_at,'removedAt',tm.removed_at,
            'addedByName',added_by.full_name,'removedByName',removed_by.full_name
          ) ORDER BY tm.added_at DESC)
            FILTER (WHERE tm.removed_at IS NOT NULL AND u.id IS NOT NULL),
@@ -196,8 +196,7 @@ router.patch("/team/teams/:id", requireAuth, async (req, res) => {
              WHERE existing.team_id=$1 AND existing.organization_id=$2
                AND existing.user_id=member_id AND existing.removed_at IS NULL
            )
-           ON CONFLICT(team_id,user_id) DO UPDATE
-             SET added_by=EXCLUDED.added_by,added_at=now(),removed_at=NULL,removed_by=NULL`,
+`,
           [teamId.data, req.user.organization_id, req.user.id, parsed.data.memberIds]
         );
       }
