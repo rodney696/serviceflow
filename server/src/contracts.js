@@ -10,7 +10,7 @@ import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 
 const router = Router();
-const dateSchema = z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/);
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const contractSchema = z.object({
   customerId: z.string().uuid(),
   contractNumber: z.string().trim().min(1).max(120),
@@ -379,6 +379,9 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
   const procurementResult=await query("SELECT * FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",[organizationId,objectIds,ticketIds]);
   const procurementIds=procurementResult.rows.map(row=>row.id);
   const docsResult=await query("SELECT * FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
+  const totalDocumentBytes=docsResult.rows.reduce((total,row)=>total+Number(row.file_size||0),0);
+  const maxExportBytes=Number(process.env.MAX_CUSTOMER_EXPORT_BYTES||536870912);
+  if(!Number.isFinite(maxExportBytes)||maxExportBytes<1||totalDocumentBytes>maxExportBytes)throw new Error("Размер вложений превышает безопасный лимит экспорта (512 МБ по умолчанию)");
   const [contacts,departments,responsibles,contractObjects,ticketComments,ticketReports,transferOffers,objectComments,maintenanceVisits,activity,retention]=await Promise.all([
     query("SELECT * FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
     query("SELECT * FROM customer_departments WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
@@ -397,10 +400,14 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
   const docsDir=path.join(work,"documents");
   await fs.mkdir(docsDir,{recursive:true,mode:0o700});
   const documentManifest=[];
+  let archivePath=null;
   try{
     for(const doc of docsResult.rows){
       const source=path.resolve(uploadRoot,doc.storage_key);
       if(!isInside(uploadRoot,source))throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
+      const realRoot=await fs.realpath(uploadRoot);
+      const realSource=await fs.realpath(source);
+      if(!isInside(realRoot,realSource))throw new Error("Путь вложения выходит за пределы хранилища; экспорт остановлен");
       const stat=await fs.lstat(source);
       if(!stat.isFile()||stat.isSymbolicLink())throw new Error("Файл вложения отсутствует или имеет небезопасный тип; экспорт остановлен");
       const safeName=String(doc.original_name||"document").replace(/[^A-Za-z0-9._-]/g,"_").slice(-120)||"document";
@@ -411,17 +418,20 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
     const metadata={format:"ServiceFlow customer archive",format_version:1,exported_at:new Date().toISOString(),customer:customerResult.rows[0],objects:objectsResult.rows,contacts:contacts.rows,departments:departments.rows,object_responsibles:responsibles.rows,contracts:contractsResult.rows,contract_objects:contractObjects.rows,tickets:ticketsResult.rows,ticket_comments:ticketComments.rows,ticket_reports:ticketReports.rows,ticket_transfer_offers:transferOffers.rows,procurement_requests:procurementResult.rows,object_comments:objectComments.rows,maintenance_plans:plansResult.rows,maintenance_visits:maintenanceVisits.rows,documents:documentManifest,activity_log:activity.rows,retention:retention.rows[0]||null};
     await fs.writeFile(path.join(work,"metadata.json"),JSON.stringify(metadata,null,2),{mode:0o600});
     const fileName="customer-"+customerId+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".tar.gz";
-    const archive=path.join(archiveRoot,fileName);
-    await execFileAsync("tar",["-czf",archive,"-C",work,"metadata.json","documents"],{maxBuffer:1024*1024});
+    archivePath=path.join(archiveRoot,fileName);
+    const archiveRootStat=await fs.lstat(archiveRoot);
+    if(archiveRootStat.isSymbolicLink())throw new Error("Каталог архивов не должен быть символической ссылкой");
+    await execFileAsync("tar",["-czf",archivePath,"-C",work,"metadata.json","documents"],{maxBuffer:1024*1024});
     const hash=createHash("sha256");let size=0;
-    for await(const chunk of createReadStream(archive)){hash.update(chunk);size+=chunk.length;}
+    for await(const chunk of createReadStream(archivePath)){hash.update(chunk);size+=chunk.length;}
     const checksum=hash.digest("hex");
     const inserted=await query("INSERT INTO customer_exports(organization_id,customer_id,customer_name,archive_path,sha256,size_bytes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,customer_name,sha256,size_bytes,created_at,expires_at",
-      [organizationId,customerId,customerResult.rows[0].name,path.relative(uploadRoot,archive),checksum,size,actorId]);
+      [organizationId,customerId,customerResult.rows[0].name,path.relative(uploadRoot,archivePath),checksum,size,actorId]);
     await query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details,package_checksum) VALUES($1,$2,$3,$4,'exported',$5,$6)",
       [organizationId,actorId,customerId,customerResult.rows[0].name,JSON.stringify({sizeBytes:size,documentCount:documentManifest.length,expiresInDays:30}),checksum]);
-    return {...inserted.rows[0],archivePath:archive};
+    return {...inserted.rows[0],archivePath};
   }catch(error){
+    if(archivePath)await fs.rm(archivePath,{force:true}).catch(()=>{});
     await fs.rm(work,{recursive:true,force:true}).catch(()=>{});
     throw error;
   }finally{
@@ -484,7 +494,7 @@ export async function runRetentionSweep(){
        FROM contracts c
        JOIN customers cu ON cu.id=c.customer_id AND cu.organization_id=c.organization_id
        CROSS JOIN unnest(ARRAY[30,14,7,0]::smallint[]) AS d(days_before)
-       WHERE c.status='active' AND c.end_date=CURRENT_DATE+d.days_before
+       WHERE c.status='active' AND c.start_date<=CURRENT_DATE AND c.end_date=CURRENT_DATE+d.days_before
      ), recipients AS (
        SELECT d.*,m.user_id
        FROM due d JOIN memberships m ON m.organization_id=d.organization_id AND m.is_active=true
@@ -526,7 +536,7 @@ export async function runRetentionSweep(){
      FROM expired_contracts e
      JOIN organization_settings s ON s.organization_id=e.organization_id
      ON CONFLICT(organization_id,customer_id) DO UPDATE SET
-       status=CASE WHEN customer_retention.hold THEN customer_retention.status ELSE 'retention' END,
+       status='retention',
        retention_started_at=EXCLUDED.retention_started_at,
        retention_until=EXCLUDED.retention_until,
        archived_at=COALESCE(customer_retention.archived_at,now()),
