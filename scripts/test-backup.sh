@@ -275,7 +275,12 @@ POLICY_BIN="$TMP/policy-bin"
 mkdir -p "$POLICY_ROOT" "$POLICY_BIN"
 for age in 45 25 10 5; do
   stamp="$(date -u -d "$age days ago" +%Y%m%dT%H%M%SZ)"
-  make_valid_backup "$POLICY_ROOT/serviceflow-$stamp-policy$age"
+  dir="$POLICY_ROOT/serviceflow-$stamp-policy$age"
+  mkdir -p "$dir"
+  printf 'database %s\\n' "$age" > "$dir/database.dump"
+  printf 'uploads %s\\n' "$age" > "$dir/uploads.tar.gz"
+  printf 'metadata %s\\n' "$age" > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
 done
 cat > "$POLICY_BIN/docker" <<'MOCK'
 #!/usr/bin/env bash
