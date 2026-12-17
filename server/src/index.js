@@ -1924,6 +1924,7 @@ const notificationPreferenceDefaults = {
   object_updates:true,
   maintenance:true,
   procurement:true,
+  contracts:true,
   system:true
 };
 const notificationPreferenceSchema=z.object({
@@ -1935,6 +1936,7 @@ const notificationPreferenceSchema=z.object({
   object_updates:z.boolean(),
   maintenance:z.boolean(),
   procurement:z.boolean(),
+  contracts:z.boolean(),
   system:z.boolean()
 }).strict();
 
