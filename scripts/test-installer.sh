@@ -54,7 +54,7 @@ copy_installer() {
 
 run_installer() {
   local target="$1"
-  (cd "$target" && SERVICEFLOW_HOST=1.2.3.4 SERVICEFLOW_HTTPS_WAIT_SECONDS=1 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  (cd "$target" && SERVICEFLOW_HOST=1.2.3.4 SERVICEFLOW_HTTPS_WAIT_SECONDS=1 SERVICEFLOW_SKIP_BACKUP_SETUP=1 PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
