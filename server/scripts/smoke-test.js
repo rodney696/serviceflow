@@ -686,6 +686,7 @@ try{
   assert.equal(activeFolders.items.some(folder=>folder.id===rootFolder.id),false,"archived folders are hidden from the active tree");
   const archivedFolders=await call("/organization/folders?includeInactive=1",{token:login.token});
   assert.equal(archivedFolders.items.find(folder=>folder.id===rootFolder.id)?.isActive,false,"admin can inspect archived folders");
+  await call("/organization/folders",{method:"POST",token:login.token,expected:400,body:{name:"CI Under Archived",parentId:rootFolder.id}});
 
   const serviceFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
     name:"CI Service Desk",memberIds:[workerOne.user.id],managerId:workerOne.user.id
