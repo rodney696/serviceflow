@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from "react";
 
 export type AutocompleteOption = { label: string; value: string; detail?: string };
 
@@ -68,7 +68,7 @@ export function Autocomplete({
     "aria-autocomplete": "list" as const,
     "aria-expanded": open && matches.length > 0,
     onFocus: () => setOpen(true),
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       onChange(event.target.value);
       setActive(0);
       setOpen(true);
