@@ -672,10 +672,15 @@ try{
   assert.ok(workload.items.some(person=>person.id===workerOne.user.id&&person.active===2),"admin workload includes tickets across all organization objects");
   const managerRestrictedWorkload=await call("/team/workload",{token:availabilityManagerAccepted.token});
   assert.equal(managerRestrictedWorkload.items.find(person=>person.id===workerOne.user.id).active,1,"manager workload counts only tickets on objects they can access");
+  const transferDuringAbsence=new Date(Date.now()+11*86400000+10*60*60*1000).toISOString();
+  const transferAfterAbsence=new Date(Date.now()+14*86400000+10*60*60*1000).toISOString();
+  await call(`/tickets/${transferTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:transferDuringAbsence,deadlineAt:null}});
   const offer=await call(`/tickets/${transferTicket.id}/transfer-offers`,{method:"POST",token:workerOne.token,expected:201,body:{targetUserId:workerTwo.user.id,message:"You are closer to the site"}});
   assert.equal(offer.status,"pending");
   const inbox=await call("/ticket-transfer-offers",{token:workerTwo.token});
   assert.ok(inbox.items.some(item=>item.id===offer.id&&item.status==="pending"),"target employee receives the handoff offer");
+  await call(`/tickets/${transferTicket.id}/transfer-offers/${offer.id}/respond`,{method:"POST",token:workerTwo.token,expected:409,body:{decision:"accept"}});
+  await call(`/tickets/${transferTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:transferAfterAbsence,deadlineAt:null}});
   await call(`/tickets/${transferTicket.id}/transfer-offers/${offer.id}/respond`,{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
   const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
   assert.ok(workerTwoTickets.items.some(item=>item.id===transferTicket.id&&item.assignee_id===workerTwo.user.id),"accepted handoff changes the ticket assignee");
