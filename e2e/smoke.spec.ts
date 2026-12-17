@@ -109,6 +109,30 @@ test("первый запуск, вход, создание заявки, ком
   await expect(employeePage.getByText("Статус заявки обновлён")).toBeVisible();
   await expect(employeeTicketDialog.getByText("В работе", { exact: true })).toBeVisible();
   await employeeTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
+  // An employee can request vacation; a manager can approve it and the result is visible to the employee.
+  await employeePage.getByRole("button", { name: "Сотрудники" }).click();
+  const absenceStart = new Date();
+  absenceStart.setDate(absenceStart.getDate() + 7);
+  const absenceEnd = new Date(absenceStart);
+  absenceEnd.setDate(absenceEnd.getDate() + 1);
+  const dateInputValue = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  await employeePage.getByLabel("Тип отсутствия").selectOption("vacation");
+  await employeePage.getByLabel("С даты").fill(dateInputValue(absenceStart));
+  await employeePage.getByLabel("По дату включительно").fill(dateInputValue(absenceEnd));
+  await employeePage.getByRole("button", { name: "Отправить запрос" }).click();
+  await expect(employeePage.getByText("Запрос отправлен руководителю на согласование")).toBeVisible();
+  await expect(employeePage.getByText("Ожидает согласования")).toBeVisible();
+
+  await page.getByRole("button", { name: "Сотрудники" }).click();
+  await expect(page.getByText("E2E Исполнитель · Отпуск")).toBeVisible();
+  await page.getByRole("button", { name: "Согласовать" }).click();
+  await expect(page.getByText("Отсутствие согласовано")).toBeVisible();
+
+  await employeePage.reload();
+  await expect(employeePage.getByRole("heading", { name: "Моя занятость" })).toBeVisible();
+  await expect(employeePage.getByText("Согласовано").last()).toBeVisible();
   await employeeContext.close();
 
   // Return the administrator to the tickets page before checking the mobile request form.
