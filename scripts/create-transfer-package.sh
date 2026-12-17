@@ -46,7 +46,7 @@ Destination server must have its own .env, hostname/IP and TLS configuration.
 INFO
 (
   cd "$WORK"
-  sha256sum source.tar transfer-manifest.txt > SHA256SUMS
+  sha256sum source.tar transfer-manifest.txt > TRANSFER-SHA256SUMS
 )
 (
   cd "$BACKUP"
@@ -55,7 +55,7 @@ INFO
 chmod 600 "$WORK"/*
 
 PACKAGE="$BACKUP_ROOT/serviceflow-transfer-$STAMP.tar.gz"
-tar -czf "$PACKAGE" -C "$WORK" source.tar transfer-manifest.txt SHA256SUMS \
+tar -czf "$PACKAGE" -C "$WORK" source.tar transfer-manifest.txt TRANSFER-SHA256SUMS \
   -C "$BACKUP" --transform='s#^\(database.dump\|uploads.tar.gz\|backup-info.txt\|SHA256SUMS\)$#data-backup/\1#' \
   database.dump uploads.tar.gz backup-info.txt SHA256SUMS
 chmod 600 "$PACKAGE"
