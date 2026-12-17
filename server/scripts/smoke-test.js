@@ -591,6 +591,28 @@ try{
   }finally{await invitationAuditDb.end();}
   const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
 
+  const createdTeam=await call("/team/teams",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI Maintenance Team",description:"Team management smoke test",memberIds:[workerOne.user.id,workerTwo.user.id]
+  }});
+  assert.equal(createdTeam.members.length,2,"admin can create a team with multiple active employees");
+  assert.deepEqual(createdTeam.members.map(member=>member.id).sort(),[workerOne.user.id,workerTwo.user.id].sort(),"team membership is stored for the selected employees");
+  await call("/team/teams",{method:"POST",token:login.token,expected:409,body:{
+    name:"ci maintenance team",description:"Duplicate name must be rejected",memberIds:[workerOne.user.id]
+  }});
+  const visibleTeams=await call("/team/teams",{token:login.token});
+  assert.ok(visibleTeams.items.some(team=>team.id===createdTeam.id),"admin can list active teams");
+  await call("/team/teams",{token:workerOne.token,expected:403});
+  const updatedTeam=await call("/team/teams/"+createdTeam.id,{method:"PATCH",token:login.token,body:{
+    name:"CI Response Team",memberIds:[workerOne.user.id]
+  }});
+  assert.equal(updatedTeam.name,"CI Response Team","admin can rename a team");
+  assert.deepEqual(updatedTeam.members.map(member=>member.id),[workerOne.user.id],"admin can change the team member list");
+  await call("/team/teams/"+createdTeam.id,{method:"DELETE",token:login.token});
+  const activeTeams=await call("/team/teams",{token:login.token});
+  assert.equal(activeTeams.items.some(team=>team.id===createdTeam.id),false,"archived teams are hidden from the active list");
+  const archivedTeams=await call("/team/teams?includeInactive=1",{token:login.token});
+  assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.is_active,false,"admin can inspect archived teams without deleting their history");
+
   const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
   const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
   const conflictingVisitAt=new Date(futureAbsenceStart+"T10:00:00.000Z").toISOString();
