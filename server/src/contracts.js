@@ -134,7 +134,7 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
   try{
     await client.query("BEGIN");
     const existing=await client.query(
-      "SELECT id,customer_id,status FROM contracts WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id,customer_id,status FROM contracts WHERE id=$1 AND organization_id=$2",
       [req.params.id,req.user.organization_id]
     );
     if(!existing.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Договор не найден"});}
@@ -182,7 +182,7 @@ router.post("/contracts/:id/terminate", requireAuth, requirePermission("contract
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const contract=await client.query("SELECT id,customer_id FROM contracts WHERE id=$1 AND organization_id=$2 AND status<>'draft' FOR UPDATE",[req.params.id,req.user.organization_id]);
+    const contract=await client.query("SELECT id,customer_id FROM contracts WHERE id=$1 AND organization_id=$2 AND status<>'draft'",[req.params.id,req.user.organization_id]);
     if(!contract.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Договор не найден или ещё не вступил в силу"});}
     const customer=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 FOR UPDATE",[contract.rows[0].customer_id,req.user.organization_id]);
     if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
@@ -447,15 +447,6 @@ router.get("/retention/customers/:id/purge-preview", requireAuth, requirePermiss
 });
 
 async function purgeCustomerData({organizationId,customerId,actorId,force=false,reason="Automatic contract retention"}) {
-  const preflight=await query(
-    "SELECT c.name,r.hold,r.retention_until,r.status FROM customers c LEFT JOIN customer_retention r ON r.customer_id=c.id AND r.organization_id=c.organization_id WHERE c.id=$1 AND c.organization_id=$2",
-    [customerId,organizationId]
-  );
-  if(!preflight.rowCount)return {skipped:"not_found"};
-  if(preflight.rows[0].hold)return {skipped:"legal_hold"};
-  if(!force&&(preflight.rows[0].status!=="purge_due"||!preflight.rows[0].retention_until||new Date(preflight.rows[0].retention_until)>new Date()))return {skipped:"retention_not_due"};
-  // Keep a downloadable, checksummed customer archive for 30 days before irreversible removal.
-  await createCustomerExport({organizationId,customerId,actorId});
   const client=await pool.connect();
   let objectIds=[];
   let customerName="";
@@ -470,6 +461,13 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     if(!found.rowCount){await client.query("ROLLBACK");return {skipped:"not_found"};}
     const state=found.rows[0];customerName=state.name;
     if(state.hold){await client.query("ROLLBACK");return {skipped:"legal_hold"};}
+    if(!force){
+      if(state.status!=="purge_due"||!state.retention_until||new Date(state.retention_until)>new Date()){
+        await client.query("ROLLBACK");return {skipped:"retention_not_due"};
+      }
+    }
+    // Hold the customer row lock while exporting so new tickets cannot appear after the archive snapshot.
+    await createCustomerExport({organizationId,customerId,actorId});
     if(!force){
       if(state.status!=="purge_due"||!state.retention_until||new Date(state.retention_until)>new Date()){
         await client.query("ROLLBACK");return {skipped:"retention_not_due"};
