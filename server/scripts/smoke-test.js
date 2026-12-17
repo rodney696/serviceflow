@@ -381,6 +381,24 @@ try{
   assert.equal(sickLeave.note,"","medical details are not stored or returned in absence records");
   await call("/team/absences/"+sickLeave.id+"/cancel",{method:"POST",token:login.token,expected:200});
 
+  const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
+  const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
+  await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
+    targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
+  }});
+  const futureVisitTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI future visit availability guard",description:"A future visit must respect the assigned employee's approved absence",objectId:object.id,priority:"normal"
+  }});
+  const visitDuringAbsence=new Date(Date.now()+11*86400000+10*60*60*1000).toISOString();
+  const visitAfterAbsence=new Date(Date.now()+14*86400000+10*60*60*1000).toISOString();
+  const visitDeadline=new Date(Date.now()+15*86400000+10*60*60*1000).toISOString();
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:409,body:{assigneeId:workerTwo.user.id}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:409,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
+
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{
     objectId:object.id,title:"Invalid calendar date",intervalDays:30,nextDueAt:"2027-02-30"
   }});
