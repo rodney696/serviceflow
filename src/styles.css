@@ -2274,3 +2274,14 @@ input:disabled,select:disabled,textarea:disabled{
 .dashboard-analytics-disclosure .dashboard-analytics-heading{margin-bottom:12px}
 .dashboard-analytics-disclosure:focus-within>summary{outline:2px solid #7da5f5;outline-offset:-3px}
 @media(max-width:560px){.dashboard-analytics-disclosure>summary{min-height:60px;padding:12px}.dashboard-analytics-disclosure .dashboard-analytics{padding:10px}}
+
+
+/* Navigation grouped by work domain to reduce visual scanning. */
+.sidebar nav{display:grid;gap:14px}
+.nav-group{display:grid;gap:3px;min-width:0}
+.nav-group-title{padding:0 12px 5px;color:#98a4b7;font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.nav-group .nav-item{min-height:40px}
+@media(max-width:700px){
+  .sidebar nav{gap:12px}
+  .nav-group-title{padding-left:12px;font-size:9px}
+}
