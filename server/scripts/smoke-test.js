@@ -794,8 +794,14 @@ try{
   assert.equal(unauthorizedDocumentUpload.status,404,"document upload is denied without object access");
   await call(`/tickets/${restrictedTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:400,body:{assigneeId:assignedEmployeeId}});
   await call(`/tickets/${restrictedTicket.id}/transfer-offers`,{method:"POST",token:assignedLogin.token,expected:403,body:{targetUserId:workerOne.user.id,message:"Attempt transfer without object access"}});
-  const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC"}});
+  const testGroup=await call("/customer-groups",{method:"POST",token:login.token,expected:201,body:{name:"CI customer folder"}});
+  assert.ok(testGroup.id,"customer group folder is created");
+  assert.ok((await call("/customer-groups",{token:login.token})).items.some(group=>group.id===testGroup.id),"customer folder appears in the organization list");
+  const visibleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI visible customer",legalName:"CI Visible LLC",groupId:testGroup.id}});
+  assert.equal((await call("/customers",{token:login.token})).items.find(item=>item.id===visibleCustomer.id).group_id,testGroup.id,"customer is assigned to its selected folder");
   const hiddenCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI hidden customer",legalName:"CI Hidden LLC"}});
+  await call("/customer-groups/"+testGroup.id,{method:"PATCH",token:login.token,body:{name:"CI renamed folder"}});
+  assert.equal((await call("/customer-groups",{token:login.token})).items.find(group=>group.id===testGroup.id).name,"CI renamed folder","customer folder can be renamed");
   await call("/objects",{method:"POST",token:login.token,expected:201,body:{name:"CI inaccessible linked customer object",customerId:visibleCustomer.id}});
   const customerScopeDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
   try{
@@ -820,6 +826,8 @@ try{
   assert.equal(visibleCustomerForEmployee.objects_count,1,"customer object count includes only accessible objects");
   assert.deepEqual(visibleCustomerForEmployee.objects.map(item=>item.id),[object.id],"customer object list excludes inaccessible objects");
   assert.equal(assignedCustomers.items.some(customer=>customer.id===hiddenCustomer.id),false,"customers linked only to inaccessible objects are hidden");
+  await call("/customer-groups/"+testGroup.id,{method:"DELETE",token:login.token});
+  assert.equal((await call("/customers",{token:login.token})).items.find(customer=>customer.id===visibleCustomer.id).group_id,null,"deleting a folder preserves customers and removes only their group association");
   await call(`/customers/${hiddenCustomer.id}/contacts`,{method:"POST",token:assignedLogin.token,expected:404,body:{fullName:"Unauthorized Contact"}});
   await call("/objects",{method:"POST",token:assignedLogin.token,expected:400,body:{name:"Unauthorized customer object",customerId:hiddenCustomer.id}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
