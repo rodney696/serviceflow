@@ -5,14 +5,20 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
 KEEP=3
+KEEP_DAYS=30
 TRANSFER_KEEP=1
+TRANSFER_KEEP_DAYS=30
+KEEP_EXPLICIT=0
+KEEP_DAYS_EXPLICIT=0
+TRANSFER_KEEP_EXPLICIT=0
+TRANSFER_KEEP_DAYS_EXPLICIT=0
 APPLY=0
 
 usage() {
   cat <<'HELP'
 Безопасная очистка старых резервных копий ServiceFlow.
 По умолчанию только показывает кандидатов. Для удаления требуется --apply.
-Использование: bash scripts/prune-backups.sh [--keep N] [--keep-transfers N] [--apply]
+Использование: bash scripts/prune-backups.sh [--keep N] [--keep-days N] [--keep-transfers N] [--keep-transfers-days N] [--apply]
 HELP
 }
 
@@ -20,10 +26,16 @@ while (($#)); do
   case "$1" in
     --keep)
       [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep укажите целое число больше нуля." >&2; exit 2; }
-      KEEP="$2"; shift 2 ;;
+      KEEP="$2"; KEEP_EXPLICIT=1; shift 2 ;;
+    --keep-days)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep-days укажите целое число больше нуля." >&2; exit 2; }
+      KEEP_DAYS="$2"; KEEP_DAYS_EXPLICIT=1; shift 2 ;;
     --keep-transfers)
       [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "После --keep-transfers укажите целое число от нуля." >&2; exit 2; }
-      TRANSFER_KEEP="$2"; shift 2 ;;
+      TRANSFER_KEEP="$2"; TRANSFER_KEEP_EXPLICIT=1; shift 2 ;;
+    --keep-transfers-days)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep-transfers-days укажите целое число больше нуля." >&2; exit 2; }
+      TRANSFER_KEEP_DAYS="$2"; TRANSFER_KEEP_DAYS_EXPLICIT=1; shift 2 ;;
     --apply) APPLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Неизвестный параметр: $1" >&2; usage >&2; exit 2 ;;
@@ -37,6 +49,23 @@ fi
 mkdir -p "$BACKUP_ROOT"
 BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
 [[ "$BACKUP_ROOT" != "/" ]] || { echo "Отказ: корневой каталог недопустим." >&2; exit 1; }
+
+# Backup retention is installation-wide. For multi-organization instances use
+# the most conservative (largest) values configured by any organization.
+if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+  policy="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT COALESCE(MAX(backup_retention_count),3)::text || chr(124) || COALESCE(MAX(backup_retention_days),30)::text FROM organization_settings"' 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$policy" =~ ^([1-9][0-9]*)\\|([1-9][0-9]*)$ ]]; then
+    (( KEEP_EXPLICIT )) || KEEP="${BASH_REMATCH[1]}"
+    (( KEEP_DAYS_EXPLICIT )) || KEEP_DAYS="${BASH_REMATCH[2]}"
+  else
+    echo "Не удалось прочитать политику резервного копирования из БД; применяю безопасные значения по умолчанию (3 копии, 30 дней)." >&2
+  fi
+fi
+(( TRANSFER_KEEP_EXPLICIT )) || TRANSFER_KEEP=1
+(( TRANSFER_KEEP_DAYS_EXPLICIT )) || TRANSFER_KEEP_DAYS="$KEEP_DAYS"
+NOW_EPOCH="$(date -u +%s)"
+BACKUP_CUTOFF="$((NOW_EPOCH - KEEP_DAYS * 86400))"
+TRANSFER_CUTOFF="$((NOW_EPOCH - TRANSFER_KEEP_DAYS * 86400))"
 
 shopt -s nullglob
 candidates=("$BACKUP_ROOT"/serviceflow-????????T??????Z-*)
@@ -130,14 +159,20 @@ for dir in "${invalid[@]}"; do
   echo "НЕ ПРОВЕРЕНА — НЕ УДАЛЯЮ: $dir"
 done
 
-remove_count=$(( ${#valid[@]} > KEEP ? ${#valid[@]} - KEEP : 0 ))
-for ((i=0; i<remove_count; i++)); do
+for ((i=0; i<${#valid[@]}; i++)); do
   dir="${valid[$i]}"
-  if (( APPLY )); then
-    echo "Удаляю проверенную старую копию: $dir"
-    rm -rf --one-file-system -- "$dir"
+  name="$(basename "$dir")"
+  backup_epoch="$(stamp_to_epoch "${name#serviceflow-}")"
+  # Always preserve the newest KEEP copies. Older copies expire after KEEP_DAYS.
+  if (( i < ${#valid[@]} - KEEP && backup_epoch < BACKUP_CUTOFF )); then
+    if (( APPLY )); then
+      echo "Удаляю проверенную копию старше $KEEP_DAYS дней: $dir"
+      rm -rf --one-file-system -- "$dir"
+    else
+      echo "Кандидат на удаление (старше $KEEP_DAYS дней): $dir"
+    fi
   else
-    echo "Кандидат на удаление (пока без изменений): $dir"
+    echo "Сохраняю проверенную копию: $dir"
   fi
 done
 
@@ -178,22 +213,27 @@ done
 if (("${#transfer_valid[@]}" > 0)); then
   mapfile -t transfer_valid < <(printf '%s\n' "${transfer_valid[@]}" | sort)
 fi
-transfer_remove_count=$(( ${#transfer_valid[@]} > TRANSFER_KEEP ? ${#transfer_valid[@]} - TRANSFER_KEEP : 0 ))
 for archive in "${transfer_invalid[@]}"; do
   echo "ПАКЕТ ПЕРЕНОСА НЕ ПРОВЕРЕН — НЕ УДАЛЯЮ: $archive"
 done
-for ((i=0; i<transfer_remove_count; i++)); do
+for ((i=0; i<${#transfer_valid[@]}; i++)); do
   archive="${transfer_valid[$i]}"
-  if (( APPLY )); then
-    echo "Удаляю старый проверенный пакет переноса: $archive"
-    rm -f -- "$archive" "$archive.sha256"
+  base="$(basename "$archive")"
+  package_epoch="$(stamp_to_epoch "${base#serviceflow-transfer-}")"
+  if (( i < ${#transfer_valid[@]} - TRANSFER_KEEP && package_epoch < TRANSFER_CUTOFF )); then
+    if (( APPLY )); then
+      echo "Удаляю проверенный пакет переноса старше $TRANSFER_KEEP_DAYS дней: $archive"
+      rm -f -- "$archive" "$archive.sha256"
+    else
+      echo "Кандидат на удаление (пакет переноса старше $TRANSFER_KEEP_DAYS дней): $archive"
+    fi
   else
-    echo "Кандидат на удаление (пока без изменений): $archive"
+    echo "Сохраняю проверенный пакет переноса: $archive"
   fi
 done
 
 if (( ! APPLY )); then
   echo "Это предварительный просмотр. Для выполнения повторите команду с --apply."
 else
-  echo "Очистка завершена. Сохранено проверенных копий: $KEEP; пакетов переноса: $TRANSFER_KEEP."
+  echo "Очистка завершена. Минимум последних копий: $KEEP; срок хранения: $KEEP_DAYS дней; пакетов переноса: $TRANSFER_KEEP (срок $TRANSFER_KEEP_DAYS дней)."
 fi
