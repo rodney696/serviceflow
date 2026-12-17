@@ -282,11 +282,13 @@ try{
     reportedPriority:"high",occurredOn:new Date().toISOString().slice(0,10)
   }});
   const publicTicketDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  let publicTicketId=null;
   try{
     const savedPublicTicket=await publicTicketDb.query(
-      "SELECT source,priority,reported_priority,priority_review_status,requester_name,requester_phone,occurred_on FROM tickets WHERE organization_id=$1 AND number=$2",
+      "SELECT id,source,priority,reported_priority,priority_review_status,requester_name,requester_phone,occurred_on FROM tickets WHERE organization_id=$1 AND number=$2",
       [initialized.organization.id,publicTicket.number]
     );
+    publicTicketId=savedPublicTicket.rows[0].id;
     assert.equal(savedPublicTicket.rows[0].source,"public","public submissions are marked as public source");
     assert.equal(savedPublicTicket.rows[0].priority,"normal","a public high urgency report does not automatically become internal high priority");
     assert.equal(savedPublicTicket.rows[0].reported_priority,"high","the applicant's reported urgency is preserved separately");
@@ -294,6 +296,22 @@ try{
     assert.equal(savedPublicTicket.rows[0].requester_name,"CI Public Applicant","public requester name is saved to the regular ticket");
     assert.equal(savedPublicTicket.rows[0].requester_phone,"+37120000000","public requester phone is saved to the regular ticket");
   }finally{await publicTicketDb.end();}
+  assert.ok(publicTicketId,"public ticket id is available for dispatcher review");
+  await call("/tickets/"+publicTicketId+"/priority-review",{method:"PATCH",token:login.token,body:{
+    priority:"low",reason:"Проверка показала, что неисправность не влияет на безопасность."
+  }});
+  const priorityReviewDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const reviewed=await priorityReviewDb.query(
+      "SELECT priority,priority_review_status,priority_reviewed_by,priority_reviewed_at,priority_review_reason FROM tickets WHERE id=$1",
+      [publicTicketId]
+    );
+    assert.equal(reviewed.rows[0].priority,"low","dispatcher can lower an applicant-reported high priority after review");
+    assert.equal(reviewed.rows[0].priority_review_status,"reviewed","priority review is marked complete");
+    assert.equal(reviewed.rows[0].priority_reviewed_by,initialized.user.id,"priority review records the dispatcher");
+    assert.ok(reviewed.rows[0].priority_reviewed_at,"priority review records its timestamp");
+    assert.match(reviewed.rows[0].priority_review_reason,/не влияет на безопасность/,"priority review requires and stores a reason");
+  }finally{await priorityReviewDb.end();}
   await call("/contracts/"+publicContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:new Date().toISOString().slice(0,10),reason:"CI public QR contract expiry"}});
   const expiredPublicInfo=await call("/public/requests/"+activePublicToken);
   assert.equal(expiredPublicInfo.contractActive,false,"public page indicates the end of object service contract");
