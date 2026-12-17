@@ -2100,3 +2100,15 @@ input:disabled,select:disabled,textarea:disabled{
 
 .customers-panel .panel-head{flex-wrap:wrap}
 .customers-panel .panel-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+
+/* Server storage monitor */
+.storage-overview{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border,#e5e7eb);border-radius:12px;background:var(--surface,#fff);margin:14px 0}
+.storage-overview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.storage-overview-heading strong{font-size:20px;font-variant-numeric:tabular-nums}
+.storage-meter{height:9px;border-radius:99px;background:var(--surface-muted,#edf0f3);overflow:hidden}
+.storage-meter>div{height:100%;border-radius:inherit;background:var(--accent,#3984d6);transition:width .2s ease}
+.storage-overview-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;font-size:13px;color:var(--muted,#667085)}
+.storage-overview small{color:var(--muted,#667085);font-size:12px}
+.storage-warning{margin:0;padding:9px 11px;border-radius:8px;background:#fff4e5;color:#8a4b08;font-size:13px}
+@media(max-width:600px){.storage-overview-stats{grid-template-columns:1fr}}
