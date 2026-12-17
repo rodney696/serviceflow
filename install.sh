@@ -184,11 +184,15 @@ if (( https_wait_seconds > 0 )); then
   done
 fi
 
-log "Настраиваю ежедневное резервное копирование и очистку старых копий."
-bash scripts/install-backup-schedule.sh
-log "Создаю первую проверенную резервную копию базы и документов."
-bash scripts/backup.sh
-bash scripts/prune-backups.sh --apply
+if [[ "${SERVICEFLOW_SKIP_BACKUP_SETUP:-0}" != "1" ]]; then
+  log "Настраиваю ежедневное резервное копирование и очистку старых копий."
+  bash scripts/install-backup-schedule.sh
+  log "Создаю первую проверенную резервную копию базы и документов."
+  bash scripts/backup.sh
+  bash scripts/prune-backups.sh --apply
+else
+  log "Настройка резервного копирования пропущена тестовым режимом."
+fi
 
 printf '\n'
 log "Установка завершена."
