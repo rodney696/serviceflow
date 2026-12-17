@@ -1394,6 +1394,15 @@ try{
   }finally{await directUserAuditDb.end();}
 
   const lifecycleToken=directCreationLogin.token;
+  const legalHoldCustomer=await call("/customers",{method:"POST",token:lifecycleToken,expected:201,body:{name:"CI legal hold customer",legalName:"CI Legal Hold LLC"}});
+  await call("/retention/customers/"+legalHoldCustomer.id+"/hold",{method:"PATCH",token:lifecycleToken,body:{hold:true,reason:"CI legal preservation test"}});
+  const blockedLegalHoldPurge=await call("/retention/customers/"+legalHoldCustomer.id+"/purge",{
+    method:"POST",token:lifecycleToken,expected:409,body:{
+      confirmationName:legalHoldCustomer.name,reason:"CI forced purge must respect legal hold",force:true
+    }
+  });
+  assert.equal(blockedLegalHoldPurge.reason,"legal_hold","forced purge cannot bypass a legal hold");
+  assert.equal((await call("/customers",{token:lifecycleToken})).items.some(item=>item.id===legalHoldCustomer.id),true,"customer data remains intact while legal hold is active");
   const lifecycleDate=new Date();
   const lifecycleToday=lifecycleDate.toISOString().slice(0,10);
   lifecycleDate.setUTCFullYear(lifecycleDate.getUTCFullYear()+1);
