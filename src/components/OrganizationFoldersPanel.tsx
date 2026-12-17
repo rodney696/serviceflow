@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import "./OrganizationFoldersPanel.css";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Pencil, Archive, Users } from "lucide-react";
 
 type Employee = { id:string; full_name:string; is_active?:boolean };
