@@ -355,13 +355,13 @@ function AuthenticatedApp(){
     const targetUserId=(user.role==="admin"||user.permissions?.["team.availability.manage"])?(absenceTargetId||user.id):undefined;
     try{
       const result=await request("/team/absences",token,{method:"POST",body:JSON.stringify({...absenceDraft,targetUserId})});
-      setNotice(result.status==="approved"?"Отсутствие зарегистрировано":"Запрос отправлен руководителю на согласование");
+      setNotice(result.status==="approved"?(result.scheduleConflicts>0?`Отсутствие зарегистрировано. В этот период уже запланировано выездов: ${result.scheduleConflicts}. Проверьте и при необходимости переназначьте заявки.`:"Отсутствие зарегистрировано"):"Запрос отправлен руководителю на согласование");
       setAbsenceDraft({type:"vacation",startsOn:localDateInputValue(),endsOn:localDateInputValue(),note:""});
       await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось оформить отсутствие");}
   }
   async function reviewAbsence(id:string,decision:"approve"|"reject"){
-    try{await request("/team/absences/"+id+"/review",token,{method:"POST",body:JSON.stringify({decision})});setNotice(decision==="approve"?"Отсутствие согласовано":"Запрос отклонён");await loadData(token);}
+    try{const result=await request("/team/absences/"+id+"/review",token,{method:"POST",body:JSON.stringify({decision})});setNotice(decision==="approve"?(result.scheduleConflicts>0?`Отсутствие согласовано. В этот период уже запланировано выездов: ${result.scheduleConflicts}. Проверьте и при необходимости переназначьте заявки.`:"Отсутствие согласовано"):"Запрос отклонён");await loadData(token);}
     catch(err){setNotice(err instanceof Error?err.message:"Не удалось обработать запрос");}
   }
   async function cancelAbsence(id:string){
