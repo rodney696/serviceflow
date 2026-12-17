@@ -48,6 +48,7 @@ chmod 600 "$PACKAGE"
 (cd "$BACKUP_ROOT" && sha256sum "$(basename "$PACKAGE")" > "$(basename "$PACKAGE").sha256")
 chmod 600 "$PACKAGE.sha256"
 tar -tzf "$PACKAGE" >/dev/null
+bash "$ROOT/scripts/prune-backups.sh" --apply
 echo
 echo "Переносимый пакет создан: $PACKAGE"
 echo "Исходный commit: $COMMIT"
