@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS service_request_type_folders (
   FOREIGN KEY (request_type_id, organization_id)
     REFERENCES service_request_types(id, organization_id) ON DELETE CASCADE,
   FOREIGN KEY (folder_id, organization_id)
-    REFERENCES organization_folders(id, organization_id) ON DELETE RESTRICT
+    REFERENCES organization_folders(id, organization_id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS service_request_type_folders_folder_idx
