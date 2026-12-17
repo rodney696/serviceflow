@@ -366,7 +366,7 @@ if [[ "$1" == "compose" && "$2" == "exec" ]]; then echo "$PURGE_EPOCH"; exit 0; 
 exit 1
 MOCK
 chmod +x "$MOCK_BIN/docker"
-PATH="$MOCK_BIN:$PATH" PURGE_EPOCH="$purge_epoch" BACKUP_ROOT="$PURGE_TEST" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
+PATH="$MOCK_BIN:$PATH" PURGE_EPOCH="$purge_epoch" BACKUP_ROOT="$PURGE_TEST" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --keep-transfers 1 --keep-transfers-days 1 --apply >/dev/null
 [[ ! -d "$PURGE_TEST/serviceflow-$old_stamp-1" ]] || { echo "Pre-purge backup was not invalidated." >&2; exit 1; }
 [[ -d "$PURGE_TEST/serviceflow-$new_stamp-2" ]] || { echo "Post-purge backup was removed." >&2; exit 1; }
 [[ ! -f "$old_transfer" ]] || { echo "Pre-purge transfer package was not invalidated." >&2; exit 1; }
