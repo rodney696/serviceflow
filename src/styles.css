@@ -1858,3 +1858,70 @@ select:disabled{
   }
   .page-content>footer .demo-label{margin-left:0}
 }
+
+
+/* Unified ServiceFlow form controls: keep native controls visually consistent. */
+input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]),
+select,
+textarea{
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  min-height:44px;
+  box-sizing:border-box;
+  border:1px solid #e1e7f1;
+  border-radius:10px;
+  padding:10px 12px;
+  background:#fbfcff;
+  color:#263653;
+  font:inherit;
+  font-size:14px;
+  font-weight:400;
+  line-height:1.4;
+  box-shadow:none;
+  transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease;
+}
+textarea{
+  min-height:88px;
+  resize:vertical;
+}
+input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"])::placeholder,
+textarea::placeholder{
+  color:#9aa6b8;
+  opacity:1;
+}
+input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]):focus,
+select:focus,
+textarea:focus{
+  border-color:#8eaff4;
+  outline:0;
+  box-shadow:0 0 0 3px #477ff018;
+  background:#fff;
+}
+input:disabled,select:disabled,textarea:disabled{
+  background:#f4f6fa;
+  color:#8793a8;
+  cursor:not-allowed;
+}
+.searchbox input{
+  width:auto;
+  min-height:0;
+  border:0;
+  border-radius:0;
+  padding:0;
+  background:transparent;
+  font-size:12px;
+  box-shadow:none;
+  transition:none;
+}
+@media(max-width:700px){
+  input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]),
+  select,
+  textarea{
+    font-size:16px;
+  }
+}
+.permissions-modal .object-access-editor{
+  padding-left:0;
+  padding-right:0;
+}
