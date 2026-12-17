@@ -145,6 +145,10 @@ async function requireObjectInOrganization(req,res,next){
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток. Попробуйте позже." } });
 const setupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Лимит попыток первоначальной настройки исчерпан." } });
 const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Слишком много попыток смены пароля. Попробуйте позже." } });
+const publicRequestReadLimiter=rateLimit({windowMs:15*60*1000,limit:90,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"Слишком много запросов. Попробуйте позже."}});
+const publicRequestSubmitLimiter=rateLimit({windowMs:15*60*1000,limit:8,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"Слишком много отправок. Попробуйте позже."}});
+function newPublicRequestToken(){return randomBytes(32).toString("base64url");}
+
 
 app.get("/healthz", (_req, res) => {
   res.status(200).json({ status: "ok", service: "serviceflow-api" });
@@ -156,6 +160,104 @@ app.get("/readyz", async (_req, res) => {
 });
 
 // Backward-compatible readiness endpoint.
+
+// Public object request links are capabilities: the random token is the only public identifier.
+// Never return internal notes, responsible contacts, tickets, or organization structure here.
+async function findPublicRequestObject(token,client=query){
+  if(typeof token!=="string"||!/^[A-Za-z0-9_-]{40,60}$/.test(token))return null;
+  const result=await client(
+    `SELECT o.id,o.organization_id,o.name,o.address,o.public_description,o.customer_id,
+       org.name AS organization_name,
+       COALESCE(s.qr_beta_enabled,false) AS qr_enabled,
+       COALESCE(s.company_mobile_phone,'') AS company_mobile_phone,
+       COALESCE(s.company_landline_phone,'') AS company_landline_phone,
+       COALESCE(s.company_email,'') AS company_email,
+       COALESCE(s.dispatcher_mobile_phone,'') AS dispatcher_mobile_phone,
+       COALESCE(s.dispatcher_landline_phone,'') AS dispatcher_landline_phone,
+       COALESCE(s.dispatcher_email,'') AS dispatcher_email,
+       EXISTS(
+         SELECT 1 FROM contract_objects co
+         JOIN contracts c ON c.id=co.contract_id AND c.organization_id=co.organization_id
+         WHERE co.organization_id=o.organization_id AND co.object_id=o.id
+           AND c.status='active' AND c.start_date<=CURRENT_DATE AND c.end_date>=CURRENT_DATE
+           AND (c.terminated_at IS NULL OR c.terminated_at>CURRENT_DATE)
+       ) AS contract_active
+     FROM objects o
+     JOIN organizations org ON org.id=o.organization_id
+     LEFT JOIN organization_settings s ON s.organization_id=o.organization_id
+     WHERE o.public_request_token=$1 AND o.is_archived=false AND o.deleted_at IS NULL`,
+    [token]
+  );
+  return result.rows[0]||null;
+}
+app.get("/api/public/requests/:token",publicRequestReadLimiter,async(req,res)=>{
+  const object=await findPublicRequestObject(req.params.token);
+  if(!object||!object.qr_enabled)return res.status(404).json({error:"Публичная форма недоступна"});
+  res.set("Cache-Control","no-store");
+  res.json({
+    enabled:true,contractActive:object.contract_active,
+    object:{name:object.name,address:object.address||"",description:object.public_description||""},
+    organizationName:object.organization_name,
+    companyContacts:{mobilePhone:object.company_mobile_phone,landlinePhone:object.company_landline_phone,email:object.company_email},
+    dispatcherContacts:{mobilePhone:object.dispatcher_mobile_phone,landlinePhone:object.dispatcher_landline_phone,email:object.dispatcher_email}
+  });
+});
+app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)=>{
+  const parsed=z.object({
+    requesterName:z.string().trim().min(2).max(120),
+    requesterPhone:z.string().trim().min(5).max(50),
+    description:z.string().trim().min(5).max(5000),
+    reportedPriority:z.enum(["low","normal","high"]),
+    occurredOn:z.string().refine(isValidDateInput).optional()
+  }).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Заполните ФИО, телефон и описание проблемы"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const object=await findPublicRequestObject(req.params.token,(sql,params)=>client.query(sql,params));
+    if(!object||!object.qr_enabled){await client.query("ROLLBACK");return res.status(404).json({error:"Публичная форма недоступна"});}
+    if(!object.contract_active){await client.query("ROLLBACK");return res.status(409).json({error:"Договор обслуживания завершён. Приём заявок через эту форму временно недоступен. Для обращения свяжитесь с компанией или диспетчерской."});}
+    const responsible=await client.query(
+      `SELECT cc.full_name,cc.phone FROM object_responsibles r
+       JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
+       WHERE r.organization_id=$1 AND r.object_id=$2 AND cc.is_active=true
+       ORDER BY cc.full_name LIMIT 1`,
+      [object.organization_id,object.id]
+    );
+    const legacy=responsible.rowCount?null:await client.query(
+      "SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE id=$1 AND organization_id=$2",
+      [object.id,object.organization_id]
+    );
+    const contact=responsible.rows[0]||legacy?.rows[0]||{};
+    const reportedPriority=parsed.data.reportedPriority;
+    const internalPriority=reportedPriority==="low"?"low":"normal";
+    const reviewStatus=reportedPriority==="high"?"pending":"not_required";
+    const title=parsed.data.description.replace(/\\s+/g," ").slice(0,160);
+    const inserted=await client.query(
+      `INSERT INTO tickets(organization_id,object_id,title,description,status,priority,created_by,
+        requester_name,requester_phone,responsible_name,responsible_phone,source,occurred_on,
+        reported_priority,priority_review_status)
+       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12)
+       RETURNING id,number,created_at`,
+      [object.organization_id,object.id,title,parsed.data.description,internalPriority,
+       parsed.data.requesterName,parsed.data.requesterPhone,contact.full_name||null,contact.phone||null,
+       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus]
+    );
+    const ticket=inserted.rows[0];
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,NULL,'ticket.created_public','ticket',$2,$3)",
+      [object.organization_id,ticket.id,JSON.stringify({source:"public",reportedPriority,occurredOn:parsed.data.occurredOn||null})]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,$2,$3,'ticket',$4)",
+      [object.organization_id,reportedPriority==="high"?"Новая заявка: высокая срочность требует проверки":"Новая заявка через публичную ссылку",`Заявка №${ticket.number} · ${object.name}`,ticket.id]
+    );
+    await client.query("COMMIT");
+    res.status(201).json({created:true,number:ticket.number,receivedAt:ticket.created_at});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.get("/api/health", async (_req, res) => {
   try { await query("SELECT 1"); res.json({ status: "ok", service: "serviceflow-api" }); }
   catch { res.status(503).json({ status: "unavailable" }); }
