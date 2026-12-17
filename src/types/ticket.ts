@@ -10,6 +10,11 @@ export type Ticket = {
   planned_at?:string;
   deadline_at?:string;
   object_name?:string;
+  requester_name?:string;
+  requester_phone?:string;
+  responsible_contact_id?:string|null;
+  responsible_name?:string;
+  responsible_phone?:string;
   assignee_name?:string;
   assignee_id?:string;
   created_at:string;
