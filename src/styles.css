@@ -2061,3 +2061,9 @@ input:disabled,select:disabled,textarea:disabled{
 .customer-ungrouped>h3{margin:8px 4px 0;font-size:13px;color:#66758b}
 .customer-object-row small{font-size:11px;color:#66758b;overflow-wrap:anywhere}
 @media(max-width:640px){.customer-group-folder>summary{flex-wrap:wrap;padding:12px}.customer-folder-count{margin-left:auto}.customer-folder-actions{width:100%;padding-left:22px}.customer-folder-actions .claim-button{font-size:10px}}
+
+.ticket-contact-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.ticket-contact-details section{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid #e8edf5;border-radius:10px;background:#f8fafd;min-width:0}
+.ticket-contact-details b{font-size:11px;color:#52637b}
+.ticket-contact-details span{font-size:12px;color:#34445b;overflow-wrap:anywhere}
+@media(max-width:480px){.ticket-contact-details{grid-template-columns:1fr}}
