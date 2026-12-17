@@ -104,7 +104,7 @@ jobs:
         run: node scripts/smoke-test.js
       - name: Test self-host installer and backup safety
         run: |
-          bash -n install.sh scripts/configure-https.sh scripts/test-https-config.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/prune-backups.sh scripts/install-backup-schedule.sh scripts/create-transfer-package.sh scripts/restore-transfer-package.sh scripts/test-backup.sh
+          bash -n install.sh scripts/configure-https.sh scripts/test-https-config.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/prune-backups.sh scripts/install-backup-schedule.sh scripts/maintenance-cleanup.sh scripts/create-transfer-package.sh scripts/restore-transfer-package.sh scripts/test-backup.sh
           bash scripts/test-https-config.sh
           sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
