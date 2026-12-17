@@ -713,7 +713,7 @@ try{
   await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerTwo.token,expected:404});
   const departmentClaim=await call("/tickets/"+departmentTicket.id+"/claim",{method:"POST",token:workerOne.token,expected:200});
   assert.equal(departmentClaim.assignee_id,workerOne.user.id,"department member can claim a ticket from their department queue");
-  await call("/tickets/"+departmentTicket.id+"/assignee",{method:"PATCH",token:login.token,expected:400,body:{assigneeId:workerTwo.user.id}});
+  await call("/tickets/"+departmentTicket.id+"/assignee",{method:"PATCH",token:availabilityManagerAccepted.token,expected:400,body:{assigneeId:workerTwo.user.id}});
   const editedDepartmentTicket=await call("/tickets/"+departmentTicket.id,{method:"PATCH",token:login.token,body:{
     title:"CI department queue ticket updated",description:"The department route remains attached after editing",
     objectId:object.id,priority:"normal",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id,locationText:"Room 13"
