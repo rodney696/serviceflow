@@ -268,5 +268,25 @@ BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-t
   echo "Transfer package pruning deleted a package with an invalid checksum." >&2; exit 1;
 }
 
+# Verify the portable package layout and both checksum layers.
+PACK_WORK="$TMP/pack-work"
+PACK_DATA="$TMP/pack-data"
+PACK_EXTRACT="$TMP/pack-extract"
+mkdir -p "$PACK_WORK" "$PACK_DATA" "$PACK_EXTRACT"
+printf 'source archive\n' > "$PACK_WORK/source.tar"
+printf 'transfer manifest\n' > "$PACK_WORK/transfer-manifest.txt"
+printf 'database dump\n' > "$PACK_DATA/database.dump"
+printf 'uploads archive\n' > "$PACK_DATA/uploads.tar.gz"
+printf 'backup info\n' > "$PACK_DATA/backup-info.txt"
+(cd "$PACK_DATA" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+(cd "$PACK_WORK" && sha256sum source.tar transfer-manifest.txt > TRANSFER-SHA256SUMS)
+(cd "$PACK_DATA" && sha256sum database.dump uploads.tar.gz backup-info.txt SHA256SUMS | sed 's/  /  data-backup\//') >> "$PACK_WORK/TRANSFER-SHA256SUMS"
+tar -czf "$TMP/transfer-test.tar.gz" -C "$PACK_WORK" source.tar transfer-manifest.txt TRANSFER-SHA256SUMS \
+  -C "$PACK_DATA" --transform='s#^\(database.dump\|uploads.tar.gz\|backup-info.txt\|SHA256SUMS\)$#data-backup/\1#' \
+  database.dump uploads.tar.gz backup-info.txt SHA256SUMS
+tar -xzf "$TMP/transfer-test.tar.gz" -C "$PACK_EXTRACT"
+(cd "$PACK_EXTRACT" && sha256sum -c TRANSFER-SHA256SUMS)
+(cd "$PACK_EXTRACT/data-backup" && sha256sum -c SHA256SUMS)
+
 bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh"
 echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."
