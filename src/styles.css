@@ -1765,3 +1765,9 @@ button,input,select,textarea{
 .calendar-day-details>.calendar-back-button{
   margin-left:16px;
 }
+
+
+/* Give placeholder sections the same top breathing room as other content panels. */
+.page-content>.placeholder-panel{
+  margin-top:16px;
+}
