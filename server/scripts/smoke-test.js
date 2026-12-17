@@ -68,6 +68,11 @@ try{
 
   const slug="serviceflow";
   const password="x";
+  const querySetupTokenResponse=await fetch(base+"/setup/initialize?setupToken="+encodeURIComponent(setupToken),{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login:"admin",password})
+  });
+  assert.equal(querySetupTokenResponse.status,403,"setup token in the URL query string is ignored; the token must be sent in the POST body");
+  assert.match(querySetupTokenResponse.headers.get("cache-control")||"",/no-store/i,"setup responses are never cached");
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password}});
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
   await call("/setup/initialize",{method:"POST",expected:400,body:{login:"admin",password,setupToken,operatingMode:"unknown"}});
