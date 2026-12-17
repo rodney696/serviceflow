@@ -1928,3 +1928,66 @@ input:disabled,select:disabled,textarea:disabled{
   padding-left:0;
   padding-right:0;
 }
+
+
+/* Searchable suggestions for faster dispatcher data entry. */
+.sf-autocomplete{
+  position:relative;
+  width:100%;
+  min-width:0;
+}
+.sf-autocomplete>input,
+.sf-autocomplete>textarea{
+  display:block;
+  width:100%;
+}
+.sf-autocomplete-list{
+  position:absolute;
+  z-index:80;
+  top:calc(100% + 5px);
+  left:0;
+  right:0;
+  max-height:240px;
+  overflow-y:auto;
+  padding:5px;
+  border:1px solid #dfe6f1;
+  border-radius:11px;
+  background:#fff;
+  box-shadow:0 12px 30px rgba(31,48,78,.15);
+}
+.sf-autocomplete-option{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:3px;
+  width:100%;
+  min-width:0;
+  min-height:42px;
+  padding:9px 11px;
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  color:#263653;
+  text-align:left;
+  cursor:pointer;
+}
+.sf-autocomplete-option:hover,
+.sf-autocomplete-option.is-active{
+  background:#f0f5ff;
+}
+.sf-autocomplete-option>span{
+  width:100%;
+  overflow-wrap:anywhere;
+  font-size:13px;
+  font-weight:600;
+  line-height:1.35;
+}
+.sf-autocomplete-option>small{
+  color:#8793a8;
+  font-size:11px;
+  line-height:1.3;
+}
+@media(max-width:700px){
+  .sf-autocomplete-list{max-height:200px}
+  .sf-autocomplete-option{min-height:44px}
+}
