@@ -338,6 +338,7 @@ function AuthenticatedApp(){
   async function submitAbsence(event:FormEvent){
     event.preventDefault();
     if(absenceDraft.startsOn>absenceDraft.endsOn){setNotice("Дата начала не может быть позже даты окончания");return;}
+    if(!user)return;
     const targetUserId=(user.role==="admin"||user.permissions?.["team.availability.manage"])?(availabilityTargetId||user.id):undefined;
     try{
       const result=await request("/team/absences",token,{method:"POST",body:JSON.stringify({...absenceDraft,targetUserId})});
