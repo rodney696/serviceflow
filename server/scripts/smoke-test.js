@@ -630,6 +630,25 @@ try{
   }});
   const folderTree=await call("/organization/folders",{token:login.token});
   assert.ok(folderTree.items.some(folder=>folder.id===rootFolder.id),"employees can view their organization folder tree");
+  const folderMembershipDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await folderMembershipDb.query(
+      "UPDATE memberships SET is_active=false WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,workerOne.user.id]
+    );
+    const inactiveFolderTree=await call("/organization/folders",{token:login.token});
+    const inactiveRoot=inactiveFolderTree.items.find(folder=>folder.id===rootFolder.id);
+    assert.equal(inactiveRoot.members.some(member=>member.id===workerOne.user.id),false,"inactive organization memberships are excluded from folder members");
+    await call("/organization/folders/"+childFolder.id,{method:"PATCH",token:login.token,expected:400,body:{
+      name:"CI IT Support",memberIds:[workerOne.user.id],managerId:workerOne.user.id
+    }});
+  }finally{
+    await folderMembershipDb.query(
+      "UPDATE memberships SET is_active=true WHERE organization_id=$1 AND user_id=$2",
+      [initialized.organization.id,workerOne.user.id]
+    );
+    await folderMembershipDb.end();
+  }
   await call("/organization/folders/"+rootFolder.id,{method:"DELETE",token:login.token,expected:409});
   const updatedFolder=await call("/organization/folders/"+childFolder.id,{method:"PATCH",token:login.token,body:{
     name:"CI IT Support",memberIds:[workerTwo.user.id],managerId:workerTwo.user.id
