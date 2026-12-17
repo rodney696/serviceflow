@@ -88,7 +88,7 @@ function TeamSettingsDialog({ team, employees, token, onClose, onSaved }: {
         </div>
       </details>
       {team && selectedHistory.length > 0 && <details className="team-settings-group">
-        <summary>История состава <span>{selectedHistory.length}</span></summary>
+        <summary><span className="team-history-label">История состава</span><span>{selectedHistory.length}</span></summary>
         <div className="team-history-list">{selectedHistory.map((entry, index) => <div className="team-history-row" key={entry.id + entry.addedAt + index}>
           <b>{entry.fullName}</b>
           <span>В бригаде: {formatDate(entry.addedAt)} — {formatDate(entry.removedAt)}</span>
