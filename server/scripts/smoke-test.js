@@ -76,7 +76,7 @@ try{
   await call("/setup/initialize",{method:"POST",expected:409,body:{login:"admin",password,setupToken}});
 
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
-  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
+  const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password:"ServiceFlow-New-Password-2026!"}});
   assert.ok(login.token);
   const storageStats=await call("/settings/storage",{token:login.token});
   assert.ok(Number.isFinite(storageStats.usedPercent)&&storageStats.usedPercent>=0&&storageStats.usedPercent<=100,"admin storage monitor reports disk usage");
