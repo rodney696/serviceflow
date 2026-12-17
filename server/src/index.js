@@ -356,8 +356,11 @@ app.post("/api/setup/initialize", setupLimiter, async (req, res) => {
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(73190422)");
-    const count = await client.query("SELECT count(*)::int AS n FROM users");
-    if (count.rows[0].n > 0) {
+    // Setup is a one-time database bootstrap, not a user-count check.
+    // Keep it permanently closed once the first organization has been created,
+    // even if every user account is later removed.
+    const initialized = await client.query("SELECT EXISTS (SELECT 1 FROM organizations) AS done");
+    if (initialized.rows[0].done) {
       await client.query("ROLLBACK");
       return res.status(409).json({ error: "Первоначальная настройка уже выполнена" });
     }
