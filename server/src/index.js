@@ -1054,7 +1054,16 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
   const tickets=await query(
     `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
      FROM tickets WHERE organization_id=$1 AND object_id=$2
-       AND ($4::boolean OR assignee_id=$3 OR (status='new' AND assignee_id IS NULL))
+       AND (
+         $4::boolean OR assignee_id=$3 OR created_by=$3
+         OR (status='new' AND assignee_id IS NULL AND (
+           department_folder_id IS NULL
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=tickets.organization_id AND fm.folder_id=tickets.department_folder_id AND fm.user_id=$3)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=tickets.organization_id AND f.id=tickets.department_folder_id AND f.manager_id=$3)
+         ))
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=tickets.organization_id AND fm.folder_id=tickets.department_folder_id AND fm.user_id=$3)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=tickets.organization_id AND f.id=tickets.department_folder_id AND f.manager_id=$3)
+       )
      ORDER BY created_at DESC LIMIT 100`,
     [req.user.organization_id,req.params.id,req.user.id,hasTeamTicketAccess(req.user)]
   );
@@ -1330,7 +1339,16 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
   const result=await query(
     `WITH created AS (
        SELECT * FROM tickets WHERE organization_id=$1 AND created_at >= $2::date AND created_at < $3::date + interval '1 day'
-         AND ($6::boolean OR assignee_id=$5 OR (status='new' AND assignee_id IS NULL))
+         AND (
+           $6::boolean OR assignee_id=$5 OR created_by=$5
+           OR (status='new' AND assignee_id IS NULL AND (
+             department_folder_id IS NULL
+             OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=tickets.organization_id AND fm.folder_id=tickets.department_folder_id AND fm.user_id=$5)
+             OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=tickets.organization_id AND f.id=tickets.department_folder_id AND f.manager_id=$5)
+           ))
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=tickets.organization_id AND fm.folder_id=tickets.department_folder_id AND fm.user_id=$5)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=tickets.organization_id AND f.id=tickets.department_folder_id AND f.manager_id=$5)
+         )
          AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($1,$5,object_id))
      )
      SELECT
