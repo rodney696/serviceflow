@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { FileText, Archive, RefreshCw, ShieldAlert, Trash2, Pencil, X } from "lucide-react";
+import { FileText, Archive, RefreshCw, ShieldAlert, Trash2, Pencil, X, Download } from "lucide-react";
 
 type CustomerOption={id:string;name:string;objects?:{id:string;name:string;address?:string}[]};
 type ObjectOption={id:string;name:string;address?:string;customer_id?:string};
 type ContractRow={id:string;customer_id:string;customer_name:string;contract_number:string;start_date:string;end_date:string;status:string;calculated_status:string;notes?:string;objects:{id:string;name:string;address?:string}[]};
 type RequestFn=(path:string,token:string,options?:RequestInit)=>Promise<any>;
+type DownloadFn=(path:string,token:string)=>Promise<Response>;
 
 const statusLabels:Record<string,string>={pending:"Ожидает начала",active:"Действует",ending:"Скоро заканчивается",ended:"Завершён",terminated:"Расторгнут",renewed:"Продлён",draft:"Черновик"};
 
@@ -63,8 +64,8 @@ export function ContractsPanel({token,customers,objects,request,canManage}:{toke
   </section>;
 }
 
-export function RetentionPanel({token,request,canManage,canPurge,canConfigure}:{token:string;request:RequestFn;canManage:boolean;canPurge:boolean;canConfigure:boolean}){
-  const [items,setItems]=useState<any[]>([]);
+export function RetentionPanel({token,request,download,canManage,canPurge,canConfigure}:{token:string;request:RequestFn;download:DownloadFn;canManage:boolean;canPurge:boolean;canConfigure:boolean}){
+  const [items,setItems]=useState<any[]>([]);\n  const [exports,setExports]=useState<any[]>([]);
   const [error,setError]=useState("");
   const [selected,setSelected]=useState<any|null>(null);
   const [impact,setImpact]=useState<any|null>(null);
@@ -73,7 +74,7 @@ export function RetentionPanel({token,request,canManage,canPurge,canConfigure}:{
   const [force,setForce]=useState(false);
   const [busy,setBusy]=useState(false);
   const [policy,setPolicy]=useState({contract_retention_years:1,contract_auto_purge_enabled:true,backup_retention_count:3,backup_retention_days:30});
-  async function load(){try{const data=await request("/retention/customers",token);setItems(data.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить архив");}}
+  async function load(){try{const [data,exportData]=await Promise.all([request("/retention/customers",token),request("/retention/exports",token)]);setItems(data.items||[]);setExports(exportData.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить архив");}}\n  async function downloadArchive(path:string,fileName:string){try{const response=await download(path,token);if(!response.ok)throw new Error("Не удалось скачать архив");const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);}catch(e){setError(e instanceof Error?e.message:"Не удалось скачать архив");}}
   async function loadPolicy(){try{const data=await request("/settings/retention",token);setPolicy(data);}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить параметры хранения");}}
   async function savePolicy(){try{const data=await request("/settings/retention",token,{method:"PATCH",body:JSON.stringify({contractAutoPurgeEnabled:policy.contract_auto_purge_enabled,backupRetentionCount:policy.backup_retention_count,backupRetentionDays:policy.backup_retention_days})});setPolicy(data);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить параметры хранения");}}
   useEffect(()=>{void load();if(canConfigure)void loadPolicy();},[token,canConfigure]);
@@ -105,7 +106,7 @@ export function RetentionPanel({token,request,canManage,canPurge,canConfigure}:{
       <div className="contract-card-heading"><div><b>{item.name}</b><span>{item.contracts_count} договоров · {item.objects_count} объектов</span></div><span className={"contract-status status-"+(item.status||"active")}>{item.hold?"Защищено от удаления":item.status==="purge_due"?"Ожидает очистки":item.status==="retention"?"Архив · хранение":item.is_archived?"Архив":"Активен"}</span></div>
       {item.retention_until&&<p>Удаление после: <b>{new Date(item.retention_until).toLocaleDateString("ru-RU")}</b></p>}
       {item.hold_reason&&<small>Причина запрета: {item.hold_reason}</small>}
-      <div className="form-actions">{canManage&&<button className="secondary-action" type="button" onClick={()=>void toggleHold(item)}>{item.hold?"Снять запрет удаления":"Защитить от удаления"}</button>}<button className="secondary-action" type="button" onClick={()=>void preview(item)}>Предпросмотр очистки</button>{canPurge&&<button className="secondary-action danger-action" type="button" onClick={()=>void preview(item)}><Trash2 size={14}/> Принудительная очистка</button>}</div>
+      <div className="form-actions">{canManage&&<button className="secondary-action" type="button" onClick={()=>void toggleHold(item)}>{item.hold?"Снять запрет удаления":"Защитить от удаления"}</button>}<button className="secondary-action" type="button" onClick={()=>void downloadArchive("/retention/customers/"+item.id+"/export","ServiceFlow-customer-archive.tar.gz")}><Download size={14}/> Экспортировать</button><button className="secondary-action" type="button" onClick={()=>void preview(item)}>Предпросмотр очистки</button>{canPurge&&<button className="secondary-action danger-action" type="button" onClick={()=>void preview(item)}><Trash2 size={14}/> Принудительная очистка</button>}</div>
     </article>)}{items.length===0&&<div className="empty-state">Контрагенты пока не перешли в архив.</div>}</div>
     {selected&&impact&&<div className="modal-backdrop" onClick={()=>{setSelected(null);setImpact(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="purge-title" onClick={e=>e.stopPropagation()}>
       <div className="modal-head"><h2 id="purge-title">Предпросмотр окончательной очистки</h2><button type="button" aria-label="Закрыть" onClick={()=>{setSelected(null);setImpact(null);}}><X/></button></div>
