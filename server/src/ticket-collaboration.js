@@ -156,7 +156,7 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
      LEFT JOIN users to_user ON to_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
      LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
-       AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
+       AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred','ticket.updated')
        AND (
          $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
          OR (t.status='new' AND t.assignee_id IS NULL AND (
