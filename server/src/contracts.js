@@ -50,6 +50,32 @@ router.patch("/settings/retention", requireAuth, requirePermission("settings.man
   res.json(result.rows[0]);
 });
 
+
+async function readStorageStats(organizationId){
+  const stat=await fs.statfs(uploadRoot);
+  const blockSize=Number(stat.bsize);
+  const totalBytes=Number(stat.blocks)*blockSize;
+  const availableBytes=Number(stat.bavail)*blockSize;
+  const usedBytes=Math.max(0,totalBytes-availableBytes);
+  const [database,documents,exports]=await Promise.all([
+    query("SELECT pg_database_size(current_database())::bigint AS bytes"),
+    query("SELECT COALESCE(sum(file_size),0)::bigint AS bytes FROM object_documents WHERE organization_id=$1",[organizationId]),
+    query("SELECT COALESCE(sum(size_bytes),0)::bigint AS bytes FROM customer_exports WHERE organization_id=$1 AND expires_at>now()",[organizationId])
+  ]);
+  return {
+    totalBytes,availableBytes,usedBytes,
+    usedPercent:totalBytes>0?Math.round(usedBytes/totalBytes*100):0,
+    databaseBytes:Number(database.rows[0].bytes||0),
+    documentsBytes:Number(documents.rows[0].bytes||0),
+    customerExportsBytes:Number(exports.rows[0].bytes||0),
+    measuredAt:new Date().toISOString()
+  };
+}
+
+router.get("/settings/storage", requireAuth, requirePermission("settings.manage"), async (req,res) => {
+  res.json(await readStorageStats(req.user.organization_id));
+});
+
 router.get("/contracts", requireAuth, requirePermission("contracts.view"), async (req,res) => {
   const result = await query(
     `SELECT c.id,c.customer_id,c.contract_number,c.start_date,c.end_date,c.terminated_at,c.status,c.notes,c.created_at,c.updated_at,
@@ -684,6 +710,41 @@ async function processExpiredCustomerExports(){
   }catch(error){console.warn("Could not clean stale customer export work directories:",error.message);}
 }
 
+
+async function runStorageAlerts(){
+  const organizations=await query("SELECT id FROM organizations");
+  for(const organization of organizations.rows){
+    let stats;
+    try{stats=await readStorageStats(organization.id);}
+    catch(error){console.warn("ServiceFlow storage monitor unavailable:",error.message);continue;}
+    for(const threshold of [70,85,95]){
+      if(stats.usedPercent>=threshold){
+        const activated=await query(
+          `INSERT INTO storage_alert_state(organization_id,threshold_percent,active,last_triggered_at,last_percent)
+           VALUES($1,$2,true,now(),$3)
+           ON CONFLICT(organization_id,threshold_percent) DO UPDATE SET active=true,last_triggered_at=now(),last_percent=$3,updated_at=now()
+           WHERE storage_alert_state.active=false
+           RETURNING threshold_percent`,
+          [organization.id,threshold,stats.usedPercent]
+        );
+        if(activated.rowCount){
+          await query(
+            `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+             SELECT $1,m.user_id,'Заканчивается место на сервере',
+               'Использовано около '||$2||'% диска. Свободно '||round($3::numeric/1024/1024/1024,1)||' ГБ. Проверьте резервные копии, документы и Docker cache.',
+               'storage',$1,'system'
+             FROM memberships m WHERE m.organization_id=$1 AND m.role='admin' AND m.is_active=true`,
+            [organization.id,stats.usedPercent,stats.availableBytes]
+          );
+        }
+      }else if(stats.usedPercent<threshold-5){
+        await query("UPDATE storage_alert_state SET active=false,updated_at=now() WHERE organization_id=$1 AND threshold_percent=$2 AND active=true",
+          [organization.id,threshold]);
+      }
+    }
+  }
+}
+
 export async function runRetentionSweep(){
   await query(
     `WITH due AS (
@@ -771,6 +832,7 @@ export async function runRetentionSweep(){
   await processExpiredCustomerExports();
   await processExpiredTrash();
   await processTrashFileQueue();
+  await runStorageAlerts();
   return {purged,checked:due.rowCount};
 }
 
