@@ -120,7 +120,17 @@ function hasTeamProcurementAccess(user){
 async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
-     AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+     AND (
+       $5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL)
+       OR EXISTS (
+         SELECT 1 FROM organization_folder_members fm
+         WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4
+       )
+       OR EXISTS (
+         SELECT 1 FROM organization_folders f
+         WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4
+       )
+     )
      AND ($3='admin' OR t.object_id IS NULL
        OR serviceflow_can_access_object($2,$4,t.object_id))`,
     [req.params.id,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
@@ -550,17 +560,55 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
-      o.name AS object_name,u.full_name AS assignee_name
+      t.service_request_type_id,t.department_folder_id,
+      o.name AS object_name,u.full_name AS assignee_name,
+      srt.name AS service_request_type_name,sd.name AS service_direction_name,of.name AS department_folder_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
-     WHERE t.organization_id=$1 AND ($4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
-       AND ($3='admin' OR t.object_id IS NULL
-         OR serviceflow_can_access_object($1,$2,t.object_id))
+     LEFT JOIN service_request_types srt ON srt.id=t.service_request_type_id AND srt.organization_id=t.organization_id
+     LEFT JOIN service_directions sd ON sd.id=srt.direction_id AND sd.organization_id=t.organization_id
+     LEFT JOIN organization_folders of ON of.id=t.department_folder_id AND of.organization_id=t.organization_id
+     WHERE t.organization_id=$1 AND (
+       $4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL)
+       OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+       OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+     )
+       AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))
      ORDER BY t.created_at DESC LIMIT 200`,
     [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
   );
   res.json({items:result.rows});
 });
+
+async function resolveTicketRouting(db, organizationId, requestTypeId, folderId) {
+  if (!requestTypeId) {
+    if (folderId) return { error: "Сначала выберите вид обращения" };
+    return { requestTypeId: null, folderId: null };
+  }
+  const type = await db.query(
+    `SELECT id FROM service_request_types
+     WHERE id=$1 AND organization_id=$2 AND is_active=true
+       AND EXISTS (SELECT 1 FROM service_directions d WHERE d.id=direction_id AND d.organization_id=$2 AND d.is_active=true)`,
+    [requestTypeId, organizationId]
+  );
+  if (!type.rowCount) return { error: "Вид обращения не найден или находится в архиве" };
+  const allowed = await db.query(
+    `SELECT f.id FROM service_request_type_folders tf
+     JOIN organization_folders f ON f.id=tf.folder_id AND f.organization_id=tf.organization_id AND f.is_active=true
+     WHERE tf.organization_id=$1 AND tf.request_type_id=$2 ORDER BY f.sort_order,lower(f.name)`,
+    [organizationId, requestTypeId]
+  );
+  if (!allowed.rowCount) {
+    if (folderId) return { error: "Для этого вида обращения подразделение не настроено" };
+    return { requestTypeId, folderId: null };
+  }
+  if (folderId) {
+    if (!allowed.rows.some(row => row.id === folderId)) return { error: "Выбранное подразделение не выполняет этот вид обращения" };
+    return { requestTypeId, folderId };
+  }
+  if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id };
+  return { error: "Выберите подразделение, которое будет выполнять заявку" };
+}
 
 app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async (req,res) => {
   const parsed=z.object({
@@ -572,7 +620,9 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
     deadlineAt:z.string().datetime().optional().nullable(),
     requesterName:z.string().trim().min(2).max(120).optional(),
     requesterPhone:z.string().trim().max(50).optional(),
-    responsibleContactId:z.string().uuid().nullable().optional()
+    responsibleContactId:z.string().uuid().nullable().optional(),
+    serviceRequestTypeId:z.string().uuid().nullable().optional(),
+    departmentFolderId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
@@ -593,6 +643,8 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
       const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[objectCustomerId,req.user.organization_id]);
       if(!customerLock.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Контрагент уже удалён или проходит окончательную очистку"});}
     }
+    const routing=await resolveTicketRouting(client,req.user.organization_id,v.serviceRequestTypeId||null,v.departmentFolderId||null);
+    if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
     let responsible=null;
     if(v.responsibleContactId){
       const contact=await client.query(
@@ -614,15 +666,30 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
       if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
-      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone`,
-      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null]
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id`,
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId]
     );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
       [req.user.organization_id,req.user.id,result.rows[0].id]);
-    await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
-      [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
+    if(routing.folderId){
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
+         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3
+         FROM (
+           SELECT fm.user_id FROM organization_folder_members fm
+           WHERE fm.organization_id=$1 AND fm.folder_id=$4
+           UNION
+           SELECT f.manager_id FROM organization_folders f
+           WHERE f.organization_id=$1 AND f.id=$4 AND f.manager_id IS NOT NULL
+         ) recipients`,
+        [req.user.organization_id,`Заявка №${result.rows[0].number} · ${result.rows[0].title}`,result.rows[0].id,routing.folderId]
+      );
+    }else{
+      await client.query("INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,'Создана новая заявка',$2,'ticket',$3)",
+        [req.user.organization_id,result.rows[0].title,result.rows[0].id]);
+    }
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   }catch(error){
