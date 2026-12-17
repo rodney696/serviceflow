@@ -2601,7 +2601,16 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
          OR (n.entity_type='object' AND ($3='admin'
            OR serviceflow_can_access_object($1,$2,n.entity_id)))
          OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1
-           AND ($5::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+           AND (
+             $5::boolean OR t.assignee_id=$2 OR t.created_by=$2
+             OR (t.status='new' AND t.assignee_id IS NULL AND (
+               t.department_folder_id IS NULL
+               OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+               OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+             ))
+             OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+             OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+           )
            AND ($3='admin' OR t.object_id IS NULL
              OR serviceflow_can_access_object($1,$2,t.object_id))))
          OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($4::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$2) AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
@@ -2619,7 +2628,16 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
        OR (n.entity_type='object' AND ($4='admin'
          OR serviceflow_can_access_object($2,$3,n.entity_id)))
        OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
-         AND ($6::boolean OR t.assignee_id=$3 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND (
+           $6::boolean OR t.assignee_id=$3 OR t.created_by=$3
+           OR (t.status='new' AND t.assignee_id IS NULL AND (
+             t.department_folder_id IS NULL
+             OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$3)
+             OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$3)
+           ))
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$3)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$3)
+         )
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
        OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($5::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$3) AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
