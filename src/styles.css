@@ -2039,3 +2039,8 @@ input:disabled,select:disabled,textarea:disabled{
   .dashboard-trend-svg{height:190px}
   .dashboard-status-list,.dashboard-top-list{padding:13px}
 }
+
+/* Notification rows open their related record and are marked read on activation. */
+.notification-row[role="button"]{cursor:pointer}
+.notification-row[role="button"]:focus-visible{outline:2px solid #477be5;outline-offset:-2px}
+.notification-row .event-copy small{display:block;margin-top:5px;color:#7b879b;font-size:10px;line-height:1.4}
