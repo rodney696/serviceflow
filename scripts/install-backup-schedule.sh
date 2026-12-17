@@ -24,7 +24,7 @@ UMask=0077
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-ExecStart=/bin/bash -c 'bash scripts/backup.sh && bash scripts/prune-backups.sh --apply && bash scripts/maintenance-cleanup.sh --apply'
+ExecStart=/bin/bash -c "bash scripts/backup.sh && bash scripts/prune-backups.sh --apply && bash scripts/maintenance-cleanup.sh --apply"
 UNIT
 
 cat > /etc/systemd/system/serviceflow-backup.timer <<'UNIT'
