@@ -1412,6 +1412,10 @@ try{
     customerId:lifecycleCustomer.id,contractNumber:"CI-LIFECYCLE-001",startDate:"2026-01-01",endDate:"2099-12-31",objectIds:[]
   }});
   assert.ok(lifecycleContract.id,"contract is created for a customer");
+  const lifecycleSecondContract=await call("/contracts",{method:"POST",token:lifecycleToken,expected:201,body:{
+    customerId:lifecycleCustomer.id,contractNumber:"CI-LIFECYCLE-002",startDate:"2026-01-01",endDate:"2099-12-31",objectIds:[]
+  }});
+  assert.ok(lifecycleSecondContract.id,"a customer can have a second independent contract");
   assert.ok((await call("/contracts",{token:lifecycleToken})).items.some(item=>item.id===lifecycleContract.id),"contract appears in the contract list");
   const blockedForcePurge=await call("/retention/customers/"+lifecycleCustomer.id+"/purge",{
     method:"POST",token:lifecycleToken,expected:409,body:{
@@ -1421,12 +1425,17 @@ try{
   assert.equal(blockedForcePurge.reason,"active_contract","forced purge cannot bypass a current contract");
   assert.equal((await call("/customers",{token:lifecycleToken})).items.some(item=>item.id===lifecycleCustomer.id),true,"customer data remains intact while a contract is active");
   await call("/contracts/"+lifecycleContract.id+"/terminate",{method:"POST",token:lifecycleToken,body:{terminatedAt:lifecycleToday,reason:"CI retention test"}});
+  const archiveBlockedBySecondContract=await call("/retention/customers/"+lifecycleCustomer.id+"/archive",{
+    method:"POST",token:lifecycleToken,expected:409
+  });
+  assert.match(archiveBlockedBySecondContract.error,/действующим договором/i,"one expired contract does not archive a customer while another contract is active");
+  await call("/contracts/"+lifecycleSecondContract.id+"/terminate",{method:"POST",token:lifecycleToken,body:{terminatedAt:lifecycleToday,reason:"CI second contract retention test"}});
   await call("/retention/customers/"+lifecycleCustomer.id+"/archive",{method:"POST",token:lifecycleToken});
   const lifecycleArchive=(await call("/retention/customers",{token:lifecycleToken})).items.find(item=>item.id===lifecycleCustomer.id);
   assert.equal(lifecycleArchive.status,"retention","terminated customer enters the retention period");
   assert.equal(String(lifecycleArchive.retention_until).slice(0,10),lifecycleYearLater,"customer data is retained for one year after contract termination");
   const lifecyclePreview=await call("/retention/customers/"+lifecycleCustomer.id+"/purge-preview",{token:lifecycleToken});
-  assert.equal(lifecyclePreview.impact.contracts,1,"purge preview includes the contract");
+  assert.equal(lifecyclePreview.impact.contracts,2,"purge preview includes all contracts for the customer");
   const lifecyclePurge=await call("/retention/customers/"+lifecycleCustomer.id+"/purge",{method:"POST",token:lifecycleToken,body:{
     confirmationName:lifecycleCustomer.name,reason:"CI forced cleanup test",force:true
   }});
