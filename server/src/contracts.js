@@ -323,11 +323,40 @@ router.get("/retention/customers", requireAuth, requirePermission("retention.vie
       (SELECT count(*)::int FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id) AS objects_count,
       (SELECT count(*)::int FROM contracts ct WHERE ct.organization_id=c.organization_id AND ct.customer_id=c.id) AS contracts_count
      FROM customers c LEFT JOIN customer_retention r ON r.customer_id=c.id AND r.organization_id=c.organization_id
-     WHERE c.organization_id=$1 AND (r.status IS NOT NULL OR c.is_archived=true)
+     WHERE c.organization_id=$1
      ORDER BY r.retention_until NULLS LAST,c.name`,
     [req.user.organization_id]
   );
   res.json({items:result.rows});
+});
+
+router.post("/retention/customers/:id/archive", requireAuth, requirePermission("retention.manage"), async (req,res) => {
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const customer=await client.query("SELECT id,name FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
+    const blockers=await client.query(
+      "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND (status='draft' OR (status='active' AND end_date>=CURRENT_DATE)) LIMIT 1",
+      [req.user.organization_id,req.params.id]
+    );
+    if(blockers.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя архивировать контрагента с черновым или действующим договором"});}
+    await client.query("UPDATE customers SET is_archived=true,updated_at=now() WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+    await client.query(
+      `INSERT INTO customer_retention(organization_id,customer_id,status,retention_started_at,retention_until,archived_at)
+       VALUES($1,$2,'retention',CURRENT_DATE,(CURRENT_DATE+interval '1 year')::date,now())
+       ON CONFLICT(organization_id,customer_id) DO UPDATE SET status='retention',
+         retention_started_at=COALESCE(customer_retention.retention_started_at,CURRENT_DATE),
+         retention_until=COALESCE(customer_retention.retention_until,(CURRENT_DATE+interval '1 year')::date),
+         archived_at=COALESCE(customer_retention.archived_at,now()),updated_at=now()`,
+      [req.user.organization_id,req.params.id]
+    );
+    await client.query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,$4,'retention_started',$5)",
+      [req.user.organization_id,req.user.id,req.params.id,customer.rows[0].name,JSON.stringify({retentionMonths:12,manual:true})]);
+    await client.query("COMMIT");
+    res.json({archived:true,retentionMonths:12});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 router.patch("/retention/customers/:id/hold", requireAuth, requirePermission("retention.manage"), async (req,res) => {
