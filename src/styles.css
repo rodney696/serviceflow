@@ -2309,3 +2309,20 @@ input:disabled,select:disabled,textarea:disabled{
 .team-member-actions{margin-left:auto}
 .team-member-row .status{font-size:9px}
 @media(max-width:700px){.team-member-row{gap:8px;padding:12px}.team-member-copy{flex:1 1 calc(100% - 48px)}.team-member-statuses{margin-left:46px;justify-content:flex-start}.team-member-actions{margin-left:46px;justify-content:flex-start}.team-member-actions .claim-button{min-height:34px;padding:7px 10px}}
+
+
+/* Employee settings: grouped, collapsed sections keep the directory compact. */
+.employee-settings-modal{width:min(760px,calc(100vw - 28px));max-height:min(88vh,900px);overflow:auto}
+.employee-settings-group{border:1px solid #e8edf4;border-radius:12px;padding:13px 15px;margin-top:12px;background:#fff}
+.employee-settings-group>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:750;color:#26344d;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.employee-settings-group>summary::-webkit-details-marker{display:none}
+.employee-settings-group>summary:after{content:"+";font-size:18px;color:#718096;font-weight:500}
+.employee-settings-group[open]>summary:after{content:"−"}
+.employee-settings-group>p{font-size:12px;line-height:1.5;color:#68758d;margin:10px 0}
+.employee-settings-group h3{font-size:12px;margin:14px 0 8px}
+.employee-settings-group .availability-form{margin-top:12px}
+.employee-settings-group .employee-password-actions{border-top:1px solid #edf0f5;margin-top:14px;padding-top:12px;display:grid;gap:5px}
+.employee-settings-group .employee-password-actions p,.employee-settings-group .modal-hint{font-size:11px;color:#68758d;line-height:1.5}
+.employee-settings-group .primary-action,.employee-settings-group .secondary-action{width:auto;justify-self:start}
+.employee-settings-group .danger{border-color:#f0d2d2;color:#a33b3b}
+@media(max-width:640px){.employee-settings-modal{width:calc(100vw - 16px);max-height:calc(100dvh - 24px);padding:16px}.employee-settings-group{padding:12px}.employee-settings-group .primary-action,.employee-settings-group .secondary-action{width:100%}}
