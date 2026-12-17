@@ -1545,6 +1545,11 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
+  const priorityState=await query("SELECT source,reported_priority,priority FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!priorityState.rowCount)return res.status(404).json({error:"Заявка не найдена"});
+  if(priorityState.rows[0].source==="public"&&priorityState.rows[0].reported_priority==="high"&&priorityState.rows[0].priority!==v.priority){
+    return res.status(409).json({error:"Для изменения подтверждённого приоритета укажите причину в блоке проверки срочности заявки"});
+  }
   if(v.plannedAt&&v.deadlineAt&&new Date(v.deadlineAt)<new Date(v.plannedAt))return res.status(400).json({error:"Срок выполнения не может быть раньше планового выезда"});
   if(v.objectId){
     const object=await query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id))",
