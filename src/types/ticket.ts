@@ -21,6 +21,7 @@ export type Ticket = {
   service_direction_name?:string;
   department_folder_id?:string|null;
   department_folder_name?:string;
+  location_text?:string;
   requester_name?:string;
   requester_phone?:string;
   responsible_contact_id?:string|null;
