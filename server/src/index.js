@@ -121,7 +121,12 @@ async function requireTicketVisibility(req,res,next){
   const result=await query(
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND (
-       $5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL)
+       $5::boolean OR t.assignee_id=$4
+       OR (t.status='new' AND t.assignee_id IS NULL AND (
+         t.department_folder_id IS NULL
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4)
+       ))
        OR EXISTS (
          SELECT 1 FROM organization_folder_members fm
          WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4
@@ -569,7 +574,12 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      LEFT JOIN service_directions sd ON sd.id=srt.direction_id AND sd.organization_id=t.organization_id
      LEFT JOIN organization_folders department ON department.id=t.department_folder_id AND department.organization_id=t.organization_id
      WHERE t.organization_id=$1 AND (
-       $4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL)
+       $4::boolean OR t.assignee_id=$2
+       OR (t.status='new' AND t.assignee_id IS NULL AND (
+         t.department_folder_id IS NULL
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+       ))
        OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
        OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
      )
@@ -1542,6 +1552,18 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    const departmentAccess=await client.query(
+      `SELECT t.department_folder_id FROM tickets t
+       WHERE t.id=$1 AND t.organization_id=$2
+         AND (t.department_folder_id IS NULL
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$3)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$3))`,
+      [req.params.id,req.user.organization_id,req.user.id]
+    );
+    if(!departmentAccess.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(403).json({error:"Эта заявка находится в очереди другого подразделения"});
+    }
     const absence=await client.query(
       `SELECT a.id FROM staff_absences a
        JOIN tickets t ON t.id=$3 AND t.organization_id=a.organization_id
@@ -1589,7 +1611,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
   try{
     await client.query("BEGIN");
     const ticket=await client.query(
-      "SELECT id,status,assignee_id,object_id,planned_at FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      "SELECT id,status,assignee_id,object_id,planned_at,department_folder_id FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
       [req.params.id,req.user.organization_id]
     );
     if(!ticket.rowCount){
@@ -1607,8 +1629,8 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
     }
     if(parsed.data.assigneeId){
       const member=await client.query(
-        "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true AND (m.role='admin' OR (m.permissions @> '{\"tickets.view\":true}'::jsonb)) AND serviceflow_can_access_object($2,$1,$3)",
-        [parsed.data.assigneeId,req.user.organization_id,current.object_id]
+        "SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 AND m.organization_id=$2 AND m.is_active=true AND u.is_active=true AND (m.role='admin' OR (m.permissions @> '{\"tickets.view\":true}'::jsonb)) AND serviceflow_can_access_object($2,$1,$3) AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=$2 AND fm.folder_id=$4 AND fm.user_id=$1) OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=$2 AND f.id=$4 AND f.manager_id=$1) OR $5::boolean)",
+        [parsed.data.assigneeId,req.user.organization_id,current.object_id,current.department_folder_id,req.user.role==="admin"]
       );
       if(!member.rowCount){
         await client.query("ROLLBACK");
