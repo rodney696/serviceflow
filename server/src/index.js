@@ -879,7 +879,7 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
 
 app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at,o.updated_at,
+    `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.public_description,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at,o.updated_at,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'position',cc.position,'phone',cc.phone,'email',cc.email) ORDER BY cc.full_name)
          FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id
          WHERE r.organization_id=o.organization_id AND r.object_id=o.id), '[]'::jsonb) AS responsibles
