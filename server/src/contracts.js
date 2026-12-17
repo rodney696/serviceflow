@@ -65,7 +65,7 @@ router.get("/contracts", requireAuth, requirePermission("contracts.view"), async
         WHEN c.end_date<=CURRENT_DATE+30 THEN 'ending'
         ELSE 'active'
       END AS calculated_status
-     FROM contracts c JOIN customers cu ON cu.id=c.customer_id AND cu.organization_id=c.organization_id
+     FROM contracts c JOIN customers cu ON cu.id=c.customer_id AND cu.organization_id=c.organization_id AND cu.deleted_at IS NULL
      WHERE c.organization_id=$1
      ORDER BY c.end_date,c.contract_number`,
     [req.user.organization_id]
@@ -358,7 +358,7 @@ router.get("/retention/customers", requireAuth, requirePermission("retention.vie
       (SELECT count(*)::int FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id) AS objects_count,
       (SELECT count(*)::int FROM contracts ct WHERE ct.organization_id=c.organization_id AND ct.customer_id=c.id) AS contracts_count
      FROM customers c LEFT JOIN customer_retention r ON r.customer_id=c.id AND r.organization_id=c.organization_id
-     WHERE c.organization_id=$1
+     WHERE c.organization_id=$1 AND c.deleted_at IS NULL
      ORDER BY r.retention_until NULLS LAST,c.name`,
     [req.user.organization_id]
   );
