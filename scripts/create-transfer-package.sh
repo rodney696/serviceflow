@@ -45,6 +45,8 @@ chmod 600 "$WORK"/*
 PACKAGE="$BACKUP_ROOT/serviceflow-transfer-$STAMP.tar.gz"
 tar -czf "$PACKAGE" -C "$WORK" .
 chmod 600 "$PACKAGE"
+(cd "$BACKUP_ROOT" && sha256sum "$(basename "$PACKAGE")" > "$(basename "$PACKAGE").sha256")
+chmod 600 "$PACKAGE.sha256"
 tar -tzf "$PACKAGE" >/dev/null
 echo
 echo "Переносимый пакет создан: $PACKAGE"
