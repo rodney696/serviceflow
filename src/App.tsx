@@ -605,19 +605,23 @@ function AuthenticatedApp(){
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отметить уведомление прочитанным");}
   }
   async function openNotification(item:Notice){
-    if(!item.read_at)await markNotificationRead(item.id);
+    // Open the destination first. A notification must remain unread if its target
+    // is not available in the current client state or the destination cannot be opened.
+    let destinationOpened=false;
     if(item.entity_type==="ticket"&&item.entity_id){
       const ticket=tickets.find(row=>row.id===item.entity_id);
-      if(ticket){await openTicket(ticket);return;}
-      setActive("Заявки");return;
-    }
-    if(item.entity_type==="object"&&item.entity_id){
+      if(ticket){await openTicket(ticket);destinationOpened=true;}
+      else setActive("Заявки");
+    }else if(item.entity_type==="object"&&item.entity_id){
       const object=objects.find(row=>row.id===item.entity_id);
-      if(object){await openObject(object);return;}
-      setActive("Контрагенты");return;
+      if(object){await openObject(object);destinationOpened=true;}
+      else setActive("Контрагенты");
+    }else if(item.entity_type==="maintenance_plan"){
+      setActive("Обслуживание");destinationOpened=true;
+    }else if(item.entity_type==="procurement"){
+      setActive("Закупки");destinationOpened=true;
     }
-    if(item.entity_type==="maintenance_plan"){setActive("Обслуживание");return;}
-    if(item.entity_type==="procurement"){setActive("Закупки");return;}
+    if(destinationOpened&&!item.read_at)await markNotificationRead(item.id);
   }
   async function assignTicket(assigneeId:string){
     if(!selectedTicket||assigningTicketId===selectedTicket.id)return;
