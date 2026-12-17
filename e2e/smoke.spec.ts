@@ -149,7 +149,7 @@ test("первый запуск, вход, создание заявки, ком
   await page.getByRole("button", { name: "Главная" }).click();
   const dashboardTicket = page.getByRole("button", { name: new RegExp("^Открыть заявку №.*" + ticketTitle + "$") });
   await expect(dashboardTicket).toBeVisible();
-  await expect(dashboardTicket).toContainText("В работе");
+  await expect(dashboardTicket.locator("xpath=ancestor::tr")).toContainText("В работе");
 
   // A shared notification remains unread until its linked ticket has actually opened.
   await page.getByRole("button", { name: "Уведомления" }).click();
@@ -157,7 +157,9 @@ test("первый запуск, вход, создание заявки, ком
   await expect(claimNotification).toBeVisible();
   await expect(claimNotification).toContainText("Непрочитано");
   await claimNotification.click();
-  await expect(page.getByRole("dialog").getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
+  const openedNotificationTicket = page.getByRole("dialog");
+  await expect(openedNotificationTicket.getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
+  await expect(openedNotificationTicket.getByText(ticketTitle, { exact: true })).toBeVisible();
   await expect(claimNotification).toContainText("Прочитано");
 
   // An employee can request vacation; a manager can approve it and the result is visible to the employee.
