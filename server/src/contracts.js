@@ -508,13 +508,14 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
         await client.query("ROLLBACK");return {skipped:"retention_not_due"};
       }
     }
-    if(!force){
-      const active=await client.query(
-        "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND (status='draft' OR (status='active' AND end_date>=CURRENT_DATE)) LIMIT 1",
-        [organizationId,customerId]
-      );
-      if(active.rowCount){await client.query("ROLLBACK");return {skipped:"active_contract"};}
-    }
+    // Forced purge may bypass the one-year retention deadline, but it must never
+    // bypass a current or draft contract. The customer row is locked above, so
+    // contract creation using its foreign key cannot race this protection check.
+    const active=await client.query(
+      "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND (status='draft' OR (status='active' AND end_date>=CURRENT_DATE)) LIMIT 1",
+      [organizationId,customerId]
+    );
+    if(active.rowCount){await client.query("ROLLBACK");return {skipped:"active_contract"};}
     // Lock parent rows before export so new tickets, comments and documents cannot appear after the snapshot.
     const objects=await client.query("SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
     objectIds=objects.rows.map(row=>row.id);
