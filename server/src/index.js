@@ -465,6 +465,29 @@ app.patch("/api/settings/contacts",requireAuth,async(req,res)=>{
   finally{client.release();}
 });
 
+app.get("/api/settings/qr",requireAuth,async(req,res)=>{
+  if(req.user.role!=="admin")return res.status(403).json({error:"QR beta может настраивать только администратор"});
+  await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+  const result=await query("SELECT qr_beta_enabled FROM organization_settings WHERE organization_id=$1",[req.user.organization_id]);
+  res.json({enabled:result.rows[0]?.qr_beta_enabled===true});
+});
+app.patch("/api/settings/qr",requireAuth,async(req,res)=>{
+  if(req.user.role!=="admin")return res.status(403).json({error:"QR beta может настраивать только администратор"});
+  const parsed=z.object({enabled:z.boolean()}).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите состояние QR beta"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    await client.query("UPDATE organization_settings SET qr_beta_enabled=$1,updated_at=now() WHERE organization_id=$2",[parsed.data.enabled,req.user.organization_id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,'organization',$1,$4)",
+      [req.user.organization_id,req.user.id,parsed.data.enabled?"qr.beta_enabled":"qr.beta_disabled",JSON.stringify({enabled:parsed.data.enabled})]);
+    await client.query("COMMIT");
+    res.json({enabled:parsed.data.enabled});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
   const parsed=z.object({modules:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
@@ -786,6 +809,59 @@ app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.
   finally{client.release();}
 });
 
+
+app.get("/api/objects/:id/public-link",requireAuth,requirePermission("objects.edit"),async(req,res)=>{
+  const settings=await query("SELECT qr_beta_enabled FROM organization_settings WHERE organization_id=$1",[req.user.organization_id]);
+  if(settings.rows[0]?.qr_beta_enabled!==true)return res.status(409).json({error:"Сначала включите QR beta в настройках"});
+  const result=await query("SELECT id,public_request_token FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND deleted_at IS NULL AND ($3='admin' OR serviceflow_can_access_object($2,$4,id))",
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]);
+  if(!result.rowCount)return res.status(404).json({error:"Объект не найден"});
+  res.json({token:result.rows[0].public_request_token||null});
+});
+app.post("/api/objects/:id/public-link",requireAuth,requirePermission("objects.edit"),async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const settings=await client.query("SELECT qr_beta_enabled FROM organization_settings WHERE organization_id=$1 FOR UPDATE",[req.user.organization_id]);
+    if(settings.rows[0]?.qr_beta_enabled!==true){await client.query("ROLLBACK");return res.status(409).json({error:"Сначала включите QR beta в настройках"});}
+    const object=await client.query("SELECT id,public_request_token FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND deleted_at IS NULL AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) FOR UPDATE",
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]);
+    if(!object.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    const token=object.rows[0].public_request_token||newPublicRequestToken();
+    if(!object.rows[0].public_request_token)await client.query("UPDATE objects SET public_request_token=$1,updated_at=now() WHERE id=$2 AND organization_id=$3",[token,req.params.id,req.user.organization_id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.public_link_created','object',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({created:!object.rows[0].public_request_token})]);
+    await client.query("COMMIT");
+    res.status(201).json({token});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+app.post("/api/objects/:id/public-link/rotate",requireAuth,requirePermission("objects.edit"),async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const settings=await client.query("SELECT qr_beta_enabled FROM organization_settings WHERE organization_id=$1 FOR UPDATE",[req.user.organization_id]);
+    if(settings.rows[0]?.qr_beta_enabled!==true){await client.query("ROLLBACK");return res.status(409).json({error:"Сначала включите QR beta в настройках"});}
+    const object=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND deleted_at IS NULL AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) FOR UPDATE",
+      [req.params.id,req.user.organization_id,req.user.role,req.user.id]);
+    if(!object.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
+    const token=newPublicRequestToken();
+    await client.query("UPDATE objects SET public_request_token=$1,updated_at=now() WHERE id=$2 AND organization_id=$3",[token,req.params.id,req.user.organization_id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.public_link_rotated','object',$3,'{}'::jsonb)",
+      [req.user.organization_id,req.user.id,req.params.id]);
+    await client.query("COMMIT");
+    res.json({token});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+app.delete("/api/objects/:id/public-link",requireAuth,requirePermission("objects.edit"),async(req,res)=>{
+  const result=await query("UPDATE objects SET public_request_token=NULL,updated_at=now() WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) RETURNING id",
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id]);
+  if(!result.rowCount)return res.status(404).json({error:"Объект не найден"});
+  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'object.public_link_revoked','object',$3,'{}'::jsonb)",
+    [req.user.organization_id,req.user.id,req.params.id]);
+  res.json({revoked:true});
+});
 
 app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
