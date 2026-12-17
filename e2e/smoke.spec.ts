@@ -128,6 +128,54 @@ test("первый запуск, вход, создание заявки, ком
   await employeePage.getByLabel("Пароль").fill("browser-test-employee-password");
   await employeePage.getByRole("button", { name: "Принять приглашение" }).click();
   await expect(employeePage.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+  // Object ownership is a separate, time-bounded assignment from ticket execution.
+  const assignmentFixture = await page.evaluate(async () => {
+    const token = sessionStorage.getItem("sf-token") || "";
+    const headers = { "Content-Type": "application/json", Authorization: "Bearer " + token };
+    const [meResponse, usersResponse] = await Promise.all([
+      fetch("/api/auth/me", { headers }),
+      fetch("/api/users", { headers })
+    ]);
+    if (!meResponse.ok || !usersResponse.ok) throw new Error("Unable to load users for object assignment test");
+    const me = await meResponse.json();
+    const users = await usersResponse.json();
+    const employee = (users.items || []).find((user: any) => user.username === "${employeeLogin}");
+    if (!employee) throw new Error("Invited employee was not found");
+    const customerName = "E2E заказчик " + Date.now();
+    const customerResponse = await fetch("/api/customers", {
+      method: "POST", headers, body: JSON.stringify({ name: customerName })
+    });
+    if (!customerResponse.ok) throw new Error("Unable to create assignment test customer: " + await customerResponse.text());
+    const customer = await customerResponse.json();
+    const objectName = "E2E объект " + Date.now();
+    const objectResponse = await fetch("/api/objects", {
+      method: "POST", headers,
+      body: JSON.stringify({ name: objectName, address: "Тестовый адрес", customerId: customer.id, staffUserIds: [employee.id] })
+    });
+    if (!objectResponse.ok) throw new Error("Unable to create assignment test object: " + await objectResponse.text());
+    return { customerName, objectName, adminName: me.fullName, employeeName: employee.full_name };
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Контрагенты", exact: true }).click();
+  const assignmentCustomer = page.locator(".customer-card").filter({ hasText: assignmentFixture.customerName });
+  await expect(assignmentCustomer).toBeVisible();
+  await assignmentCustomer.getByRole("button", { name: "Открыть объект" }).click();
+  const assignmentObjectDialog = page.getByRole("dialog");
+  await expect(assignmentObjectDialog.getByRole("heading", { name: assignmentFixture.objectName })).toBeVisible();
+  await expect(assignmentObjectDialog.locator(".object-staff-current")).toContainText(assignmentFixture.employeeName);
+  const assignmentEditor = assignmentObjectDialog.locator(".object-staff-editor");
+  await assignmentEditor.locator("summary").click();
+  await assignmentEditor.locator("label.permission-option").filter({ hasText: assignmentFixture.employeeName }).locator('input[type="checkbox"]').uncheck();
+  await assignmentEditor.locator("label.permission-option").filter({ hasText: assignmentFixture.adminName }).locator('input[type="checkbox"]').check();
+  await assignmentEditor.getByRole("button", { name: "Сохранить закрепление" }).click();
+  await expect(assignmentObjectDialog.locator(".object-staff-current")).toContainText(assignmentFixture.adminName);
+  const assignmentHistory = assignmentObjectDialog.locator(".object-staff-history");
+  await assignmentHistory.locator("summary").click();
+  await expect(assignmentHistory).toContainText(assignmentFixture.employeeName);
+  await expect(assignmentHistory).toContainText("Закрепление завершено");
+  await expect(assignmentHistory).toContainText(assignmentFixture.adminName);
+  await assignmentObjectDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
 
   // The invited employee claims the unassigned ticket and starts the work.
   await employeePage.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
