@@ -216,6 +216,107 @@ router.get("/retention/exports/:id/download", requireAuth, requirePermission("re
   res.download(absolute,"ServiceFlow-customer-archive.tar.gz");
 });
 
+
+router.get("/trash", requireAuth, requirePermission("trash.view"), async (req,res) => {
+  const result=await query(
+    `SELECT t.id,t.entity_type,t.entity_id,t.payload,
+      COALESCE(t.payload->>'name',t.payload->>'original_name',t.entity_type) AS display_name,
+      t.deleted_at,t.purge_after,u.full_name AS deleted_by
+     FROM trash_items t LEFT JOIN users u ON u.id=t.deleted_by
+     WHERE t.organization_id=$1 AND t.restored_at IS NULL AND t.purged_at IS NULL
+     ORDER BY t.deleted_at DESC LIMIT 500`,
+    [req.user.organization_id]
+  );
+  res.json({items:result.rows});
+});
+
+router.post("/trash/:id/restore", requireAuth, requirePermission("trash.restore"), async (req,res) => {
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      "SELECT * FROM trash_items WHERE id=$1 AND organization_id=$2 AND restored_at IS NULL AND purged_at IS NULL FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!found.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Запись в корзине не найдена"});}
+    const item=found.rows[0];
+    if(item.entity_type==="customer_group"){
+      const restored=await client.query("UPDATE customer_groups SET deleted_at=NULL,updated_at=now() WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL RETURNING id,name",
+        [item.entity_id,req.user.organization_id]);
+      if(!restored.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Папку нельзя восстановить: запись уже отсутствует"});}
+    }else if(item.entity_type==="object_document"){
+      const document=await client.query("SELECT storage_key FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",
+        [item.entity_id,req.user.organization_id]);
+      if(!document.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Документ уже удалён вместе с объектом или отсутствует"});}
+      const absolute=path.resolve(uploadRoot,document.rows[0].storage_key);
+      if(!isInside(uploadRoot,absolute)){await client.query("ROLLBACK");return res.status(400).json({error:"Некорректный путь документа"});}
+      const stat=await fs.lstat(absolute).catch(()=>null);
+      if(!stat?.isFile()||stat.isSymbolicLink()){await client.query("ROLLBACK");return res.status(409).json({error:"Файл документа отсутствует; восстановление невозможно"});}
+      await client.query("UPDATE object_documents SET deleted_at=NULL WHERE id=$1 AND organization_id=$2",[item.entity_id,req.user.organization_id]);
+    }else{
+      await client.query("ROLLBACK");return res.status(400).json({error:"Этот тип записи пока нельзя восстановить из корзины"});
+    }
+    await client.query("UPDATE trash_items SET restored_at=now() WHERE id=$1",[item.id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'trash.item_restored',$3,$4,$5)",
+      [req.user.organization_id,req.user.id,item.entity_type,item.entity_id,JSON.stringify({trashItemId:item.id})]);
+    await client.query("COMMIT");
+    res.json({restored:true,id:item.id});
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(error.code==="23505")return res.status(409).json({error:"Нельзя восстановить: папка с таким названием уже существует"});
+    throw error;
+  }finally{client.release();}
+});
+
+async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=false,confirmationName=null}){
+  const client=await pool.connect();
+  let documentPath=null;
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      "SELECT * FROM trash_items WHERE id=$1 AND organization_id=$2 AND restored_at IS NULL AND purged_at IS NULL FOR UPDATE",
+      [trashId,organizationId]
+    );
+    if(!found.rowCount){await client.query("ROLLBACK");return {skipped:"not_found"};}
+    const item=found.rows[0];
+    const displayName=item.payload?.name||item.payload?.original_name||item.entity_type;
+    if(!automatic&&confirmationName!==displayName){await client.query("ROLLBACK");return {skipped:"confirmation_mismatch"};}
+    if(item.entity_type==="customer_group"){
+      await client.query("DELETE FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",[item.entity_id,organizationId]);
+    }else if(item.entity_type==="object_document"){
+      const doc=await client.query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL RETURNING storage_key",[item.entity_id,organizationId]);
+      if(doc.rowCount)documentPath=path.resolve(uploadRoot,doc.rows[0].storage_key);
+    }else{
+      await client.query("ROLLBACK");return {skipped:"unsupported_entity"};
+    }
+    await client.query("UPDATE trash_items SET purged_at=now() WHERE id=$1",[item.id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'trash.item_purged',$3,$4,$5)",
+      [organizationId,actorId,item.entity_type,item.entity_id,JSON.stringify({trashItemId:item.id,automatic})]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+  if(documentPath&&isInside(uploadRoot,documentPath)){
+    await fs.unlink(documentPath).catch(error=>{if(error.code!=="ENOENT")console.warn("Could not remove purged document:",error.message);});
+  }
+  return {purged:true};
+}
+
+router.delete("/trash/:id", requireAuth, requirePermission("trash.purge"), async (req,res) => {
+  const parsed=z.object({confirmationName:z.string().trim().min(1).max(255)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Введите название записи для подтверждения"});
+  const result=await purgeTrashItem({organizationId:req.user.organization_id,trashId:req.params.id,actorId:req.user.id,confirmationName:parsed.data.confirmationName});
+  if(result.skipped)return res.status(409).json({error:result.skipped==="confirmation_mismatch"?"Название записи не совпадает":"Запись в корзине недоступна"});
+  res.json(result);
+});
+
+async function processExpiredTrash(){
+  const due=await query("SELECT id,organization_id FROM trash_items WHERE restored_at IS NULL AND purged_at IS NULL AND purge_after<=now() ORDER BY purge_after LIMIT 100");
+  for(const item of due.rows){
+    try{await purgeTrashItem({organizationId:item.organization_id,trashId:item.id,automatic:true});}
+    catch(error){console.error("ServiceFlow automatic trash purge failed:",item.id,error.message);}
+  }
+}
+
 router.get("/retention/customers", requireAuth, requirePermission("retention.view"), async (req,res) => {
   const result=await query(
     `SELECT c.id,c.name,c.legal_name,c.is_archived,r.status,r.retention_started_at,r.retention_until,r.hold,r.hold_reason,r.archived_at,r.purge_due_at,
@@ -582,6 +683,7 @@ export async function runRetentionSweep(){
   }
   await processPurgeFileQueue();
   await processExpiredCustomerExports();
+  await processExpiredTrash();
   return {purged,checked:due.rowCount};
 }
 
