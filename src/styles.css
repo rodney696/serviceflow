@@ -1861,7 +1861,7 @@ select:disabled{
 
 
 /* Unified ServiceFlow form controls: keep native controls visually consistent. */
-input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
 select,
 textarea{
   width:100%;
@@ -1885,12 +1885,12 @@ textarea{
   min-height:88px;
   resize:vertical;
 }
-input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"])::placeholder,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"])::placeholder,
 textarea::placeholder{
   color:#9aa6b8;
   opacity:1;
 }
-input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]):focus,
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]):focus,
 select:focus,
 textarea:focus{
   border-color:#8eaff4;
@@ -1915,7 +1915,7 @@ input:disabled,select:disabled,textarea:disabled{
   transition:none;
 }
 @media(max-width:700px){
-  input:not([type="checkbox]):not([type="radio]):not([type="file]):not([type="hidden]):not([type="range"]),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
   select,
   textarea{
     font-size:16px;
