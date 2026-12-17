@@ -325,7 +325,7 @@ app.get("/api/health", async (_req, res) => {
 });
 
 app.get("/api/setup/status", async (_req,res) => {
-  const result=await query("SELECT EXISTS(SELECT 1 FROM users) AS initialized");
+  const result=await query("SELECT EXISTS(SELECT 1 FROM organizations) AS initialized");
   res.json({initialized:result.rows[0].initialized});
 });
 
