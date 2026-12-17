@@ -2357,3 +2357,140 @@ input:disabled,select:disabled,textarea:disabled{
 .team-settings-modal .modal-head p{margin:5px 0 0;color:#7a879b;font-size:11px}
 .team-settings-fields textarea{border:1px solid #e2e8f2;border-radius:9px;padding:10px 12px;font:inherit;font-weight:400;color:#34435f;outline-color:#80a5f2}
 .team-settings-actions .primary-action{width:auto}
+
+
+/* Consistent action sizing and spacing across the application */
+.primary-action,
+.secondary-action,
+.claim-button{
+  min-height:38px;
+  height:38px;
+  padding:0 14px;
+  border-radius:9px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  font-size:13px!important;
+  font-weight:600;
+  line-height:1.2;
+  vertical-align:middle;
+}
+.primary-action.compact,
+.secondary-action.compact,
+.claim-button.compact{
+  min-height:38px;
+  height:38px;
+  padding:0 12px;
+}
+.form-actions,
+.panel-actions,
+.customer-folder-actions,
+.maintenance-row-actions,
+.team-panel-actions{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.form-actions>*,
+.panel-actions>*,
+.customer-folder-actions>*{
+  margin:0!important;
+}
+.customer-card{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:18px;
+  border-radius:14px;
+}
+.customer-card-head{
+  align-items:flex-start;
+  gap:12px;
+}
+.customer-card-head>div{
+  min-width:0;
+  flex:1 1 220px;
+}
+.customer-card>.claim-button{
+  align-self:flex-start;
+  margin:0!important;
+}
+.customer-columns{
+  gap:20px;
+  margin-top:4px;
+  padding-top:16px;
+}
+.customer-columns section{
+  min-width:0;
+}
+.customer-object-row{
+  gap:5px;
+  padding:11px 0;
+}
+.customer-object-row .claim-button{
+  align-self:flex-start;
+  margin-top:5px!important;
+}
+.customer-contact-form{
+  display:grid;
+  gap:12px;
+  margin-top:4px;
+  padding:16px;
+}
+.customer-group-content{
+  display:grid;
+  gap:14px;
+  padding:0 14px 14px;
+}
+.contract-scope-summary{
+  display:grid;
+  gap:4px;
+  padding:11px 13px;
+  border:1px solid #e5ebf3;
+  border-radius:10px;
+  background:#f8faff;
+  color:#42516d;
+}
+.contract-scope-summary span{font-size:13px;font-weight:650}
+.contract-scope-summary small,.contract-scope-warning{
+  color:#8793a8;
+  font-size:12px;
+  line-height:1.45;
+}
+.contract-scope-warning{
+  margin:10px 0;
+  padding:12px;
+  border:1px solid #f1dfb8;
+  border-radius:10px;
+  background:#fffaf0;
+  color:#89652c;
+}
+.object-detail-modal .contracts-panel{
+  display:grid;
+  gap:12px;
+  padding:0;
+  border:0;
+  background:transparent;
+}
+.object-detail-modal .contracts-panel>.panel-head{
+  min-height:42px;
+  height:auto;
+  padding:0 0 10px;
+}
+.object-detail-modal .contracts-editor{
+  padding:14px;
+}
+@media(max-width:640px){
+  .primary-action,.secondary-action,.claim-button{
+    min-height:40px;
+    height:40px;
+    padding:0 12px;
+  }
+  .customer-card{padding:14px}
+  .customer-columns{grid-template-columns:minmax(0,1fr);gap:14px}
+  .customer-card-head{flex-wrap:wrap}
+  .customer-card-head>.status{margin-left:0}
+  .object-detail-modal .contracts-editor{padding:12px}
+}
