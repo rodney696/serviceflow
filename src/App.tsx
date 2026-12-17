@@ -867,7 +867,7 @@ function AuthenticatedApp(){
       if(employee.role==="admin")return true;
       if(employee.permissions?.["tickets.view"]!==true)return false;
       return !folder||memberIds.has(employee.id)||employee.id===selectedTicket?.assignee_id;
-    }).sort((a,b)=>{const rank=(id:string)=>{const status=teamWorkload.find(person=>person.id===id)?.availability_status;return status==="available"?0:status==="busy"?1:status==="unavailable"?2:3;};const availabilityOrder=rank(a.id)-rank(b.id);if(availabilityOrder!==0)return availabilityOrder;const aLoad=teamWorkload.find(person=>person.id===a.id)?.active??Number.MAX_SAFE_INTEGER;const bLoad=teamWorkload.find(person=>person.id===b.id)?.active??Number.MAX_SAFE_INTEGER;return aLoad-bLoad||String(a.full_name||"").localeCompare(String(b.full_name||"ru");});
+    }).sort((a,b)=>{const rank=(id:string)=>{const status=teamWorkload.find(person=>person.id===id)?.availability_status;return status==="available"?0:status==="busy"?1:status==="unavailable"?2:3;};const availabilityOrder=rank(a.id)-rank(b.id);if(availabilityOrder!==0)return availabilityOrder;const aLoad=teamWorkload.find(person=>person.id===a.id)?.active??Number.MAX_SAFE_INTEGER;const bLoad=teamWorkload.find(person=>person.id===b.id)?.active??Number.MAX_SAFE_INTEGER;return aLoad-bLoad||String(a.full_name||"").localeCompare(String(b.full_name||""),"ru");});
   },[employees,teamWorkload,departmentFolders,selectedTicket?.department_folder_id,selectedTicket?.assignee_id]);
   const now=new Date();
   const today=new Date(now);today.setHours(0,0,0,0);
