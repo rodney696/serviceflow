@@ -1389,17 +1389,21 @@ try{
     assert.equal(directUserEvent.rows[0].details.role,"employee","the direct user creation history records the assigned role");
   }finally{await directUserAuditDb.end();}
 
+  const lifecycleDate=new Date();
+  const lifecycleToday=lifecycleDate.toISOString().slice(0,10);
+  lifecycleDate.setUTCFullYear(lifecycleDate.getUTCFullYear()+1);
+  const lifecycleYearLater=lifecycleDate.toISOString().slice(0,10);
   const lifecycleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI lifecycle customer",legalName:"CI Lifecycle LLC"}});
   const lifecycleContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:lifecycleCustomer.id,contractNumber:"CI-LIFECYCLE-001",startDate:"2026-01-01",endDate:"2099-12-31",objectIds:[]
   }});
   assert.ok(lifecycleContract.id,"contract is created for a customer");
   assert.ok((await call("/contracts",{token:login.token})).items.some(item=>item.id===lifecycleContract.id),"contract appears in the contract list");
-  await call("/contracts/"+lifecycleContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:"2026-12-17",reason:"CI retention test"}});
+  await call("/contracts/"+lifecycleContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:lifecycleToday,reason:"CI retention test"}});
   await call("/retention/customers/"+lifecycleCustomer.id+"/archive",{method:"POST",token:login.token});
   const lifecycleArchive=(await call("/retention/customers",{token:login.token})).items.find(item=>item.id===lifecycleCustomer.id);
   assert.equal(lifecycleArchive.status,"retention","terminated customer enters the retention period");
-  assert.equal(String(lifecycleArchive.retention_until).slice(0,10),"2027-12-17","customer data is retained for one year after contract termination");
+  assert.equal(String(lifecycleArchive.retention_until).slice(0,10),lifecycleYearLater,"customer data is retained for one year after contract termination");
   const lifecyclePreview=await call("/retention/customers/"+lifecycleCustomer.id+"/purge-preview",{token:login.token});
   assert.equal(lifecyclePreview.impact.contracts,1,"purge preview includes the contract");
   const lifecyclePurge=await call("/retention/customers/"+lifecycleCustomer.id+"/purge",{method:"POST",token:login.token,body:{
