@@ -642,6 +642,9 @@ try{
   const archivedFolders=await call("/organization/folders?includeInactive=1",{token:login.token});
   assert.equal(archivedFolders.items.find(folder=>folder.id===rootFolder.id)?.is_active,false,"admin can inspect archived folders");
 
+  const serviceFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI Service Desk",memberIds:[workerOne.user.id],managerId:workerOne.user.id
+  }});
   const serviceDirection=await call("/services/directions",{method:"POST",token:login.token,expected:201,body:{
     name:"IT Support",description:"Internal IT requests",color:"#2563eb",sortOrder:10
   }});
@@ -651,21 +654,25 @@ try{
   }});
   const serviceType=await call("/services/request-types",{method:"POST",token:login.token,expected:201,body:{
     directionId:serviceDirection.id,name:"Printer issue",description:"Printer setup or repair",
-    requiresObject:true,requiresLocation:true,defaultTeamId:null,sortOrder:5
+    requiresObject:true,requiresLocation:true,defaultTeamId:null,folderIds:[serviceFolder.id],sortOrder:5
   }});
   assert.equal(serviceType.requires_object,true,"request type can require an object");
   assert.equal(serviceType.requires_location,true,"request type can require a room or location");
   const serviceCatalog=await call("/services/catalog",{token:login.token});
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
+  assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
   await call("/services/directions",{method:"POST",token:workerOne.token,expected:403,body:{
     name:"Unauthorized direction"
   }});
   const updatedServiceType=await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{
-    name:"Printer and scanner issue",requiresLocation:false
+    name:"Printer and scanner issue",requiresLocation:false,folderIds:[]
   }});
   assert.equal(updatedServiceType.name,"Printer and scanner issue","admin can edit request type configuration");
   assert.equal(updatedServiceType.requires_location,false,"admin can change required location fields");
+  const catalogAfterFolderRemoval=await call("/services/catalog",{token:login.token});
+  const updatedListedType=catalogAfterFolderRemoval.items.find(item=>item.id===serviceDirection.id).request_types[0];
+  assert.deepEqual(updatedListedType.folders,[],"department links can be cleared from a request type");
   await call("/services/directions/"+serviceDirection.id,{method:"PATCH",token:login.token,body:{isActive:false}});
   const activeServiceCatalog=await call("/services/catalog",{token:login.token});
   assert.equal(activeServiceCatalog.items.some(item=>item.id===serviceDirection.id),false,"archived service directions are hidden from regular catalog");
