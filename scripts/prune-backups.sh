@@ -91,7 +91,7 @@ stamp_to_epoch(){
 # Only invalidate them after a verified post-purge backup exists.
 LAST_PURGE_EPOCH=""
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-  LAST_PURGE_EPOCH="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT floor(extract(epoch from max(created_at)))::bigint FROM data_purge_audit WHERE action = \\$\\$purged\\$\\$"' 2>/dev/null | tr -d '\r' || true)"
+  LAST_PURGE_EPOCH="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT floor(extract(epoch from max(created_at)))::bigint FROM data_purge_audit WHERE action = chr(112)||chr(117)||chr(114)||chr(103)||chr(101)||chr(100)"' 2>/dev/null | tr -d '\r' || true)"
 fi
 [[ "$LAST_PURGE_EPOCH" =~ ^[0-9]+$ ]] || LAST_PURGE_EPOCH=""
 POST_PURGE_BACKUP_FOUND=0
