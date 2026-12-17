@@ -404,8 +404,28 @@ app.patch("/api/auth/password", requireAuth, passwordLimiter, async (req,res) =>
 
 app.get("/api/settings",requireAuth,async(req,res)=>{
   await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
-  const result=await query("SELECT o.name AS organization_name,s.modules,s.updated_at FROM organization_settings s JOIN organizations o ON o.id=s.organization_id WHERE s.organization_id=$1",[req.user.organization_id]);
+  const result=await query("SELECT o.name AS organization_name,s.modules,s.operating_mode,s.updated_at FROM organization_settings s JOIN organizations o ON o.id=s.organization_id WHERE s.organization_id=$1",[req.user.organization_id]);
   res.json(result.rows[0]);
+});
+
+
+app.patch("/api/settings/operating-mode",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
+  const parsed=z.object({operatingMode:z.enum(["internal","service_provider","hybrid"])}).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Выберите режим работы организации"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    const result=await client.query(
+      "UPDATE organization_settings SET operating_mode=$1,updated_at=now() WHERE organization_id=$2 RETURNING operating_mode,updated_at",
+      [parsed.data.operatingMode,req.user.organization_id]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'organization.operating_mode_updated','organization',$3,$4)",
+      [req.user.organization_id,req.user.id,req.user.organization_id,JSON.stringify({operatingMode:result.rows[0].operating_mode})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 app.get("/api/settings/contacts",requireAuth,async(req,res)=>{
