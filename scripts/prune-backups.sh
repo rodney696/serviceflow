@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
 KEEP=3
 TRANSFER_KEEP=1
@@ -81,6 +82,47 @@ if (("${#valid[@]}" > 0)); then
   mapfile -t valid < <(printf '%s\n' "${valid[@]}" | sort)
 fi
 
+stamp_to_epoch(){
+  local stamp="$1"
+  date -u -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s 2>/dev/null || printf '0'
+}
+
+# After data is purged, old full backups and transfer packages must not retain it forever.
+# Only invalidate them after a verified post-purge backup exists.
+LAST_PURGE_EPOCH=""
+if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+  LAST_PURGE_EPOCH="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT floor(extract(epoch from max(created_at)))::bigint FROM data_purge_audit WHERE action = \\$\\$purged\\$\\$"' 2>/dev/null | tr -d '\r' || true)"
+fi
+[[ "$LAST_PURGE_EPOCH" =~ ^[0-9]+$ ]] || LAST_PURGE_EPOCH=""
+POST_PURGE_BACKUP_FOUND=0
+if [[ -n "$LAST_PURGE_EPOCH" ]]; then
+  for dir in "${valid[@]}"; do
+    name="$(basename "$dir")"
+    backup_epoch="$(stamp_to_epoch "${name#serviceflow-}")"
+    if (( backup_epoch >= LAST_PURGE_EPOCH )); then POST_PURGE_BACKUP_FOUND=1; break; fi
+  done
+fi
+if [[ -n "$LAST_PURGE_EPOCH" && "$POST_PURGE_BACKUP_FOUND" -eq 1 ]]; then
+  retained=()
+  for dir in "${valid[@]}"; do
+    name="$(basename "$dir")"
+    backup_epoch="$(stamp_to_epoch "${name#serviceflow-}")"
+    if (( backup_epoch < LAST_PURGE_EPOCH )); then
+      if (( APPLY )); then
+        echo "Удаляю проверенную копию, созданную до окончательной очистки данных: $dir"
+        rm -rf --one-file-system -- "$dir"
+      else
+        echo "Кандидат на удаление (содержит данные до очистки): $dir"
+      fi
+    else
+      retained+=("$dir")
+    fi
+  done
+  valid=("${retained[@]}")
+elif [[ -n "$LAST_PURGE_EPOCH" ]]; then
+  echo "Есть окончательная очистка данных, но проверенной копии после неё пока нет; старые копии сохраняются."
+fi
+
 echo "Каталог копий: $BACKUP_ROOT"
 echo "Проверенных копий: ${#valid[@]}"
 echo "Копий с ошибками (сохраняются для ручной проверки): ${#invalid[@]}"
@@ -116,6 +158,19 @@ for archive in "${transfer_candidates[@]}"; do
      ! (cd "$BACKUP_ROOT" && sha256sum --status -c "$base.sha256"); then
     transfer_invalid+=("$archive")
     continue
+  fi
+  if [[ -n "$LAST_PURGE_EPOCH" && "$POST_PURGE_BACKUP_FOUND" -eq 1 ]]; then
+    package_stamp="${base#serviceflow-transfer-}"
+    package_epoch="$(stamp_to_epoch "$package_stamp")"
+    if (( package_epoch < LAST_PURGE_EPOCH )); then
+      if (( APPLY )); then
+        echo "Удаляю пакет переноса, созданный до окончательной очистки данных: $archive"
+        rm -f -- "$archive" "$sidecar"
+      else
+        echo "Кандидат на удаление (пакет содержит данные до очистки): $archive"
+      fi
+      continue
+    fi
   fi
   transfer_valid+=("$archive")
 done
