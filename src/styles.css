@@ -2112,3 +2112,15 @@ input:disabled,select:disabled,textarea:disabled{
 .storage-overview small{color:var(--muted,#667085);font-size:12px}
 .storage-warning{margin:0;padding:9px 11px;border-radius:8px;background:#fff4e5;color:#8a4b08;font-size:13px}
 @media(max-width:600px){.storage-overview-stats{grid-template-columns:1fr}}
+
+.company-contacts-settings{border-bottom:1px solid #edf0f6}
+.company-contacts-settings .panel-title{display:flex;align-items:center;gap:9px}
+.company-contacts-settings .panel-title svg{width:18px;height:18px;color:#5278c9}
+.company-contacts-settings .panel-title h3{margin:0;font-size:14px;color:#34435e}
+.company-contact-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:14px;border:1px solid #edf0f6;border-radius:12px;background:#fcfdff}
+.company-contact-group h4{grid-column:1/-1;margin:0;color:#42516d;font-size:12px}
+.company-contact-group label{display:grid;gap:6px;color:#596780;font-size:11px}
+.company-contact-group label span{display:flex;align-items:center;gap:6px}
+.company-contact-group label input{width:100%;min-width:0}
+.company-contacts-settings form{display:grid;gap:12px}
+@media(max-width:600px){.company-contact-group{grid-template-columns:minmax(0,1fr)}}
