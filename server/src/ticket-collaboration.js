@@ -363,9 +363,9 @@ router.post("/team/absences", requireAuth, async (req, res) => {
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
          SELECT $1,m.user_id,$2,$3,'staff_absence',$4,'team'
          FROM memberships m
-         WHERE m.organization_id=$1 AND m.is_active=true AND m.user_id<>$5
+         WHERE m.organization_id=$1 AND m.is_active=true AND m.user_id<>$6
            AND (m.role='admin' OR m.permissions @> '{"team.availability.manage":true}'::jsonb)`,
-        [req.user.organization_id,v.type==="sick_leave"?"Сообщение о больничном":"Отсутствие сотрудника зарегистрировано",
+        [req.user.organization_id,targetUserId,v.type==="sick_leave"?"Сообщение о больничном":"Отсутствие сотрудника зарегистрировано",
          `Период: ${v.startsOn} — ${v.endsOn}`,inserted.rows[0].id,targetUserId]
       );
     }
