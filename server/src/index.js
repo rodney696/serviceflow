@@ -394,9 +394,54 @@ async function resolveCustomerDepartment(client, organizationId, customerId, dep
   return result.rows[0].id;
 }
 
+
+app.get("/api/customer-groups", requireAuth, requirePermission("objects.view"), async (req,res) => {
+  const result=await query(
+    `SELECT g.id,g.name,count(c.id)::int AS customer_count
+     FROM customer_groups g
+     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false
+       AND ($2='admin' OR NOT EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false)
+         OR EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false AND serviceflow_can_access_object($1,$3,o.id)))
+     WHERE g.organization_id=$1 AND ($2='admin' OR EXISTS (
+       SELECT 1 FROM customers c2 WHERE c2.organization_id=g.organization_id AND c2.group_id=g.id AND c2.is_archived=false
+         AND (NOT EXISTS (SELECT 1 FROM objects o2 WHERE o2.organization_id=c2.organization_id AND o2.customer_id=c2.id AND o2.is_archived=false)
+           OR EXISTS (SELECT 1 FROM objects o2 WHERE o2.organization_id=c2.organization_id AND o2.customer_id=c2.id AND o2.is_archived=false AND serviceflow_can_access_object($1,$3,o2.id)))
+     ))
+     GROUP BY g.id,g.name ORDER BY lower(g.name)`,
+    [req.user.organization_id,req.user.role,req.user.id]
+  );
+  res.json({items:result.rows});
+});
+app.post("/api/customer-groups", requireAuth, requirePermission("objects.create"), async (req,res) => {
+  const parsed=z.object({name:z.string().trim().min(2).max(120)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите название папки"});
+  const result=await query("INSERT INTO customer_groups(organization_id,name) VALUES($1,$2) RETURNING id,name",[req.user.organization_id,parsed.data.name]);
+  res.status(201).json({...result.rows[0],customer_count:0});
+});
+app.patch("/api/customer-groups/:id", requireAuth, requirePermission("customers.edit"), async (req,res) => {
+  const parsed=z.object({name:z.string().trim().min(2).max(120)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите название папки"});
+  const result=await query("UPDATE customer_groups SET name=$1,updated_at=now() WHERE id=$2 AND organization_id=$3 RETURNING id,name",[parsed.data.name,req.params.id,req.user.organization_id]);
+  if(!result.rowCount)return res.status(404).json({error:"Папка не найдена"});
+  res.json(result.rows[0]);
+});
+app.delete("/api/customer-groups/:id", requireAuth, requirePermission("customers.edit"), async (req,res) => {
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const group=await client.query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!group.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Папка не найдена"});}
+    await client.query("UPDATE customers SET group_id=NULL,updated_at=now() WHERE organization_id=$1 AND group_id=$2",[req.user.organization_id,req.params.id]);
+    await client.query("DELETE FROM customer_groups WHERE organization_id=$1 AND id=$2",[req.user.organization_id,req.params.id]);
+    await client.query("COMMIT");
+    res.json({success:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.get("/api/customers", requireAuth, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
-    `SELECT c.id,c.name,c.legal_name,c.inn,c.phone,c.email,c.address,c.notes,c.created_at,
+    `SELECT c.id,c.name,c.legal_name,c.inn,c.phone,c.email,c.address,c.notes,c.group_id,cg.name AS group_name,c.created_at,
        (SELECT count(*)::int FROM objects o
         WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
           AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))) AS objects_count,
@@ -409,12 +454,12 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
          FROM customer_departments d WHERE d.organization_id=c.organization_id AND d.customer_id=c.id
        ), '[]'::jsonb) AS departments,
        COALESCE((
-         SELECT jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'address',o.address,'department_name',d.name) ORDER BY d.name NULLS FIRST,o.name)
+         SELECT jsonb_agg(jsonb_build_object('id',o.id,'name',o.name,'address',o.address,'department_name',d.name,'responsibles',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'phone',cc.phone) ORDER BY cc.full_name) FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=o.organization_id AND r.object_id=o.id),'[]'::jsonb)) ORDER BY d.name NULLS FIRST,o.name)
          FROM objects o LEFT JOIN customer_departments d ON d.id=o.department_id AND d.organization_id=o.organization_id
          WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false
            AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
        ), '[]'::jsonb) AS objects
-     FROM customers c
+     FROM customers c LEFT JOIN customer_groups cg ON cg.id=c.group_id AND cg.organization_id=c.organization_id
      WHERE c.organization_id=$1 AND c.is_archived=false
        AND (
          $2='admin'
@@ -435,13 +480,14 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
 });
 
 app.post("/api/customers", requireAuth, requirePermission("objects.create"), async (req,res) => {
-  const parsed=z.object({name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(240).optional(),inn:z.string().trim().max(20).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),address:z.string().trim().max(500).optional(),notes:z.string().max(10000).optional()}).safeParse(req.body);
+  const parsed=z.object({name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(240).optional(),inn:z.string().trim().max(20).optional(),phone:z.string().trim().max(50).optional(),email:z.string().trim().email().max(254).optional().or(z.literal("")),address:z.string().trim().max(500).optional(),notes:z.string().max(10000).optional(),groupId:z.string().uuid().nullable().optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
   const v=parsed.data;
+  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const result=await client.query("INSERT INTO customers(organization_id,name,legal_name,inn,phone,email,address,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at",[req.user.organization_id,v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null]);
+    const result=await client.query("INSERT INTO customers(organization_id,name,legal_name,inn,phone,email,address,notes,group_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,name,legal_name,inn,phone,email,address,notes,group_id,created_at",[req.user.organization_id,v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,v.groupId||null]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.created','customer',$3,$4)",
       [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({name:result.rows[0].name})]);
     await client.query("COMMIT");
@@ -462,29 +508,31 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
     phone:z.string().trim().max(50).optional(),
     email:z.string().trim().email().max(254).optional().or(z.literal("")),
     address:z.string().trim().max(500).optional(),
-    notes:z.string().max(10000).optional()
+    notes:z.string().max(10000).optional(),
+    groupId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
   const v=parsed.data,client=await pool.connect();
+  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
   try{
     await client.query("BEGIN");
     const result=await client.query(
-      `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,updated_at=now()
-       WHERE id=$8 AND organization_id=$9 AND is_archived=false
+      `UPDATE customers SET name=$1,legal_name=$2,inn=$3,phone=$4,email=$5,address=$6,notes=$7,group_id=$8,updated_at=now()
+       WHERE id=$9 AND organization_id=$10 AND is_archived=false
          AND (
-           $10='admin'
+           $11='admin'
            OR EXISTS (
              SELECT 1 FROM objects o
              WHERE o.organization_id=customers.organization_id AND o.customer_id=customers.id AND o.is_archived=false
-               AND serviceflow_can_access_object($9,$11,o.id)
+               AND serviceflow_can_access_object($10,$12,o.id)
            )
            OR NOT EXISTS (
              SELECT 1 FROM objects o
              WHERE o.organization_id=customers.organization_id AND o.customer_id=customers.id AND o.is_archived=false
            )
          )
-       RETURNING id,name,legal_name,inn,phone,email,address,notes,created_at,updated_at`,
-      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
+       RETURNING id,name,legal_name,inn,phone,email,address,notes,group_id,created_at,updated_at`,
+      [v.name,v.legalName||null,v.inn||null,v.phone||null,v.email||null,v.address||null,v.notes||null,v.groupId||null,req.params.id,req.user.organization_id,req.user.role,req.user.id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заказчик не найден"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'customer.updated','customer',$3,$4)",
