@@ -171,7 +171,7 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
     }
     if(value.objectIds.length){
       const objects=await client.query(
-        "SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_archived=false",
+        "SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 AND id=ANY($3::uuid[]) AND is_archived=false AND deleted_at IS NULL",
         [req.user.organization_id,value.customerId,[...new Set(value.objectIds)]]
       );
       if(objects.rowCount!==new Set(value.objectIds).size){
