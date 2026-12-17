@@ -1582,6 +1582,45 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   finally{client.release();}
 });
 
+app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+  const parsed=z.object({
+    priority:z.enum(["low","normal","high","critical"]),
+    reason:z.string().trim().min(2).max(1000)
+  }).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Выберите приоритет и укажите причину решения"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const current=await client.query(
+      "SELECT id,priority,reported_priority,priority_review_status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
+    if(current.rows[0].reported_priority!=="high"){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Эта заявка не ожидает проверки высокой срочности"});
+    }
+    const result=await client.query(
+      `UPDATE tickets SET priority=$1,priority_review_status='reviewed',
+         priority_reviewed_by=$2,priority_reviewed_at=now(),priority_review_reason=$3,updated_at=now()
+       WHERE id=$4 AND organization_id=$5
+       RETURNING id,priority,priority_review_status,priority_reviewed_by,priority_reviewed_at,priority_review_reason`,
+      [parsed.data.priority,req.user.id,parsed.data.reason,req.params.id,req.user.organization_id]
+    );
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.priority_reviewed','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({fromPriority:current.rows[0].priority,toPriority:parsed.data.priority,reportedPriority:current.rows[0].reported_priority,reason:parsed.data.reason})]
+    );
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category) VALUES($1,NULL,'Проверена срочность заявки',$2,'ticket',$3,'ticket_status')",
+      [req.user.organization_id,"Заявка №"+req.params.id+": приоритет подтверждён диспетчером",req.params.id]
+    );
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"]),
