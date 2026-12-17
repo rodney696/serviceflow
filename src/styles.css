@@ -2185,3 +2185,6 @@ input:disabled,select:disabled,textarea:disabled{
 .object-public-qr img{width:148px;height:148px;object-fit:contain;image-rendering:pixelated}
 .object-public-qr span{font-size:13px;font-weight:650;color:#354158;max-width:180px;line-height:1.45}
 @media(max-width:600px){.object-public-qr{align-items:flex-start;flex-direction:column}.object-public-qr img{width:180px;height:180px}}
+
+.public-ticket-origin{display:grid;gap:4px;padding:10px 12px;border:1px solid #dce5f4;background:#f6f8fc;border-radius:10px;color:#4b5c77;font-size:12px}
+.public-ticket-origin strong{color:#9a5a08;font-size:12px}
