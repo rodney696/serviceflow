@@ -699,19 +699,38 @@ router.post("/retention/customers/:id/purge", requireAuth, requirePermission("re
 
 
 async function processExpiredCustomerExports(){
-  const expired=await query("SELECT id,archive_path FROM customer_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 50");
+  const expired=await query("SELECT id FROM customer_exports WHERE expires_at<=now() ORDER BY expires_at LIMIT 50");
+  const realRoot=await fs.realpath(uploadRoot);
   for(const item of expired.rows){
-    const target=path.resolve(uploadRoot,item.archive_path);
-    if(!isInside(uploadRoot,target)){
-      await query("UPDATE customer_exports SET last_error='Unsafe archive path' WHERE id=$1",[item.id]);
-      continue;
-    }
+    const client=await pool.connect();
     try{
+      await client.query("BEGIN");
+      const record=await client.query("SELECT id,organization_id,customer_id,customer_name,archive_path FROM customer_exports WHERE id=$1 AND expires_at<=now() FOR UPDATE",[item.id]);
+      if(!record.rowCount){await client.query("COMMIT");continue;}
+      const target=path.resolve(uploadRoot,record.rows[0].archive_path);
+      if(!isInside(uploadRoot,target)){
+        await client.query("UPDATE customer_exports SET last_error='Unsafe archive path' WHERE id=$1",[item.id]);
+        await client.query("COMMIT");
+        continue;
+      }
+      const realTarget=await fs.realpath(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      const stat=await fs.lstat(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      if((realTarget&&!isInside(realRoot,realTarget))||stat?.isSymbolicLink()){
+        await client.query("UPDATE customer_exports SET last_error='Archive path is not a regular file inside upload root' WHERE id=$1",[item.id]);
+        await client.query("COMMIT");
+        continue;
+      }
       await fs.rm(target,{force:true});
-      await query("DELETE FROM customer_exports WHERE id=$1",[item.id]);
+      await client.query("DELETE FROM customer_exports WHERE id=$1",[item.id]);
+      await client.query(
+        "INSERT INTO data_purge_audit(organization_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,'purged',$4)",
+        [record.rows[0].organization_id,record.rows[0].customer_id,record.rows[0].customer_name,JSON.stringify({customerExportExpired:true,exportId:item.id})]
+      );
+      await client.query("COMMIT");
     }catch(error){
-      await query("UPDATE customer_exports SET last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]);
-    }
+      await client.query("ROLLBACK").catch(()=>{});
+      await query("UPDATE customer_exports SET last_error=$2 WHERE id=$1",[item.id,String(error.message).slice(0,1000)]).catch(()=>{});
+    }finally{client.release();}
   }
   // Recover abandoned temporary export work directories after a crashed API process.
   try{
