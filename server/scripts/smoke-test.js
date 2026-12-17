@@ -662,7 +662,10 @@ try{
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
-  const qrCatalog=await call("/public/requests/"+activePublicToken,{token:undefined});
+  const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
+    customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
+  }});
+  const qrCatalog=await call("/public/requests/"+activePublicToken);
   assert.ok(qrCatalog.serviceTypes.some(item=>item.id===serviceType.id),"public QR form exposes active service types without internal department details");
   const qrDepartmentTicket=await call("/public/requests/"+activePublicToken,{method:"POST",expected:201,body:{
     requesterName:"CI QR Service Applicant",requesterPhone:"+37120000001",description:"Не работает принтер в кабинете.",
@@ -680,6 +683,7 @@ try{
     requesterName:"CI QR Missing Room",requesterPhone:"+37120000002",description:"Не работает принтер.",
     reportedPriority:"normal",serviceRequestTypeId:serviceType.id
   }});
+  await call("/contracts/"+qrContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:new Date().toISOString().slice(0,10),reason:"CI QR routing test cleanup"}});
 
   const departmentTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI department queue ticket",description:"A ticket should be visible only to the configured department",objectId:object.id,
