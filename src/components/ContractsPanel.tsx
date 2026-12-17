@@ -63,7 +63,7 @@ export function ContractsPanel({token,customers,objects,request,canManage}:{toke
   </section>;
 }
 
-export function RetentionPanel({token,request,canManage,canPurge}:{token:string;request:RequestFn;canManage:boolean;canPurge:boolean}){
+export function RetentionPanel({token,request,canManage,canPurge,canConfigure}:{token:string;request:RequestFn;canManage:boolean;canPurge:boolean;canConfigure:boolean}){
   const [items,setItems]=useState<any[]>([]);
   const [error,setError]=useState("");
   const [selected,setSelected]=useState<any|null>(null);
@@ -96,7 +96,7 @@ export function RetentionPanel({token,request,canManage,canPurge}:{token:string;
   }
   return <section className="panel retention-panel">
     <div className="panel-head"><div className="panel-title"><Archive/><h2>Архив и очистка данных</h2></div><button className="text-button" type="button" onClick={()=>void load()}><RefreshCw size={14}/> Обновить</button></div>
-    <p className="modal-hint">После завершения последнего договора данные хранятся 12 месяцев. Затем включённая автоматическая очистка удаляет данные контрагента и связанные документы. Действующие договоры и запрет удаления защищают данные от очистки.</p>
+    <p className="modal-hint">После завершения последнего договора данные хранятся 12 месяцев. Затем включённая автоматическая очистка удаляет данные контрагента и связанные документы. Действующие договоры и запрет удаления защищают данные от очистки.</p>\n    {canConfigure&&<div className="settings-module-list"><h3>Политика хранения</h3><label className="settings-module-option"><span><b>Автоматическая очистка после года</b><small>Если выключить, данные останутся в архиве до ручного решения администратора.</small></span><input type="checkbox" checked={policy.contract_auto_purge_enabled} onChange={e=>setPolicy(v=>({...v,contract_auto_purge_enabled:e.target.checked}))}/></label><p className="modal-hint">Срок хранения: {policy.contract_retention_years} год после окончания последнего договора. Локально сохраняются последние {policy.backup_retention_count} резервные копии; внешние копии следует удалять по сроку хранения, установленному в хранилище.</p><button className="primary-action" type="button" onClick={()=>void savePolicy()}>Сохранить политику хранения</button></div>}
     {error&&<div className="notice-banner is-error" role="alert">{error}</div>}
     <div className="retention-list">{items.map(item=><article className="contract-card" key={item.id}>
       <div className="contract-card-heading"><div><b>{item.name}</b><span>{item.contracts_count} договоров · {item.objects_count} объектов</span></div><span className={"contract-status status-"+(item.status||"active")}>{item.hold?"Защищено от удаления":item.status==="purge_due"?"Ожидает очистки":item.status==="retention"?"Архив · хранение":item.is_archived?"Архив":"Активен"}</span></div>
