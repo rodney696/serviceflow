@@ -21,11 +21,18 @@ BACKUP="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow
 [[ -n "$BACKUP" && -f "$BACKUP/SHA256SUMS" ]] || { echo "Не удалось найти созданную резервную копию." >&2; exit 1; }
 (cd "$BACKUP" && sha256sum -c SHA256SUMS)
 
+backup_bytes="$(du -sb "$BACKUP" | awk '{print $1}')"
+available_bytes="$(df -PB1 "$BACKUP_ROOT" | awk 'NR==2 {print $4}')"
+required_bytes=$((backup_bytes + 100*1024*1024))
+if (( available_bytes < required_bytes )); then
+  echo "Недостаточно свободного места для пакета переноса." >&2
+  echo "Нужно примерно ещё $((required_bytes/1024/1024)) МиБ свободного места; перенесите пакет на внешний диск/хранилище." >&2
+  exit 1
+fi
+
 echo "Сохраняю точную версию исходного кода..."
 git archive --format=tar HEAD > "$WORK/source.tar"
 [[ -s "$WORK/source.tar" ]] || { echo "Архив исходного кода пуст." >&2; exit 1; }
-mkdir "$WORK/data-backup"
-cp -a "$BACKUP/." "$WORK/data-backup/"
 COMMIT="$(git rev-parse HEAD)"
 BRANCH="$(git branch --show-current)"
 cat > "$WORK/transfer-manifest.txt" <<INFO
@@ -39,16 +46,24 @@ Destination server must have its own .env, hostname/IP and TLS configuration.
 INFO
 (
   cd "$WORK"
-  sha256sum source.tar transfer-manifest.txt data-backup/database.dump data-backup/uploads.tar.gz data-backup/backup-info.txt data-backup/SHA256SUMS > SHA256SUMS
+  sha256sum source.tar transfer-manifest.txt > SHA256SUMS
 )
+(
+  cd "$BACKUP"
+  sha256sum database.dump uploads.tar.gz backup-info.txt SHA256SUMS | sed 's/  /  data-backup\//'
+) >> "$WORK/SHA256SUMS"
 chmod 600 "$WORK"/*
+
 PACKAGE="$BACKUP_ROOT/serviceflow-transfer-$STAMP.tar.gz"
-tar -czf "$PACKAGE" -C "$WORK" .
+tar -czf "$PACKAGE" -C "$WORK" source.tar transfer-manifest.txt SHA256SUMS \
+  -C "$BACKUP" --transform='s#^\(database.dump\|uploads.tar.gz\|backup-info.txt\|SHA256SUMS\)$#data-backup/\1#' \
+  database.dump uploads.tar.gz backup-info.txt SHA256SUMS
 chmod 600 "$PACKAGE"
 (cd "$BACKUP_ROOT" && sha256sum "$(basename "$PACKAGE")" > "$(basename "$PACKAGE").sha256")
 chmod 600 "$PACKAGE.sha256"
 tar -tzf "$PACKAGE" >/dev/null
 bash "$ROOT/scripts/prune-backups.sh" --apply
+
 echo
 echo "Переносимый пакет создан: $PACKAGE"
 echo "Исходный commit: $COMMIT"
