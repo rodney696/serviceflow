@@ -162,7 +162,7 @@ function AuthenticatedApp(){
     if(!user)return;
     localStorage.setItem("serviceflow:theme:"+user.id,theme);
     const media=window.matchMedia("(prefers-color-scheme: dark)");
-    const apply=()=>{document.documentElement.dataset.theme=theme==="system"?(media.matches?"dark":"light"):theme;};
+    const apply=()=>{const resolved=theme==="system"?(media.matches?"dark":"light"):theme;document.documentElement.dataset.theme=resolved;document.querySelector('meta[name="theme-color"]')?.setAttribute("content",resolved==="dark"?"#10191d":"#f4f7f8");};
     apply();
     media.addEventListener("change",apply);
     return()=>media.removeEventListener("change",apply);
