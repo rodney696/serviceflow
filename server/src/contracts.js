@@ -480,6 +480,7 @@ router.get("/retention/customers/:id/purge-preview", requireAuth, requirePermiss
 
 async function purgeCustomerData({organizationId,customerId,actorId,force=false,reason="Automatic contract retention"}) {
   const client=await pool.connect();
+  let createdExportPath=null;
   let objectIds=[];
   let customerName="";
   try{
@@ -522,7 +523,8 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     await client.query("SELECT id FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
     await client.query("SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[])) FOR UPDATE",[organizationId,objectIds,ticketIds]);
     await client.query("SELECT id FROM maintenance_visits WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR plan_id=ANY($3::uuid[])) FOR UPDATE",[organizationId,objectIds,planIds]);
-    await createCustomerExport({organizationId,customerId,actorId});
+    const createdExport=await createCustomerExport({organizationId,customerId,actorId,dbClient:client});
+    createdExportPath=createdExport.archivePath;
     const procurement=await client.query(
       "SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",
       [organizationId,objectIds,ticketIds]
@@ -564,7 +566,11 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     }
     await client.query("DELETE FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
     await client.query("COMMIT");
-  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{});
+    if(createdExportPath)await fs.rm(createdExportPath,{force:true}).catch(()=>{});
+    throw error;
+  }
   finally{client.release();}
   await processPurgeFileQueue();
   return {purged:true,customerName,objectCount:objectIds.length};
@@ -575,35 +581,36 @@ const archiveRoot=path.join(uploadRoot,".archives");
 const execFileAsync=promisify(execFile);
 function isInside(root,candidate){const relative=path.relative(root,candidate);return relative!==""&&!relative.startsWith(".."+path.sep)&&relative!==".."&&!path.isAbsolute(relative);}
 
-async function createCustomerExport({organizationId,customerId,actorId=null}){
-  const customerResult=await query("SELECT * FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
+async function createCustomerExport({organizationId,customerId,actorId=null,dbClient=null}){
+  const runQuery=dbClient?dbClient.query.bind(dbClient):query;
+  const customerResult=await runQuery("SELECT * FROM customers WHERE id=$1 AND organization_id=$2",[customerId,organizationId]);
   if(!customerResult.rowCount)throw new Error("Контрагент не найден для экспорта");
-  const objectsResult=await query("SELECT * FROM objects WHERE organization_id=$1 AND customer_id=$2 ORDER BY name",[organizationId,customerId]);
+  const objectsResult=await runQuery("SELECT * FROM objects WHERE organization_id=$1 AND customer_id=$2 ORDER BY name",[organizationId,customerId]);
   const objectIds=objectsResult.rows.map(row=>row.id);
-  const ticketsResult=await query("SELECT * FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
+  const ticketsResult=await runQuery("SELECT * FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
   const ticketIds=ticketsResult.rows.map(row=>row.id);
-  const contractsResult=await query("SELECT * FROM contracts WHERE organization_id=$1 AND customer_id=$2 ORDER BY start_date",[organizationId,customerId]);
+  const contractsResult=await runQuery("SELECT * FROM contracts WHERE organization_id=$1 AND customer_id=$2 ORDER BY start_date",[organizationId,customerId]);
   const contractIds=contractsResult.rows.map(row=>row.id);
-  const plansResult=await query("SELECT * FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+  const plansResult=await runQuery("SELECT * FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
   const planIds=plansResult.rows.map(row=>row.id);
-  const procurementResult=await query("SELECT * FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",[organizationId,objectIds,ticketIds]);
+  const procurementResult=await runQuery("SELECT * FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",[organizationId,objectIds,ticketIds]);
   const procurementIds=procurementResult.rows.map(row=>row.id);
-  const docsResult=await query("SELECT * FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
+  const docsResult=await runQuery("SELECT * FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) ORDER BY created_at",[organizationId,objectIds]);
   const totalDocumentBytes=docsResult.rows.reduce((total,row)=>total+Number(row.file_size||0),0);
   const maxExportBytes=Number(process.env.MAX_CUSTOMER_EXPORT_BYTES||536870912);
   if(!Number.isFinite(maxExportBytes)||maxExportBytes<1||totalDocumentBytes>maxExportBytes)throw new Error("Размер вложений превышает безопасный лимит экспорта (512 МБ по умолчанию)");
   const [contacts,departments,responsibles,contractObjects,ticketComments,ticketReports,transferOffers,objectComments,maintenanceVisits,activity,retention]=await Promise.all([
-    query("SELECT * FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
-    query("SELECT * FROM customer_departments WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
-    query("SELECT * FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
-    query("SELECT * FROM contract_objects WHERE organization_id=$1 AND contract_id=ANY($2::uuid[])",[organizationId,contractIds]),
-    query("SELECT * FROM ticket_comments WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
-    query("SELECT * FROM ticket_reports WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
-    query("SELECT * FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
-    query("SELECT * FROM object_comments WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
-    query("SELECT * FROM maintenance_visits WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR plan_id=ANY($3::uuid[]))",[organizationId,objectIds,planIds]),
-    query("SELECT * FROM activity_log WHERE organization_id=$1 AND ((entity_type='customer' AND entity_id=$2) OR (entity_type='object' AND entity_id=ANY($3::uuid[])) OR (entity_type='ticket' AND entity_id=ANY($4::uuid[]))) ORDER BY created_at",[organizationId,customerId,objectIds,ticketIds]),
-    query("SELECT * FROM customer_retention WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId])
+    runQuery("SELECT * FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
+    runQuery("SELECT * FROM customer_departments WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]),
+    runQuery("SELECT * FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
+    runQuery("SELECT * FROM contract_objects WHERE organization_id=$1 AND contract_id=ANY($2::uuid[])",[organizationId,contractIds]),
+    runQuery("SELECT * FROM ticket_comments WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    runQuery("SELECT * FROM ticket_reports WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    runQuery("SELECT * FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[])",[organizationId,ticketIds]),
+    runQuery("SELECT * FROM object_comments WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]),
+    runQuery("SELECT * FROM maintenance_visits WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR plan_id=ANY($3::uuid[]))",[organizationId,objectIds,planIds]),
+    runQuery("SELECT * FROM activity_log WHERE organization_id=$1 AND ((entity_type='customer' AND entity_id=$2) OR (entity_type='object' AND entity_id=ANY($3::uuid[])) OR (entity_type='ticket' AND entity_id=ANY($4::uuid[]))) ORDER BY created_at",[organizationId,customerId,objectIds,ticketIds]),
+    runQuery("SELECT * FROM customer_retention WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId])
   ]);
   await fs.mkdir(archiveRoot,{recursive:true,mode:0o700});
   const archiveRootStat=await fs.lstat(archiveRoot);
@@ -637,9 +644,9 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
     const hash=createHash("sha256");let size=0;
     for await(const chunk of createReadStream(archivePath)){hash.update(chunk);size+=chunk.length;}
     const checksum=hash.digest("hex");
-    const inserted=await query("INSERT INTO customer_exports(organization_id,customer_id,customer_name,archive_path,sha256,size_bytes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,customer_name,sha256,size_bytes,created_at,expires_at",
+    const inserted=await runQuery("INSERT INTO customer_exports(organization_id,customer_id,customer_name,archive_path,sha256,size_bytes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,customer_name,sha256,size_bytes,created_at,expires_at",
       [organizationId,customerId,customerResult.rows[0].name,path.relative(uploadRoot,archivePath),checksum,size,actorId]);
-    await query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details,package_checksum) VALUES($1,$2,$3,$4,'exported',$5,$6)",
+    await runQuery("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details,package_checksum) VALUES($1,$2,$3,$4,'exported',$5,$6)",
       [organizationId,actorId,customerId,customerResult.rows[0].name,JSON.stringify({sizeBytes:size,documentCount:documentManifest.length,expiresInDays:30}),checksum]);
     return {...inserted.rows[0],archivePath};
   }catch(error){
