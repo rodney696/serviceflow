@@ -1739,9 +1739,9 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
   const priorityState=await query("SELECT source,reported_priority,priority,service_request_type_id,department_folder_id,object_id,location_text FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  if(!priorityState.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   const effectiveObjectId=v.objectId!==undefined?v.objectId:priorityState.rows[0].object_id;
   const effectiveLocationText=v.locationText!==undefined?v.locationText:priorityState.rows[0].location_text;
-  if(!priorityState.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   if(priorityState.rows[0].source==="public"&&priorityState.rows[0].reported_priority==="high"&&priorityState.rows[0].priority!==v.priority){
     return res.status(409).json({error:"Для изменения подтверждённого приоритета укажите причину в блоке проверки срочности заявки"});
   }
@@ -1787,7 +1787,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
-      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:v.objectId||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:v.locationText??null})]);
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({title:v.title,priority:v.priority,objectId:effectiveObjectId||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:effectiveLocationText??null})]);
     await client.query("COMMIT");
     res.json(result.rows[0]);
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
