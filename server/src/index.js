@@ -284,7 +284,7 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const ticket=inserted.rows[0];
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,NULL,'ticket.created_public','ticket',$2,$3)",
-      [object.organization_id,ticket.id,JSON.stringify({source:"public",reportedPriority,occurredOn:parsed.data.occurredOn||null})]
+      [object.organization_id,ticket.id,JSON.stringify({source:"public",reportedPriority,occurredOn:parsed.data.occurredOn||null,serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:parsed.data.locationText||""})]
     );
     await client.query(
       "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id) VALUES($1,NULL,$2,$3,'ticket',$4)",
@@ -717,8 +717,8 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
        RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
       [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText]
     );
-    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id) VALUES($1,$2,'ticket.created','ticket',$3)",
-      [req.user.organization_id,req.user.id,result.rows[0].id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.created','ticket',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:v.locationText||""})]);
     if(routing.folderId){
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
