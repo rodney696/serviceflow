@@ -18,7 +18,7 @@ export function ContractsPanel({token,customers,objects,request,canManage,scopeO
   async function load(){try{const data=await request("/contracts",token);setItems(data.items||[]);setError("");}catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить договоры");}}
   useEffect(()=>{void load();},[token]);
   const customerObjects=objects.filter(o=>!o.customer_id||o.customer_id===form.customerId);
-  const visibleItems=scopeObjectId?items.filter(item=>item.customer_id===(scopeCustomerId||item.customer_id)&&(!(item.objects||[]).length||item.objects.some(object=>object.id===scopeObjectId))):items;
+  const visibleItems=scopeObjectId?(scopeCustomerId?items.filter(item=>item.customer_id===scopeCustomerId&&(!(item.objects||[]).length||item.objects.some(object=>object.id===scopeObjectId))):[]):items;
   function reset(){setEditing(null);setForm({customerId:scopeCustomerId||"",contractNumber:"",startDate:new Date().toISOString().slice(0,10),endDate:"",status:"active",notes:"",objectIds:scopeObjectId?[scopeObjectId]:[]});}
   async function save(event:FormEvent){
     event.preventDefault();setBusy(true);setError("");
