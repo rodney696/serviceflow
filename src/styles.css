@@ -520,12 +520,6 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed;opacity:.62}
   display:block;
   width:100%;
   min-height:40px;
-  padding:8px 11px;
-  border:1px solid #dfe6f1;
-  border-radius:9px;
-  background:#fff;
-  color:#34435e;
-  appearance:auto;
 }
 .role-permission-editor>.secondary-action,
 .role-object-access-editor>.secondary-action{
