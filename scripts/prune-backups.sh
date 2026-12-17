@@ -45,7 +45,20 @@ for dir in "${candidates[@]}"; do
 
   if [[ -L "$dir/SHA256SUMS" || ! -f "$dir/SHA256SUMS" ||
         -L "$dir/database.dump" || ! -f "$dir/database.dump" ||
-        -L "$dir/uploads.tar.gz" || ! -f "$dir/uploads.tar.gz" ]]; then
+        -L "$dir/uploads.tar.gz" || ! -f "$dir/uploads.tar.gz" ||
+        -L "$dir/backup-info.txt" || ! -f "$dir/backup-info.txt" ]]; then
+    invalid+=("$dir")
+    continue
+  fi
+
+  # Do not let a modified checksum manifest make this root script read
+  # arbitrary paths. Accept exactly the three files created by backup.sh.
+  if ! awk '
+    BEGIN { ok=1; count=0 }
+    !/^[0-9a-f]{64}  (database[.]dump|uploads[.]tar[.]gz|backup-info[.]txt)$/ { ok=0 }
+    { count++ }
+    END { if (count != 3) ok=0; exit !ok }
+  ' "$dir/SHA256SUMS"; then
     invalid+=("$dir")
     continue
   fi
