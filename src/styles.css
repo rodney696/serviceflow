@@ -2193,3 +2193,44 @@ input:disabled,select:disabled,textarea:disabled{
 .priority-review-controls label{display:grid;gap:5px;font-weight:600}
 .priority-review-controls input,.priority-review-controls select{width:100%;min-width:0}
 .priority-review-controls .secondary-action{justify-self:start}
+
+/* Dedicated field-worker workspace and bottom navigation for phones. */
+.mobile-bottom-nav{display:none}
+.mobile-workspace{display:grid;gap:18px}
+.mobile-workspace-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mobile-workspace-head h2{margin:5px 0 3px;color:#263653;font-size:23px}
+.mobile-workspace-head p{margin:0;color:#8290a6;font-size:12px}
+.mobile-quick-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.mobile-quick-stats button{display:grid;gap:5px;min-width:0;padding:13px 10px;border:1px solid #e8edf5;border-radius:13px;background:#fff;text-align:left;box-shadow:0 3px 12px rgba(35,55,90,.04)}
+.mobile-quick-stats b{color:#2e4773;font-size:23px;line-height:1.1}
+.mobile-quick-stats span{color:#75839a;font-size:10px;font-weight:650}
+.mobile-workspace-section{display:grid;gap:10px}
+.mobile-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mobile-section-head h3{margin:0;color:#34435f;font-size:14px}
+.mobile-section-head button{display:flex;align-items:center;gap:4px;padding:5px 0;border:0;background:transparent;color:#4775c8;font-size:10px;font-weight:700}
+.mobile-ticket-card{display:grid;gap:10px;padding:12px;border:1px solid #e8edf5;border-radius:13px;background:#fff;box-shadow:0 3px 12px rgba(35,55,90,.04)}
+.mobile-ticket-open{display:grid;gap:6px;padding:0;border:0;background:transparent;text-align:left}
+.mobile-ticket-open b{color:#30415f;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.mobile-ticket-open>span:not(.mobile-ticket-meta){color:#718099;font-size:11px}
+.mobile-ticket-open small{color:#8a96aa;font-size:10px}
+.mobile-ticket-meta{color:#7890b5;font-size:9px;font-weight:750;letter-spacing:.02em}
+.mobile-claim-action{width:100%;margin:0;min-height:40px}
+.mobile-shortcuts{display:grid;gap:9px}
+.mobile-shortcuts>button{display:flex;align-items:center;gap:11px;width:100%;padding:13px;border:1px solid #e8edf5;border-radius:12px;background:#fff;color:#60718e;text-align:left}
+.mobile-shortcuts>button>span{display:grid;flex:1;gap:3px}
+.mobile-shortcuts b{color:#34435f;font-size:11px}
+.mobile-shortcuts small{color:#8995a8;font-size:9px}
+@media(min-width:701px){.mobile-workspace,.mobile-bottom-nav{display:none!important}}
+@media(max-width:700px){
+  .mobile-workspace{padding-bottom:10px}
+  .mobile-bottom-nav{position:fixed;z-index:45;right:0;bottom:0;left:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #e8edf4;background:rgba(255,255,255,.97);box-shadow:0 -5px 22px rgba(30,48,80,.08);backdrop-filter:blur(14px)}
+  .mobile-bottom-nav button{display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;min-height:47px;padding:4px 2px;border:0;border-radius:10px;background:transparent;color:#8491a7;font:inherit}
+  .mobile-bottom-nav button span{font-size:9px;font-weight:700;white-space:nowrap}
+  .mobile-bottom-nav button.active{background:#edf3ff;color:#386dc5}
+  .page-content{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .main-area{padding-bottom:0}
+  .mobile-workspace-head h2{font-size:21px}
+  .mobile-quick-stats button{padding:11px 8px}
+  .mobile-quick-stats b{font-size:21px}
+  .mobile-ticket-card{padding:11px}
+}
