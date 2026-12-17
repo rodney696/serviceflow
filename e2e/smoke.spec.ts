@@ -34,6 +34,40 @@ test("первый запуск, вход, создание заявки, ком
 
   await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // Regress the customer-folder disclosure handler that previously caused a blank screen.
+  const customerFolderName = `E2E: папка контрагентов ${Date.now()}`;
+  const renamedCustomerFolderName = `${customerFolderName} переименована`;
+  await page.getByRole("button", { name: "Контрагенты", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Контрагенты/ })).toBeVisible();
+  await page.getByRole("button", { name: "Новая папка" }).click();
+  const customerFolderDialog = page.getByRole("dialog");
+  await customerFolderDialog.getByLabel("Название папки").fill(customerFolderName);
+  await customerFolderDialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByText("Папка создана")).toBeVisible();
+
+  let customerFolder = page.locator("details.customer-group-folder").filter({ hasText: customerFolderName });
+  await expect(customerFolder).toBeVisible();
+  const customerFolderSummary = customerFolder.locator("summary");
+  await customerFolderSummary.click();
+  await expect(customerFolder).not.toHaveAttribute("open", "");
+  await customerFolderSummary.click();
+  await expect(customerFolder).toHaveAttribute("open", "");
+
+  await customerFolder.getByRole("button", { name: "Переименовать" }).click();
+  const renameCustomerFolderDialog = page.getByRole("dialog");
+  await expect(renameCustomerFolderDialog.getByRole("heading", { name: "Переименование папки" })).toBeVisible();
+  await renameCustomerFolderDialog.getByLabel("Название папки").fill(renamedCustomerFolderName);
+  await renameCustomerFolderDialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByText("Папка переименована")).toBeVisible();
+
+  customerFolder = page.locator("details.customer-group-folder").filter({ hasText: renamedCustomerFolderName });
+  await expect(customerFolder).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await customerFolder.getByRole("button", { name: "Удалить" }).click();
+  await expect(page.getByText("Папка удалена, организации сохранены")).toBeVisible();
+  await expect(page.getByText(renamedCustomerFolderName, { exact: true })).toHaveCount(0);
+
   await expect(page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ })).toBeVisible();
   await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
   await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
