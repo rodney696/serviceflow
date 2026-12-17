@@ -326,6 +326,11 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
       [organizationId,objectIds,ticketIds]
     );
     const procurementIds=procurement.rows.map(row=>row.id);
+    const contractRows=await client.query("SELECT id FROM contracts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]);
+    const contractIds=contractRows.rows.map(row=>row.id);
+
+    await client.query("DELETE FROM notifications WHERE organization_id=$1 AND entity_type='contract' AND entity_id=ANY($2::uuid[])",[organizationId,contractIds]);
+    await client.query("DELETE FROM activity_log WHERE organization_id=$1 AND entity_type='contract' AND entity_id=ANY($2::uuid[])",[organizationId,contractIds]);
 
     await client.query(
       `DELETE FROM notifications WHERE organization_id=$1 AND
@@ -350,7 +355,7 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     await client.query("DELETE FROM contracts WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId]);
     await client.query(
       "INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,$4,'purged',$5)",
-      [organizationId,actorId,customerId,customerName,JSON.stringify({reason,objectCount:objectIds.length,ticketCount:ticketIds.length,contractCount:1,forced:force})]
+      [organizationId,actorId,customerId,customerName,JSON.stringify({reason,objectCount:objectIds.length,ticketCount:ticketIds.length,contractCount:contractIds.length,forced:force})]
     );
     for(const objectId of objectIds){
       await client.query("INSERT INTO purge_file_cleanup_queue(organization_id,object_id) VALUES($1,$2)",[organizationId,objectId]);
