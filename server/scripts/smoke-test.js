@@ -570,6 +570,12 @@ try{
   const periodReport=await call(`/reports/summary?from=${reportDate}&to=${reportDate}`,{token:login.token});
   assert.ok(periodReport.completed_in_period>=1,"period report counts a ticket completed in the selected period even when it was created earlier and later reopened");
   assert.ok(periodReport.non_completion_reasons.some(item=>item.reason===cancellationReason),"period report includes the reason a ticket was not completed");
+  const dashboardAnalytics=await call("/dashboard/analytics?days=30",{token:login.token});
+  assert.equal(dashboardAnalytics.daily.length,30,"dashboard analytics returns one point for each day in the selected period");
+  assert.ok(dashboardAnalytics.total>=1,"dashboard analytics returns the current visible ticket total");
+  assert.ok(dashboardAnalytics.statuses.some(item=>item.status==="in_progress"),"dashboard analytics includes ticket status distribution");
+  assert.ok(Array.isArray(dashboardAnalytics.top_objects),"dashboard analytics returns the most active objects");
+  await call("/dashboard/analytics?days=14",{token:login.token,expected:400});
   const restrictedObject=await call("/objects",{method:"POST",token:login.token,expected:201,body:{
     name:"CI restricted object",address:"Restricted street 2",notes:"Object scope smoke test"
   }});
