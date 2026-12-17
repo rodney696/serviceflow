@@ -59,6 +59,8 @@ const apiLimiter=rateLimit({
   message:{error:"Слишком много запросов. Попробуйте позже."}
 });
 app.use("/api",apiLimiter);
+// API responses may contain personal, operational, or authentication data; never cache them.
+app.use("/api",(req,res,next)=>{res.set("Cache-Control","no-store");next();});
 app.use(express.json({ limit: "256kb" }));
 app.use("/api", ticketCollaborationRouter);
 app.use("/api", ticketTeamsRouter);
