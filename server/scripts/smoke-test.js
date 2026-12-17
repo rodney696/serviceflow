@@ -844,7 +844,16 @@ try{
   assert.deepEqual(visibleCustomerForEmployee.objects.map(item=>item.id),[object.id],"customer object list excludes inaccessible objects");
   assert.equal(assignedCustomers.items.some(customer=>customer.id===hiddenCustomer.id),false,"customers linked only to inaccessible objects are hidden");
   await call("/customer-groups/"+testGroup.id,{method:"DELETE",token:login.token});
-  assert.equal((await call("/customers",{token:login.token})).items.find(customer=>customer.id===visibleCustomer.id).group_id,null,"deleting a folder preserves customers and removes only their group association");
+  assert.equal((await call("/customer-groups",{token:login.token})).items.some(group=>group.id===testGroup.id),false,"soft-deleted customer folder is hidden from the active list");
+  assert.equal((await call("/customers",{token:login.token})).items.find(customer=>customer.id===visibleCustomer.id).group_id,testGroup.id,"soft-deleting a folder preserves its customer links");
+  const folderTrash=(await call("/trash",{token:login.token})).items.find(item=>item.entity_type==="customer_group"&&item.entity_id===testGroup.id);
+  assert.ok(folderTrash,"deleted customer folder appears in the recycle bin");
+  await call("/trash/"+folderTrash.id+"/restore",{method:"POST",token:login.token});
+  assert.ok((await call("/customer-groups",{token:login.token})).items.some(group=>group.id===testGroup.id),"restoring a folder returns it to the active list");
+  await call("/customer-groups/"+testGroup.id,{method:"DELETE",token:login.token});
+  const folderTrashAgain=(await call("/trash",{token:login.token})).items.find(item=>item.entity_type==="customer_group"&&item.entity_id===testGroup.id);
+  await call("/trash/"+folderTrashAgain.id,{method:"DELETE",token:login.token,body:{confirmationName:"CI renamed folder"}});
+  assert.equal((await call("/customers",{token:login.token})).items.find(customer=>customer.id===visibleCustomer.id).group_id,null,"permanent folder deletion detaches customers without deleting them");
   await call(`/customers/${hiddenCustomer.id}/contacts`,{method:"POST",token:assignedLogin.token,expected:404,body:{fullName:"Unauthorized Contact"}});
   await call("/objects",{method:"POST",token:assignedLogin.token,expected:400,body:{name:"Unauthorized customer object",customerId:hiddenCustomer.id}});
   await call("/settings/role-object-access",{method:"PUT",token:login.token,body:{role:"manager",restricted:true,objectIds:[object.id]}});
