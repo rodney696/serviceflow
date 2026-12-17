@@ -136,7 +136,7 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
         {canManage && <label className="team-archive-toggle"><input type="checkbox" checked={includeInactive} onChange={event => setIncludeInactive(event.target.checked)} />Показывать архив</label>}
       </div>
     </div>
-    <p className="calendar-caption">Создавайте команды и управляйте их составом. Бригада может назначаться на заявку целиком.</p>
+    <p className="calendar-caption">Создавайте команды и управляйте их составом в отдельном окне настроек.</p>
     {error && <p className="form-error">{error}</p>}
     {loading ? <p className="calendar-caption">Загрузка бригад…</p> : teams.length ? <div className="staff-teams-grid">
       {teams.map(team => <article className="team-editor-card" key={team.id}>
