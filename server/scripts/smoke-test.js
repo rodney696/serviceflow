@@ -1389,6 +1389,34 @@ try{
     assert.equal(directUserEvent.rows[0].details.role,"employee","the direct user creation history records the assigned role");
   }finally{await directUserAuditDb.end();}
 
+  const lifecycleCustomer=await call("/customers",{method:"POST",token:login.token,expected:201,body:{name:"CI lifecycle customer",legalName:"CI Lifecycle LLC"}});
+  const lifecycleContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
+    customerId:lifecycleCustomer.id,contractNumber:"CI-LIFECYCLE-001",startDate:"2026-01-01",endDate:"2099-12-31",objectIds:[]
+  }});
+  assert.ok(lifecycleContract.id,"contract is created for a customer");
+  assert.ok((await call("/contracts",{token:login.token})).items.some(item=>item.id===lifecycleContract.id),"contract appears in the contract list");
+  await call("/contracts/"+lifecycleContract.id+"/terminate",{method:"POST",token:login.token,body:{terminatedAt:"2026-12-17",reason:"CI retention test"}});
+  await call("/retention/customers/"+lifecycleCustomer.id+"/archive",{method:"POST",token:login.token});
+  const lifecycleArchive=(await call("/retention/customers",{token:login.token})).items.find(item=>item.id===lifecycleCustomer.id);
+  assert.equal(lifecycleArchive.status,"retention","terminated customer enters the retention period");
+  assert.equal(String(lifecycleArchive.retention_until).slice(0,10),"2027-12-17","customer data is retained for one year after contract termination");
+  const lifecyclePreview=await call("/retention/customers/"+lifecycleCustomer.id+"/purge-preview",{token:login.token});
+  assert.equal(lifecyclePreview.impact.contracts,1,"purge preview includes the contract");
+  const lifecyclePurge=await call("/retention/customers/"+lifecycleCustomer.id+"/purge",{method:"POST",token:login.token,body:{
+    confirmationName:lifecycleCustomer.name,reason:"CI forced cleanup test",force:true
+  }});
+  assert.equal(lifecyclePurge.purged,true,"administrator can explicitly force a customer purge");
+  assert.equal((await call("/customers",{token:login.token})).items.some(item=>item.id===lifecycleCustomer.id),false,"purged customer is removed from active data");
+  const lifecycleExport=(await call("/retention/exports",{token:login.token})).items.find(item=>item.customer_id===lifecycleCustomer.id);
+  assert.ok(lifecycleExport,"a checksummed customer export is retained before purge");
+  assert.match(lifecycleExport.sha256,/^[0-9a-f]{64}$/,"customer export has a SHA256 checksum");
+  const lifecycleAuditDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    const audit=await lifecycleAuditDb.query("SELECT action FROM data_purge_audit WHERE organization_id=$1 AND customer_id=$2 ORDER BY created_at",[initialized.organization.id,lifecycleCustomer.id]);
+    assert.ok(audit.rows.some(row=>row.action==="exported"),"customer export is recorded in the purge audit");
+    assert.ok(audit.rows.some(row=>row.action==="purged"),"permanent deletion is recorded in the purge audit");
+  }finally{await lifecycleAuditDb.end();}
+
   console.log("ServiceFlow API smoke tests passed: setup, login, authorization, module switches, tenant isolation, objects, document upload/list/download/type validation/delete, tickets, scheduling, procurement, login rate limiting.");
 }catch(error){
   console.error(error);
