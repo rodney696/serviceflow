@@ -189,6 +189,12 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
       "INSERT INTO contract_objects(organization_id,contract_id,object_id) SELECT $1,$2,x FROM unnest($3::uuid[]) x",
       [req.user.organization_id,req.params.id,[...new Set(value.objectIds)]]
     );
+    const nextStatus=value.status||existing.rows[0].status;
+    if(nextStatus==="active"||nextStatus==="draft"){
+      await client.query("UPDATE customers SET is_archived=false,updated_at=now() WHERE id=$1 AND organization_id=$2",[value.customerId,req.user.organization_id]);
+      await client.query("UPDATE customer_retention SET status='active',retention_started_at=NULL,retention_until=NULL,purge_due_at=NULL,updated_at=now() WHERE organization_id=$1 AND customer_id=$2",
+        [req.user.organization_id,value.customerId]);
+    }
     await client.query(
       "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'contract.updated','contract',$3,$4)",
       [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({contractNumber:value.contractNumber,startDate:value.startDate,endDate:value.endDate,objectIds:value.objectIds})]
