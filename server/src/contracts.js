@@ -208,6 +208,9 @@ router.get("/retention/exports/:id/download", requireAuth, requirePermission("re
   if(!result.rowCount)return res.status(404).json({error:"Архив не найден или срок его хранения истёк"});
   const absolute=path.resolve(uploadRoot,result.rows[0].archive_path);
   if(!isInside(uploadRoot,absolute))return res.status(400).json({error:"Некорректный путь архива"});
+  const realRoot=await fs.realpath(uploadRoot);
+  const realArchive=await fs.realpath(absolute).catch(()=>null);
+  if(!realArchive||!isInside(realRoot,realArchive))return res.status(404).json({error:"Файл архива недоступен"});
   const stat=await fs.lstat(absolute).catch(()=>null);
   if(!stat?.isFile()||stat.isSymbolicLink())return res.status(404).json({error:"Файл архива недоступен"});
   res.download(absolute,"ServiceFlow-customer-archive.tar.gz");
@@ -396,6 +399,10 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
     query("SELECT * FROM customer_retention WHERE organization_id=$1 AND customer_id=$2",[organizationId,customerId])
   ]);
   await fs.mkdir(archiveRoot,{recursive:true,mode:0o700});
+  const archiveRootStat=await fs.lstat(archiveRoot);
+  const realUploadRoot=await fs.realpath(uploadRoot);
+  const realArchiveRoot=await fs.realpath(archiveRoot);
+  if(archiveRootStat.isSymbolicLink()||!isInside(realUploadRoot,realArchiveRoot))throw new Error("Каталог архивов находится вне хранилища или является ссылкой");
   const work=await fs.mkdtemp(path.join(archiveRoot,".export-"));
   const docsDir=path.join(work,"documents");
   await fs.mkdir(docsDir,{recursive:true,mode:0o700});
@@ -419,8 +426,6 @@ async function createCustomerExport({organizationId,customerId,actorId=null}){
     await fs.writeFile(path.join(work,"metadata.json"),JSON.stringify(metadata,null,2),{mode:0o600});
     const fileName="customer-"+customerId+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".tar.gz";
     archivePath=path.join(archiveRoot,fileName);
-    const archiveRootStat=await fs.lstat(archiveRoot);
-    if(archiveRootStat.isSymbolicLink())throw new Error("Каталог архивов не должен быть символической ссылкой");
     await execFileAsync("tar",["-czf",archivePath,"-C",work,"metadata.json","documents"],{maxBuffer:1024*1024});
     const hash=createHash("sha256");let size=0;
     for await(const chunk of createReadStream(archivePath)){hash.update(chunk);size+=chunk.length;}
@@ -560,11 +565,15 @@ export async function runRetentionSweep(){
   );
   let purged=0;
   for(const item of due.rows){
-    const result=await purgeCustomerData({
-      organizationId:item.organization_id,customerId:item.customer_id,actorId:null,
-      force:false,reason:"Automatic deletion after one-year post-contract retention"
-    });
-    if(result.purged)purged++;
+    try{
+      const result=await purgeCustomerData({
+        organizationId:item.organization_id,customerId:item.customer_id,actorId:null,
+        force:false,reason:"Automatic deletion after one-year post-contract retention"
+      });
+      if(result.purged)purged++;
+    }catch(error){
+      console.error("ServiceFlow automatic customer purge failed:",item.customer_id,error.message);
+    }
   }
   await processPurgeFileQueue();
   await processExpiredCustomerExports();
