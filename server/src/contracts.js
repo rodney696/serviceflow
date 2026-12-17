@@ -138,6 +138,8 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
       [req.params.id,req.user.organization_id]
     );
     if(!existing.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Договор не найден"});}
+    const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 FOR UPDATE",[existing.rows[0].customer_id,req.user.organization_id]);
+    if(!customerLock.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
     if(existing.rows[0].customer_id!==value.customerId){
       await client.query("ROLLBACK");return res.status(400).json({error:"Нельзя перенести договор к другому контрагенту. Создайте новый договор."});
     }
@@ -177,16 +179,23 @@ router.patch("/contracts/:id", requireAuth, requirePermission("contracts.manage"
 router.post("/contracts/:id/terminate", requireAuth, requirePermission("contracts.manage"), async (req,res) => {
   const parsed=z.object({terminatedAt:dateSchema.optional(),reason:z.string().trim().max(2000).optional()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте дату и причину расторжения"});
-  const result=await query(
-    `UPDATE contracts SET status='terminated',terminated_at=COALESCE($1::date,CURRENT_DATE),notes=CASE WHEN $2::text IS NULL OR $2='' THEN notes ELSE concat_ws(E'\\n',notes,$2) END,updated_by=$3,updated_at=now()
-     WHERE id=$4 AND organization_id=$5 AND status<>'draft'
-     RETURNING id,customer_id,contract_number,terminated_at`,
-    [parsed.data.terminatedAt||null,parsed.data.reason||null,req.user.id,req.params.id,req.user.organization_id]
-  );
-  if(!result.rowCount)return res.status(404).json({error:"Договор не найден или ещё не вступил в силу"});
-  await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'contract.terminated','contract',$3,$4)",
-    [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({terminatedAt:result.rows[0].terminated_at,reason:parsed.data.reason||null})]);
-  res.json(result.rows[0]);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const contract=await client.query("SELECT id,customer_id FROM contracts WHERE id=$1 AND organization_id=$2 AND status<>'draft' FOR UPDATE",[req.params.id,req.user.organization_id]);
+    if(!contract.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Договор не найден или ещё не вступил в силу"});}
+    const customer=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 FOR UPDATE",[contract.rows[0].customer_id,req.user.organization_id]);
+    if(!customer.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Контрагент не найден"});}
+    const result=await client.query(
+      "UPDATE contracts SET status='terminated',terminated_at=COALESCE($1::date,CURRENT_DATE),notes=CASE WHEN $2::text IS NULL OR $2='' THEN notes ELSE concat_ws(E'\\n',notes,$2) END,updated_by=$3,updated_at=now() WHERE id=$4 AND organization_id=$5 RETURNING id,customer_id,contract_number,terminated_at",
+      [parsed.data.terminatedAt||null,parsed.data.reason||null,req.user.id,req.params.id,req.user.organization_id]
+    );
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'contract.terminated','contract',$3,$4)",
+      [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({terminatedAt:result.rows[0].terminated_at,reason:parsed.data.reason||null})]);
+    await client.query("COMMIT");
+    res.json(result.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 
