@@ -251,5 +251,22 @@ bash "$ROOT/scripts/prune-backups.sh" --keep 3 --apply >/dev/null
 }
 [[ -d "$damaged" ]] || { echo "Backup pruning deleted a damaged copy." >&2; exit 1; }
 
+# Only the newest verified transfer package is retained; damaged packages are preserved.
+for stamp in 20261210T020000Z 20261211T020000Z; do
+  package="$RETENTION/serviceflow-transfer-$stamp.tar.gz"
+  printf 'portable package %s\n' "$stamp" > "$package"
+  (cd "$RETENTION" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+done
+bad_package="$RETENTION/serviceflow-transfer-20261212T020000Z.tar.gz"
+printf 'damaged package\n' > "$bad_package"
+printf '%064d  %s\n' 0 "$(basename "$bad_package")" > "$bad_package.sha256"
+bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-transfers 1 --apply >/dev/null
+[[ "$(find "$RETENTION" -maxdepth 1 -type f -name 'serviceflow-transfer-*.tar.gz' ! -name '*20261212*' | wc -l)" -eq 1 ]] || {
+  echo "Transfer package pruning did not retain exactly one valid package." >&2; exit 1;
+}
+[[ -f "$bad_package" && -f "$bad_package.sha256" ]] || {
+  echo "Transfer package pruning deleted a package with an invalid checksum." >&2; exit 1;
+}
+
 bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh"
 echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."
