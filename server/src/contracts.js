@@ -360,7 +360,7 @@ router.delete("/trash/:id", requireAuth, requirePermission("trash.purge"), async
 });
 
 async function processTrashFileQueue(){
-  const pending=await query("SELECT id,storage_key FROM trash_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 100");
+  const pending=await query("SELECT id,organization_id,storage_key FROM trash_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 100");
   const realRoot=await fs.realpath(uploadRoot);
   for(const item of pending.rows){
     let target;
