@@ -17,15 +17,21 @@ export function resolveObjectStorageDirectory(uploadRoot, organizationId, object
   return path.join(uploadRoot, organization, object);
 }
 
-export function resolveDocumentStoragePath(uploadRoot, organizationId, objectId, storageKey) {
+export function resolveStoredDocumentPath(uploadRoot, organizationId, storageKey) {
   const organization = normalizeStorageUuid(organizationId);
-  const object = normalizeStorageUuid(objectId);
   if (typeof storageKey !== "string") throw new Error("Invalid document storage key");
   const parts = storageKey.split("/");
-  if (parts.length !== 3 || parts[0].toLowerCase() !== organization || parts[1].toLowerCase() !== object || !DOCUMENT_NAME.test(parts[2])) {
+  if (parts.length !== 3 || parts[0].toLowerCase() !== organization || !UUID.test(parts[1]) || !DOCUMENT_NAME.test(parts[2])) {
     throw new Error("Invalid document storage key");
   }
-  return path.join(uploadRoot, organization, object, parts[2]);
+  return path.join(uploadRoot, organization, normalizeStorageUuid(parts[1]), parts[2]);
+}
+
+export function resolveDocumentStoragePath(uploadRoot, organizationId, objectId, storageKey) {
+  const object = normalizeStorageUuid(objectId);
+  const resolved = resolveStoredDocumentPath(uploadRoot, organizationId, storageKey);
+  if (path.basename(path.dirname(resolved)).toLowerCase() !== object) throw new Error("Invalid document storage key");
+  return resolved;
 }
 
 export function resolveCustomerArchivePath(uploadRoot, archivePath) {
