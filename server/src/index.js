@@ -432,7 +432,7 @@ app.get("/api/customer-groups", requireAuth, requirePermission("objects.view"), 
   const result=await query(
     `SELECT g.id,g.name,count(c.id)::int AS customer_count
      FROM customer_groups g
-     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false AND c.deleted_at IS NULL
+     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false AND c.deleted_at IS NULL AND c.deleted_at IS NULL
        AND ($2='admin' OR NOT EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false)
          OR EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false AND serviceflow_can_access_object($1,$3,o.id)))
      WHERE g.organization_id=$1 AND g.deleted_at IS NULL AND ($2='admin' OR EXISTS (
@@ -500,7 +500,7 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
            AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
        ), '[]'::jsonb) AS objects
      FROM customers c LEFT JOIN customer_groups cg ON cg.id=c.group_id AND cg.organization_id=c.organization_id AND cg.deleted_at IS NULL
-     WHERE c.organization_id=$1 AND c.is_archived=false AND c.deleted_at IS NULL
+     WHERE c.organization_id=$1 AND c.is_archived=false AND c.deleted_at IS NULL AND c.deleted_at IS NULL
        AND (
          $2='admin'
          OR EXISTS (
@@ -553,7 +553,7 @@ app.patch("/api/customers/:id", requireAuth, requirePermission("customers.edit")
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заказчика"});
   const v=parsed.data;
-  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
+  if(v.groupId){const group=await query("SELECT id FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL",[v.groupId,req.user.organization_id]);if(!group.rowCount)return res.status(400).json({error:"Папка не найдена"});}
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
@@ -596,7 +596,7 @@ app.post("/api/customers/:id/contacts", requireAuth, requirePermission("objects.
     await client.query("BEGIN");
     const customer=await client.query(
       `SELECT c.id FROM customers c
-       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
+       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false AND c.deleted_at IS NULL
          AND (
            $3='admin'
            OR EXISTS (
@@ -1087,7 +1087,7 @@ app.post("/api/objects", requireAuth, requirePermission("objects.create"), async
   if(v.customerId){
     const customer=await query(
       `SELECT c.id FROM customers c
-       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
+       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false AND c.deleted_at IS NULL
          AND (
            $3='admin'
            OR EXISTS (
@@ -1143,7 +1143,7 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
   if(v.customerId){
     const customer=await query(
       `SELECT c.id FROM customers c
-       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false
+       WHERE c.id=$1 AND c.organization_id=$2 AND c.is_archived=false AND c.deleted_at IS NULL
          AND (
            $3='admin'
            OR EXISTS (
