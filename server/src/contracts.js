@@ -25,7 +25,7 @@ const contractSchema = z.object({
 router.get("/settings/retention", requireAuth, requirePermission("retention.view"), async (req,res) => {
   await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
   const result=await query(
-    "SELECT contract_retention_years,contract_auto_purge_enabled,backup_retention_count,backup_retention_days FROM organization_settings WHERE organization_id=$1",
+    "SELECT contract_retention_years,contract_auto_purge_enabled,backup_retention_count,backup_retention_days,trash_retention_days FROM organization_settings WHERE organization_id=$1",
     [req.user.organization_id]
   );
   res.json(result.rows[0]);
@@ -35,14 +35,15 @@ router.patch("/settings/retention", requireAuth, requirePermission("settings.man
   const parsed=z.object({
     contractAutoPurgeEnabled:z.boolean(),
     backupRetentionCount:z.number().int().min(1).max(100),
-    backupRetentionDays:z.number().int().min(1).max(365)
+    backupRetentionDays:z.number().int().min(1).max(365),
+    trashRetentionDays:z.number().int().min(1).max(3650)
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте параметры хранения"});
   const result=await query(
-    `UPDATE organization_settings SET contract_auto_purge_enabled=$1,backup_retention_count=$2,backup_retention_days=$3,updated_at=now()
+    `UPDATE organization_settings SET contract_auto_purge_enabled=$1,backup_retention_count=$2,backup_retention_days=$3,trash_retention_days=$4,updated_at=now()
      WHERE organization_id=$4
-     RETURNING contract_retention_years,contract_auto_purge_enabled,backup_retention_count,backup_retention_days`,
-    [parsed.data.contractAutoPurgeEnabled,parsed.data.backupRetentionCount,parsed.data.backupRetentionDays,req.user.organization_id]
+     RETURNING contract_retention_years,contract_auto_purge_enabled,backup_retention_count,backup_retention_days,trash_retention_days`,
+    [parsed.data.contractAutoPurgeEnabled,parsed.data.backupRetentionCount,parsed.data.backupRetentionDays,parsed.data.trashRetentionDays,req.user.organization_id]
   );
   await query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'retention.settings_updated','organization',$1,$3)",
     [req.user.organization_id,req.user.id,JSON.stringify(result.rows[0])]);
