@@ -5,6 +5,7 @@ import pg from "pg";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
 import { createPushDeliveryWorker } from "../src/push-delivery.js";
+import { createTicketScheduleReminderWorker } from "../src/ticket-schedule-reminders.js";
 import { cleanupExpiredRefreshSessions } from "../src/sessions.js";
 
 const port=Number(process.env.SMOKE_PORT||3199);
@@ -628,6 +629,43 @@ try{
   assert.ok(scheduled.planned_at);
   assert.ok(scheduled.deadline_at);
   await call(`/tickets/${ticket.id}/schedule`,{method:"PATCH",token:login.token,expected:400,body:{plannedAt:deadlineAt,deadlineAt:plannedAt}});
+
+  const employeeScheduleTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI employee planned visit",description:"Assigned employee can record an agreed visit without changing the deadline",objectId:object.id,priority:"normal"
+  }});
+  await call(`/tickets/${employeeScheduleTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerOne.user.id}});
+  const employeePlanAt=new Date(Date.now()+2*60*60*1000).toISOString();
+  const employeeDeadlineAt=new Date(Date.now()+4*60*60*1000).toISOString();
+  await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:employeePlanAt,deadlineAt:employeeDeadlineAt}});
+  const employeeChangedPlanAt=new Date(Date.now()+3*60*60*1000).toISOString();
+  const employeeScheduleResult=await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:workerOne.token,body:{plannedAt:employeeChangedPlanAt,deadlineAt:null}});
+  assert.equal(new Date(employeeScheduleResult.planned_at).toISOString(),employeeChangedPlanAt,"assigned employee can change the agreed visit date");
+  assert.equal(new Date(employeeScheduleResult.deadline_at).toISOString(),employeeDeadlineAt,"assigned employee cannot change the completion deadline");
+  await call(`/tickets/${employeeScheduleTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:403,body:{plannedAt:employeePlanAt,deadlineAt:employeeDeadlineAt}});
+
+  const reminderTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI missed planned visit reminder",description:"The dispatcher should receive one reminder after the agreed visit time",objectId:object.id,priority:"normal"
+  }});
+  const reminderDb=new pg.Pool({connectionString:process.env.DATABASE_URL});
+  try{
+    await reminderDb.query("UPDATE tickets SET planned_at=now()-interval '10 minutes' WHERE id=$1",[reminderTicket.id]);
+    const reminderWorker=createTicketScheduleReminderWorker({database:reminderDb,logger:{info(){},error(){}}});
+    const firstReminderCount=await reminderWorker.runOnce();
+    assert.ok(firstReminderCount>=1,"missed planned visit creates a dispatcher notification");
+    await reminderWorker.runOnce();
+    const reminderRows=await reminderDb.query(
+      "SELECT count(*)::int AS count FROM notifications WHERE entity_type='ticket' AND entity_id=$1 AND title='Плановый выезд пропущен'",
+      [reminderTicket.id]
+    );
+    assert.ok(reminderRows.rows[0].count>=1,"the missed planned visit reminder is stored");
+    const countAfterSecondSweep=reminderRows.rows[0].count;
+    await reminderWorker.runOnce();
+    const duplicateCheck=await reminderDb.query(
+      "SELECT count(*)::int AS count FROM notifications WHERE entity_type='ticket' AND entity_id=$1 AND title='Плановый выезд пропущен'",
+      [reminderTicket.id]
+    );
+    assert.equal(duplicateCheck.rows[0].count,countAfterSecondSweep,"repeated worker sweeps do not duplicate reminders");
+  }finally{await reminderDb.end();}
   const tickets=await call("/tickets",{token:login.token});
   assert.ok(tickets.items.some(item=>item.id===ticket.id));
   const procurement=await call("/procurement",{method:"POST",token:login.token,expected:201,body:{
