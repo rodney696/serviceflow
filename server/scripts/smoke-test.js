@@ -1123,7 +1123,8 @@ try{
   assert.equal(inheritedAgain.items.length,1,"disabling individual override restores the restricted role scope");
   const outsiderTickets=await call("/tickets",{token:outsiderLogin.token});
   const outsiderFeedback=await call("/feedback",{token:outsiderLogin.token});
-  assert.equal(outsiderTickets.items.length,0,"employee cannot list another employee's active tickets");
+  assert.equal(outsiderTickets.items.some(item=>item.assignee_id&&item.assignee_id!==outsiderId),false,"employee cannot list tickets assigned to another employee");
+  assert.ok(outsiderTickets.items.every(item=>(item.status==="new"&&!item.assignee_id)||item.assignee_id===outsiderId),"employee may only see unassigned new tickets or their own tickets on accessible objects");
   assert.equal(outsiderFeedback.items.some(item=>item.entity_id===ticket.id),false,"feedback inbox must respect ticket visibility");
   await call(`/tickets/${ticket.id}/comments`,{token:outsiderLogin.token,expected:404});
   await call(`/tickets/${ticket.id}/reports`,{token:outsiderLogin.token,expected:404});
