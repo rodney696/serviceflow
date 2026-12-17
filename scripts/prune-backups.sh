@@ -9,11 +9,8 @@ APPLY=0
 usage() {
   cat <<'HELP'
 Безопасная очистка старых резервных копий ServiceFlow.
-
-По умолчанию только показывает, что можно удалить. Для удаления требуется --apply.
-Использование:
-  bash scripts/prune-backups.sh [--keep N] [--apply]
-  BACKUP_ROOT=/путь/к/backups bash scripts/prune-backups.sh --keep 7 --apply
+По умолчанию только показывает кандидатов. Для удаления требуется --apply.
+Использование: bash scripts/prune-backups.sh [--keep N] [--apply]
 HELP
 }
 
@@ -60,9 +57,11 @@ for dir in "${candidates[@]}"; do
   fi
 done
 
-# Names contain UTC timestamps, so lexical order is chronological.
-IFS=$'\n' valid=($(printf '%s\n' "${valid[@]}" | sort))
-unset IFS
+# UTC timestamp in the directory name makes lexical order chronological.
+if (("${#valid[@]}" > 0)); then
+  IFS=$'\n' valid=($(printf '%s\n' "${valid[@]}" | sort))
+  unset IFS
+fi
 
 count=${#valid[@]}
 echo "Каталог копий: $BACKUP_ROOT"
