@@ -57,6 +57,32 @@ test("первый запуск, вход, создание заявки, ком
 
 
 
+  // Brigade creation and settings are grouped in one dialog; membership periods remain visible in history.
+  const brigadeName = `E2E: бригада ${Date.now()}`;
+  await page.getByRole("button", { name: "Создать бригаду", exact: true }).click();
+  let brigadeDialog = page.getByRole("dialog", { name: "Создать бригаду" });
+  await expect(brigadeDialog).toBeVisible();
+  await brigadeDialog.getByLabel("Название бригады").fill(brigadeName);
+  await brigadeDialog.getByLabel("Комментарий").fill("Проверка настроек и истории состава");
+  const brigadeMember = brigadeDialog.locator(".team-member-picker-list input[type=checkbox]").first();
+  await expect(brigadeMember).toBeVisible();
+  await brigadeMember.check();
+  await brigadeDialog.getByRole("button", { name: "Создать бригаду", exact: true }).last().click();
+  let brigadeCard = page.locator(".team-editor-card").filter({ hasText: brigadeName });
+  await expect(brigadeCard).toContainText("1 участников");
+  await brigadeCard.getByRole("button", { name: "Настройки", exact: true }).click();
+  brigadeDialog = page.getByRole("dialog", { name: "Настройки бригады" });
+  await expect(brigadeDialog).toBeVisible();
+  await brigadeDialog.locator(".team-member-picker-list input[type=checkbox]").first().uncheck();
+  await brigadeDialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await brigadeCard.getByRole("button", { name: "Настройки", exact: true }).click();
+  brigadeDialog = page.getByRole("dialog", { name: "Настройки бригады" });
+  await expect(brigadeDialog.getByText("История состава", { exact: true })).toBeVisible();
+  await brigadeDialog.locator(".team-member-picker-list input[type=checkbox]").first().check();
+  await brigadeDialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  brigadeCard = page.locator(".team-editor-card").filter({ hasText: brigadeName });
+  await expect(brigadeCard).toContainText("1 участников");
+
   // Regress the customer-folder disclosure handler that previously caused a blank screen.
   const customerFolderName = `E2E: папка контрагентов ${Date.now()}`;
   const renamedCustomerFolderName = `${customerFolderName} переименована`;
