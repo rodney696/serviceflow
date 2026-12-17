@@ -2206,6 +2206,24 @@ app.post("/api/users", requireAuth, requirePermission("users.invite"), async (re
   }finally{client.release();}
 });
 
+app.patch("/api/users/:id/profile",requireAuth,requirePermission("users.manage"),async(req,res)=>{
+  const parsed=z.object({fullName:z.string().trim().min(2).max(120)}).safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите корректное ФИО"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const target=await client.query("SELECT role,full_name FROM users u JOIN memberships m ON m.user_id=u.id WHERE u.id=$1 AND m.organization_id=$2 FOR UPDATE OF u,m",[req.params.id,req.user.organization_id]);
+    if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Сотрудник не найден"});}
+    if(target.rows[0].role==="admin"&&req.user.role!=="admin"){await client.query("ROLLBACK");return res.status(403).json({error:"Изменять данные администратора может только администратор"});}
+    const updated=await client.query("UPDATE users SET full_name=$1 WHERE id=$2 RETURNING id,username,full_name",[parsed.data.fullName,req.params.id]);
+    await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.profile_updated','user',$3,$4)",
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({previousName:target.rows[0].full_name,fullName:updated.rows[0].full_name})]);
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,res) => {
   const result=await query(
     `SELECT u.id,u.username,u.email,u.full_name,m.is_active,m.role,m.permissions,m.created_at
