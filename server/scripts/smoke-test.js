@@ -381,37 +381,6 @@ try{
   assert.equal(sickLeave.note,"","medical details are not stored or returned in absence records");
   await call("/team/absences/"+sickLeave.id+"/cancel",{method:"POST",token:login.token,expected:200});
 
-  const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
-  const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
-  const conflictingVisitAt=new Date(futureAbsenceStart+"T10:00:00.000Z").toISOString();
-  const conflictTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
-    title:"CI ticket already planned during leave",description:"Existing planned work must be surfaced when an absence is registered",objectId:object.id,priority:"normal"
-  }});
-  await call(`/tickets/${conflictTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
-  await call(`/tickets/${conflictTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
-  const createdFutureAbsence=await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
-    targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
-  }});
-  assert.equal(createdFutureAbsence.scheduleConflicts,1,"registering an absence warns about an already planned assigned visit");
-  const managerAbsenceNotifications=await call("/notifications",{token:availabilityManagerAccepted.token});
-  assert.ok(managerAbsenceNotifications.items.some(item=>item.entity_type==="staff_absence"&&item.title==="Плановые выезды пересекаются с отсутствием"),"manager is notified about scheduled visits overlapping a new absence");
-  const upcomingAbsenceWorkload=await call("/team/workload",{token:login.token});
-  const workerTwoUpcomingAbsence=upcomingAbsenceWorkload.items.find(person=>person.id===workerTwo.user.id);
-  assert.equal(workerTwoUpcomingAbsence.next_absence_type,"vacation","team workload includes the next approved future absence");
-  assert.equal(String(workerTwoUpcomingAbsence.next_absence_starts_on).slice(0,10),futureAbsenceStart,"future absence start date is exposed to authorized team workload");
-  const futureVisitTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
-    title:"CI future visit availability guard",description:"A future visit must respect the assigned employee's approved absence",objectId:object.id,priority:"normal"
-  }});
-  const visitDuringAbsence=new Date(Date.now()+11*86400000+10*60*60*1000).toISOString();
-  const visitAfterAbsence=new Date(Date.now()+14*86400000+10*60*60*1000).toISOString();
-  const visitDeadline=new Date(Date.now()+15*86400000+10*60*60*1000).toISOString();
-  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
-  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:409,body:{assigneeId:workerTwo.user.id}});
-  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
-  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
-  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:409,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
-  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
-
   await call("/maintenance/plans",{method:"POST",token:login.token,expected:400,body:{
     objectId:object.id,title:"Invalid calendar date",intervalDays:30,nextDueAt:"2027-02-30"
   }});
@@ -621,6 +590,38 @@ try{
     assert.equal(acceptedEvent.rows[0].entity_id,workerOne.user.id,"the acceptance event is linked to the created employee");
   }finally{await invitationAuditDb.end();}
   const workerTwo=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:invitationTwo.invitePath.split("token=")[1],login:"ci-worker-two",password:"x"}});
+
+  const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
+  const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
+  const conflictingVisitAt=new Date(futureAbsenceStart+"T10:00:00.000Z").toISOString();
+  const conflictTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI ticket already planned during leave",description:"Existing planned work must be surfaced when an absence is registered",objectId:object.id,priority:"normal"
+  }});
+  await call(`/tickets/${conflictTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
+  await call(`/tickets/${conflictTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
+  const createdFutureAbsence=await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
+    targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
+  }});
+  assert.equal(createdFutureAbsence.scheduleConflicts,1,"registering an absence warns about an already planned assigned visit");
+  const managerAbsenceNotifications=await call("/notifications",{token:availabilityManagerAccepted.token});
+  assert.ok(managerAbsenceNotifications.items.some(item=>item.entity_type==="staff_absence"&&item.title==="Плановые выезды пересекаются с отсутствием"),"manager is notified about scheduled visits overlapping a new absence");
+  const upcomingAbsenceWorkload=await call("/team/workload",{token:login.token});
+  const workerTwoUpcomingAbsence=upcomingAbsenceWorkload.items.find(person=>person.id===workerTwo.user.id);
+  assert.equal(workerTwoUpcomingAbsence.next_absence_type,"vacation","team workload includes the next approved future absence");
+  assert.equal(String(workerTwoUpcomingAbsence.next_absence_starts_on).slice(0,10),futureAbsenceStart,"future absence start date is exposed to authorized team workload");
+  const futureVisitTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI future visit availability guard",description:"A future visit must respect the assigned employee's approved absence",objectId:object.id,priority:"normal"
+  }});
+  const visitDuringAbsence=new Date(Date.now()+11*86400000+10*60*60*1000).toISOString();
+  const visitAfterAbsence=new Date(Date.now()+14*86400000+10*60*60*1000).toISOString();
+  const visitDeadline=new Date(Date.now()+15*86400000+10*60*60*1000).toISOString();
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,expected:409,body:{assigneeId:workerTwo.user.id}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,expected:409,body:{plannedAt:visitDuringAbsence,deadlineAt:visitDeadline}});
+  await call(`/tickets/${futureVisitTicket.id}/schedule`,{method:"PATCH",token:workerTwo.token,body:{plannedAt:visitAfterAbsence,deadlineAt:visitDeadline}});
+
   await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:false}});
   await call("/auth/me",{token:workerOne.token,expected:401});
   await call("/users/"+workerOne.user.id+"/active",{method:"PATCH",token:login.token,body:{isActive:true}});
