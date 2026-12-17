@@ -30,10 +30,10 @@ awk 'substr($0,1,1)!="-" && substr($0,1,1)!="d" { bad=1 } END { exit bad }' "$TM
   echo "В архиве обнаружены ссылки или специальные файлы." >&2; exit 1;
 }
 tar -xzf "$PACKAGE" -C "$TMP"
-[[ -s "$TMP/source.tar" && -s "$TMP/data-backup/database.dump" && -s "$TMP/data-backup/uploads.tar.gz" && -s "$TMP/SHA256SUMS" ]] || {
+[[ -s "$TMP/source.tar" && -s "$TMP/data-backup/database.dump" && -s "$TMP/data-backup/uploads.tar.gz" && -s "$TMP/TRANSFER-SHA256SUMS" ]] || {
   echo "Пакет неполный: отсутствуют исходный код или данные." >&2; exit 1;
 }
-(cd "$TMP" && sha256sum -c SHA256SUMS)
+(cd "$TMP" && sha256sum -c TRANSFER-SHA256SUMS)
 (cd "$TMP/data-backup" && sha256sum -c SHA256SUMS)
 tar -tf "$TMP/source.tar" > "$TMP/source-list"
 tar -tvf "$TMP/source.tar" > "$TMP/source-details"
