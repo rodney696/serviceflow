@@ -1606,7 +1606,7 @@ app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("ti
       return res.status(409).json({error:"Эта заявка не ожидает проверки высокой срочности"});
     }
     const result=await client.query(
-      `UPDATE tickets SET priority=$1,priority_review_status='reviewed',
+      `UPDATE tickets SET priority=$1,priority_review_status=CASE WHEN $1='high' THEN 'confirmed' ELSE 'changed' END,
          priority_reviewed_by=$2,priority_reviewed_at=now(),priority_review_reason=$3,updated_at=now()
        WHERE id=$4 AND organization_id=$5
        RETURNING id,priority,priority_review_status,priority_reviewed_by,priority_reviewed_at,priority_review_reason`,
