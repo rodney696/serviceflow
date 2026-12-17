@@ -573,6 +573,7 @@ try{
   const dashboardAnalytics=await call("/dashboard/analytics?days=30",{token:login.token});
   assert.equal(dashboardAnalytics.daily.length,30,"dashboard analytics returns one point for each day in the selected period");
   assert.ok(dashboardAnalytics.total>=1,"dashboard analytics returns the current visible ticket total");
+  assert.ok(dashboardAnalytics.daily.some(item=>item.created>0),"dashboard analytics includes daily ticket creation counts");
   assert.ok(dashboardAnalytics.statuses.some(item=>item.status==="in_progress"),"dashboard analytics includes ticket status distribution");
   assert.ok(Array.isArray(dashboardAnalytics.top_objects),"dashboard analytics returns the most active objects");
   await call("/dashboard/analytics?days=14",{token:login.token,expected:400});
