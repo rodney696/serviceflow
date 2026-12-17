@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import "./OrganizationFoldersPanel.css";
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Pencil, Archive, Users } from "lucide-react";
 
@@ -26,6 +26,7 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const [selected,setSelected]=useState<string|null>(null);
   const [editing,setEditing]=useState<FolderItem|null>(null);
+  const [formOpen,setFormOpen]=useState(false);
   const [name,setName]=useState("");
   const [description,setDescription]=useState("");
   const [parentId,setParentId]=useState("");
@@ -46,10 +47,10 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
   const roots=activeItems.filter(item=>!parentOf(item));
   const childrenOf=(id:string)=>activeItems.filter(item=>parentOf(item)===id);
   function openCreate(parent:string|null){
-    setEditing(null);setName("");setDescription("");setParentId(parent||"");setManagerId("");setMemberIds([]);setError("");
+    setFormOpen(true);setEditing(null);setName("");setDescription("");setParentId(parent||"");setManagerId("");setMemberIds([]);setError("");
   }
   function openEdit(item:FolderItem){
-    setEditing(item);setName(item.name);setDescription(item.description||"");setParentId(parentOf(item)||"");setManagerId(managerOf(item));
+    setFormOpen(true);setEditing(item);setName(item.name);setDescription(item.description||"");setParentId(parentOf(item)||"");setManagerId(managerOf(item));
     setMemberIds(item.members.map(member=>member.id));setError("");
   }
   async function save(event:FormEvent){
@@ -57,7 +58,7 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
     try{
       const body={name,description,parentId:parentId||null,managerId:managerId||null,memberIds};
       await api(token,editing?"/organization/folders/"+editing.id:"/organization/folders",{method:editing?"PATCH":"POST",body:JSON.stringify(body)});
-      setEditing(null);await load();
+      setFormOpen(false);setEditing(null);await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"Не удалось сохранить папку");}
     finally{setBusy(false);}
   }
@@ -70,7 +71,7 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
   function renderTree(item:FolderItem,depth=0){
     const children=childrenOf(item.id),isOpen=expanded[item.id]!==false;
     return <div className="org-folder-node" key={item.id}>
-      <div className={"org-folder-row"+(selected===item.id?" selected":"")} style={{"--folder-depth":depth} as React.CSSProperties}>
+      <div className={"org-folder-row"+(selected===item.id?" selected":"")} style={{"--folder-depth":depth} as CSSProperties}>
         <button type="button" className="org-folder-toggle" onClick={()=>setExpanded(current=>({...current,[item.id]:!isOpen}))} aria-label={isOpen?"Свернуть":"Развернуть"}>
           {children.length?(isOpen?<ChevronDown size={16}/>:<ChevronRight size={16}/>):<span className="org-folder-toggle-spacer"/>}
         </button>
@@ -97,8 +98,8 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
     {error&&<p className="form-error">{error}</p>}
     {loading?<p className="calendar-caption">Загрузка структуры…</p>:roots.length?<div className="org-folder-tree">{roots.map(item=>renderTree(item))}</div>:<div className="org-folder-empty"><Folder size={28}/><b>Подразделений пока нет</b><span>Создайте первую папку — например, «Техническая служба» или «IT».</span></div>}
     {selected&&<div className="org-folder-details"><div><b>{items.find(item=>item.id===selected)?.name}</b><span><Users size={14}/> {items.find(item=>item.id===selected)?.members.map(member=>member.fullName).join(", ")||"Участники не добавлены"}</span></div></div>}
-    {canManage&&(editing||name!==""||parentId!=="")&&<form className="org-folder-editor" onSubmit={save}>
-      <div className="panel-head"><h3>{editing?"Изменить подразделение":"Новая папка подразделения"}</h3><button type="button" className="text-button" onClick={()=>setEditing(null)}>Закрыть</button></div>
+    {canManage&&formOpen&&<form className="org-folder-editor" onSubmit={save}>
+      <div className="panel-head"><h3>{editing?"Изменить подразделение":"Новая папка подразделения"}</h3><button type="button" className="text-button" onClick={()=>{setFormOpen(false);setEditing(null);}}>Закрыть</button></div>
       <div className="form-two">
         <label>Название<input required minLength={2} maxLength={100} value={name} onChange={event=>setName(event.target.value)} placeholder="Например, Электротехническая служба"/></label>
         <label>Родительская папка<select value={parentId} onChange={event=>setParentId(event.target.value)}><option value="">Верхний уровень</option>{availableParents.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
