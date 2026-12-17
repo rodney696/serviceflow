@@ -1441,6 +1441,17 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    const absence=await client.query(
+      `SELECT id FROM staff_absences
+       WHERE organization_id=$1 AND user_id=$2 AND status='approved'
+         AND CURRENT_DATE BETWEEN starts_on AND ends_on
+       LIMIT 1 FOR UPDATE`,
+      [req.user.organization_id,req.user.id]
+    );
+    if(absence.rowCount){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Вы не можете принять заявку во время зарегистрированного отсутствия"});
+    }
     const result=await client.query(
       `UPDATE tickets SET assignee_id=$1,status='accepted',updated_at=now()
        WHERE id=$2 AND organization_id=$3 AND status='new' AND assignee_id IS NULL
