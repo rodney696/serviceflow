@@ -383,9 +383,18 @@ try{
 
   const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
   const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
-  await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
+  const conflictingVisitAt=new Date(futureAbsenceStart+"T10:00:00.000Z").toISOString();
+  const conflictTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI ticket already planned during leave",description:"Existing planned work must be surfaced when an absence is registered",objectId:object.id,priority:"normal"
+  }});
+  await call(`/tickets/${conflictTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
+  await call(`/tickets/${conflictTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
+  const createdFutureAbsence=await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
     targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
   }});
+  assert.equal(createdFutureAbsence.scheduleConflicts,1,"registering an absence warns about an already planned assigned visit");
+  const managerAbsenceNotifications=await call("/notifications",{token:availabilityManagerAccepted.token});
+  assert.ok(managerAbsenceNotifications.items.some(item=>item.entity_type==="staff_absence"&&item.title==="Плановые выезды пересекаются с отсутствием"),"manager is notified about scheduled visits overlapping a new absence");
   const upcomingAbsenceWorkload=await call("/team/workload",{token:login.token});
   const workerTwoUpcomingAbsence=upcomingAbsenceWorkload.items.find(person=>person.id===workerTwo.user.id);
   assert.equal(workerTwoUpcomingAbsence.next_absence_type,"vacation","team workload includes the next approved future absence");
