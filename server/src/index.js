@@ -1256,7 +1256,16 @@ app.get("/api/dashboard/analytics",requireAuth,requirePermission("tickets.view")
        SELECT t.id,t.status,t.created_at,t.deadline_at,t.assignee_id,t.object_id,t.organization_id
        FROM tickets t
        WHERE t.organization_id=$1
-         AND ($4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND (
+           $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
+           OR (t.status='new' AND t.assignee_id IS NULL AND (
+             t.department_folder_id IS NULL
+             OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+             OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+           ))
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+         )
          AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))
      ), bounds AS (
        SELECT date_trunc('day',now()) - (($5::int-1)*interval '1 day') AS date_from,
@@ -1364,7 +1373,16 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
        FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id AND t.organization_id=c.organization_id
        LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
        LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1
-         AND ($4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL))
+         AND (
+           $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
+           OR (t.status='new' AND t.assignee_id IS NULL AND (
+             t.department_folder_id IS NULL
+             OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+             OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+           ))
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$2)
+         )
          AND ($3='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($1,$2,t.object_id))`,
       [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
@@ -2346,7 +2364,16 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   if(v.ticketId){
     const ticket=await query(
       `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
-       AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND (
+         $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
+         OR (t.status='new' AND t.assignee_id IS NULL AND (
+           t.department_folder_id IS NULL
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4)
+         ))
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4)
+       )
        AND ($3='admin' OR t.object_id IS NULL
          OR serviceflow_can_access_object($2,$4,t.object_id))`,
       [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
