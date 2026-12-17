@@ -19,7 +19,7 @@ const typeInput = z.object({
   requiresLocation: z.boolean().optional().default(false),
   defaultTeamId: z.string().uuid().nullable().optional().default(null),
   folderIds: z.array(z.string().uuid()).max(100).optional().default([]).superRefine((ids, context) => {
-    if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
+    if (ids && new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
   }),
   sortOrder: z.number().int().min(0).max(10000).optional().default(0)
 }).strict();
@@ -162,7 +162,7 @@ router.patch("/services/request-types/:id", requireAuth, requirePermission("serv
     requiresLocation: z.boolean().optional(),
     defaultTeamId: z.string().uuid().nullable().optional(),
     folderIds: z.array(z.string().uuid()).max(100).optional().superRefine((ids, context) => {
-      if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
+      if (ids && new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
     }),
     sortOrder: z.number().int().min(0).max(10000).optional(),
     isActive: z.boolean().optional()
