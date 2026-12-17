@@ -9,10 +9,20 @@ const VISIBILITY_SQL = `
     OR (n.entity_type='ticket' AND EXISTS(
       SELECT 1 FROM tickets t
       WHERE t.id=n.entity_id AND t.organization_id=n.organization_id
-        AND ((m.role='admin' OR (
-          COALESCE((m.permissions->>'tickets.view')::boolean,false)
-          AND COALESCE((m.permissions->>'tickets.view_all')::boolean,false)
-        )) OR t.assignee_id=s.user_id OR (t.status='new' AND t.assignee_id IS NULL))
+        AND (
+          (m.role='admin' OR (
+            COALESCE((m.permissions->>'tickets.view')::boolean,false)
+            AND COALESCE((m.permissions->>'tickets.view_all')::boolean,false)
+          ))
+          OR t.assignee_id=s.user_id OR t.created_by=s.user_id
+          OR (t.status='new' AND t.assignee_id IS NULL AND (
+            t.department_folder_id IS NULL
+            OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=s.user_id)
+            OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=s.user_id)
+          ))
+          OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=s.user_id)
+          OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=s.user_id)
+        )
         AND (m.role='admin' OR t.object_id IS NULL OR serviceflow_can_access_object(n.organization_id,s.user_id,t.object_id))
     ))
     OR (n.entity_type='maintenance_plan' AND EXISTS(
