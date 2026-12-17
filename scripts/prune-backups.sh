@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
+KEEP=7
+APPLY=0
+
+usage() {
+  cat <<'HELP'
+Безопасная очистка старых резервных копий ServiceFlow.
+
+По умолчанию только показывает, что можно удалить. Для удаления требуется --apply.
+Использование:
+  bash scripts/prune-backups.sh [--keep N] [--apply]
+  BACKUP_ROOT=/путь/к/backups bash scripts/prune-backups.sh --keep 7 --apply
+HELP
+}
+
+while (($#)); do
+  case "$1" in
+    --keep)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "После --keep укажите целое число больше нуля." >&2; exit 2; }
+      KEEP="$2"; shift 2 ;;
+    --apply) APPLY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Неизвестный параметр: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ -L "$BACKUP_ROOT" ]]; then
+  echo "Отказ: каталог резервных копий не должен быть символической ссылкой." >&2
+  exit 1
+fi
+mkdir -p "$BACKUP_ROOT"
+BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
+[[ "$BACKUP_ROOT" != "/" ]] || { echo "Отказ: корневой каталог недопустим." >&2; exit 1; }
+
+shopt -s nullglob
+candidates=("$BACKUP_ROOT"/serviceflow-????????T??????Z-*)
+valid=()
+invalid=()
+
+for dir in "${candidates[@]}"; do
+  [[ -d "$dir" && ! -L "$dir" ]] || continue
+  name="$(basename "$dir")"
+  [[ "$name" =~ ^serviceflow-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9._-]+$ ]] || continue
+
+  if [[ -L "$dir/SHA256SUMS" || ! -f "$dir/SHA256SUMS" ||
+        -L "$dir/database.dump" || ! -f "$dir/database.dump" ||
+        -L "$dir/uploads.tar.gz" || ! -f "$dir/uploads.tar.gz" ]]; then
+    invalid+=("$dir")
+    continue
+  fi
+
+  if (cd "$dir" && sha256sum --status -c SHA256SUMS); then
+    valid+=("$dir")
+  else
+    invalid+=("$dir")
+  fi
+done
+
+# Names contain UTC timestamps, so lexical order is chronological.
+IFS=$'\n' valid=($(printf '%s\n' "${valid[@]}" | sort))
+unset IFS
+
+count=${#valid[@]}
+echo "Каталог копий: $BACKUP_ROOT"
+echo "Проверенных копий: $count"
+echo "Копий с ошибками (сохраняются для ручной проверки): ${#invalid[@]}"
+for dir in "${invalid[@]}"; do
+  echo "НЕ ПРОВЕРЕНА — НЕ УДАЛЯЮ: $dir"
+done
+
+remove_count=$(( count > KEEP ? count - KEEP : 0 ))
+if (( remove_count == 0 )); then
+  echo "Удалять нечего: сохраняются все проверенные копии (лимит $KEEP)."
+  exit 0
+fi
+
+for ((i=0; i<remove_count; i++)); do
+  dir="${valid[$i]}"
+  if (( APPLY )); then
+    echo "Удаляю проверенную старую копию: $dir"
+    rm -rf --one-file-system -- "$dir"
+  else
+    echo "Кандидат на удаление (пока без изменений): $dir"
+  fi
+done
+
+if (( ! APPLY )); then
+  echo "Это предварительный просмотр. Для выполнения повторите команду с --apply."
+else
+  echo "Очистка завершена. Сохранено проверенных копий: $KEEP."
+fi
