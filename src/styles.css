@@ -2188,3 +2188,8 @@ input:disabled,select:disabled,textarea:disabled{
 
 .public-ticket-origin{display:grid;gap:4px;padding:10px 12px;border:1px solid #dce5f4;background:#f6f8fc;border-radius:10px;color:#4b5c77;font-size:12px}
 .public-ticket-origin strong{color:#9a5a08;font-size:12px}
+
+.priority-review-controls{display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e6eaf0}
+.priority-review-controls label{display:grid;gap:5px;font-weight:600}
+.priority-review-controls input,.priority-review-controls select{width:100%;min-width:0}
+.priority-review-controls .secondary-action{justify-self:start}
