@@ -70,7 +70,8 @@ try{
   const password="x";
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password}});
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
-  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken}});
+  await call("/setup/initialize",{method:"POST",expected:400,body:{login:"admin",password,setupToken,operatingMode:"unknown"}});
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken,operatingMode:"internal"}});
   assert.ok(initialized.token);
   assert.equal(initialized.user.login,"admin");
 
@@ -79,6 +80,8 @@ try{
   await call("/auth/login",{method:"POST",expected:400,body:{organizationSlug:slug,login:"admin",password:"x".repeat(201)}});
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
+  const initialOrganizationSettings=await call("/settings",{token:login.token});
+  assert.equal(initialOrganizationSettings.operating_mode,"internal","first-run workflow selection is saved during organization creation");
   const contactSettings=await call("/settings/contacts",{token:login.token});
   assert.deepEqual(contactSettings.contacts,{
     companyMobilePhone:"",
