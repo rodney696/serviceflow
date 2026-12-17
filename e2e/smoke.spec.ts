@@ -35,6 +35,15 @@ test("первый запуск, вход, создание заявки, ком
   await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });
 
+  // The employee directory must show account controls and workload in one row per person.
+  await page.getByRole("button", { name: "Сотрудники", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Сотрудники/ })).toBeVisible();
+  const adminTeamRow = page.locator(".team-member-row").filter({ hasText: login });
+  await expect(adminTeamRow).toHaveCount(1);
+  await expect(adminTeamRow).toContainText("Заявки: в работе");
+  await expect(adminTeamRow).toContainText("Выполнено за период");
+
+
   // Regress the customer-folder disclosure handler that previously caused a blank screen.
   const customerFolderName = `E2E: папка контрагентов ${Date.now()}`;
   const renamedCustomerFolderName = `${customerFolderName} переименована`;
