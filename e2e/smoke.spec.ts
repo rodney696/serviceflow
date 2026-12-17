@@ -42,6 +42,8 @@ test("первый запуск, вход, создание заявки, ком
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Новая заявка" })).toBeVisible();
   await dialog.getByLabel("Краткое описание", { exact: true }).fill(ticketTitle);
+  await dialog.getByLabel("ФИО заявителя", { exact: true }).fill("E2E Заявитель");
+  await dialog.getByLabel("Телефон заявителя", { exact: true }).fill("+7 900 123-45-67");
   await dialog.getByLabel("Описание", { exact: true }).fill("Создано автоматическим браузерным тестом.");
   await dialog.getByLabel("Приоритет").selectOption("high");
   await dialog.getByRole("button", { name: "Сохранить" }).click();
@@ -60,6 +62,8 @@ test("первый запуск, вход, создание заявки, ком
   await page.getByRole("button", { name: ticketOpenName }).last().click();
   const ticketDialog = page.getByRole("dialog");
   await expect(ticketDialog.getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
+  await expect(ticketDialog.getByText("E2E Заявитель", { exact: true })).toBeVisible();
+  await expect(ticketDialog.getByText("+7 900 123-45-67", { exact: true })).toBeVisible();
   const comment = "E2E: комментарий сохраняется в истории заявки";
   await ticketDialog.getByPlaceholder("Сообщение, уточнение или вопрос по заявке").fill(comment);
   await ticketDialog.getByRole("button", { name: "Отправить комментарий" }).click();
