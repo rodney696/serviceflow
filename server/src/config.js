@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 function isTemplateSecret(value) {
-  return typeof value === "string" && /^(?:replace-with-|change_me$|your_secret_here$)/i.test(value.trim());
+  return typeof value === "string" && /^(?:replace-with-|change[_-]?me(?:$|[-_])|your[_-]?secret[_-]?here(?:$|[-_]))/i.test(value.trim());
 }
 
 const requiredSecretsSchema = z.object({
