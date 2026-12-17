@@ -238,7 +238,7 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
   try {
     await client.query("BEGIN");
     const offerResult = await client.query(
-      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id
+      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id,t.planned_at
        FROM ticket_transfer_offers o JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
        WHERE o.id=$1 AND o.ticket_id=$2 AND o.organization_id=$3 FOR UPDATE OF o,t`,
       [req.params.offerId, req.params.id, req.user.organization_id]
@@ -263,6 +263,17 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
     }
 
     if (parsed.data.decision === "accept") {
+      const absence=await client.query(
+        `SELECT id FROM staff_absences
+         WHERE organization_id=$1 AND user_id=$2 AND status='approved'
+           AND COALESCE($3::date,CURRENT_DATE) BETWEEN starts_on AND ends_on
+         LIMIT 1 FOR UPDATE`,
+        [req.user.organization_id,req.user.id,offer.planned_at]
+      );
+      if(absence.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(409).json({error:"Нельзя принять передачу: плановый выезд попадает на период вашего отсутствия. Попросите изменить дату или выбрать другого исполнителя."});
+      }
       await client.query(
         "UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now() WHERE id=$2 AND organization_id=$3",
         [req.user.id, offer.ticket_id, req.user.organization_id]
