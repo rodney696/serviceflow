@@ -969,7 +969,7 @@ app.patch("/api/objects/:id", requireAuth, requirePermission("objects.edit"), as
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const current=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false FOR UPDATE",[req.params.id,req.user.organization_id]);
+    const current=await client.query("SELECT id FROM objects WHERE id=$1 AND organization_id=$2 AND is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,id)) FOR UPDATE",[req.params.id,req.user.organization_id,req.user.role,req.user.id]);
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Объект не найден"});}
     const result=await client.query(
       `UPDATE objects SET name=$1,address=$2,contact_name=$3,contact_phone=$4,notes=$5,customer_id=$6,updated_at=now()
@@ -1111,10 +1111,11 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     await client.query("BEGIN");
     const result=await client.query(
       `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
-       planned_at=COALESCE($5,planned_at),deadline_at=COALESCE($6,deadline_at),updated_at=now()
-       WHERE id=$7 AND organization_id=$8
+       planned_at=CASE WHEN $5::boolean THEN $6::timestamptz ELSE planned_at END,
+       deadline_at=CASE WHEN $7::boolean THEN $8::timestamptz ELSE deadline_at END,updated_at=now()
+       WHERE id=$9 AND organization_id=$10
        RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id`,
-      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt??null,v.deadlineAt??null,req.params.id,req.user.organization_id]
+      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
