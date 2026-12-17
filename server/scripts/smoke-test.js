@@ -613,6 +613,36 @@ try{
   const archivedTeams=await call("/team/teams?includeInactive=1",{token:login.token});
   assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.is_active,false,"admin can inspect archived teams without deleting their history");
 
+  const serviceDirection=await call("/services/directions",{method:"POST",token:login.token,expected:201,body:{
+    name:"IT Support",description:"Internal IT requests",color:"#2563eb",sortOrder:10
+  }});
+  assert.equal(serviceDirection.name,"IT Support","admin can create a configurable service direction");
+  await call("/services/directions",{method:"POST",token:login.token,expected:409,body:{
+    name:"it support",description:"Duplicate direction"
+  }});
+  const serviceType=await call("/services/request-types",{method:"POST",token:login.token,expected:201,body:{
+    directionId:serviceDirection.id,name:"Printer issue",description:"Printer setup or repair",
+    requiresObject:true,requiresLocation:true,defaultTeamId:null,sortOrder:5
+  }});
+  assert.equal(serviceType.requires_object,true,"request type can require an object");
+  assert.equal(serviceType.requires_location,true,"request type can require a room or location");
+  const serviceCatalog=await call("/services/catalog",{token:login.token});
+  const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
+  assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
+  await call("/services/directions",{method:"POST",token:workerOne.token,expected:403,body:{
+    name:"Unauthorized direction"
+  }});
+  const updatedServiceType=await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{
+    name:"Printer and scanner issue",requiresLocation:false
+  }});
+  assert.equal(updatedServiceType.name,"Printer and scanner issue","admin can edit request type configuration");
+  assert.equal(updatedServiceType.requires_location,false,"admin can change required location fields");
+  await call("/services/directions/"+serviceDirection.id,{method:"PATCH",token:login.token,body:{isActive:false}});
+  const activeServiceCatalog=await call("/services/catalog",{token:login.token});
+  assert.equal(activeServiceCatalog.items.some(item=>item.id===serviceDirection.id),false,"archived service directions are hidden from regular catalog");
+  const fullServiceCatalog=await call("/services/catalog?includeInactive=1",{token:login.token});
+  assert.ok(fullServiceCatalog.items.some(item=>item.id===serviceDirection.id),"service managers can inspect archived directions");
+
   const futureAbsenceStart=new Date(Date.now()+10*86400000).toISOString().slice(0,10);
   const futureAbsenceEnd=new Date(Date.now()+12*86400000).toISOString().slice(0,10);
   const conflictingVisitAt=new Date(futureAbsenceStart+"T10:00:00.000Z").toISOString();
