@@ -562,12 +562,12 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
       t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
       t.service_request_type_id,t.department_folder_id,
       o.name AS object_name,u.full_name AS assignee_name,
-      srt.name AS service_request_type_name,sd.name AS service_direction_name,of.name AS department_folder_name
+      srt.name AS service_request_type_name,sd.name AS service_direction_name,department.name AS department_folder_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
      LEFT JOIN users u ON u.id=t.assignee_id
      LEFT JOIN service_request_types srt ON srt.id=t.service_request_type_id AND srt.organization_id=t.organization_id
      LEFT JOIN service_directions sd ON sd.id=srt.direction_id AND sd.organization_id=t.organization_id
-     LEFT JOIN organization_folders of ON of.id=t.department_folder_id AND of.organization_id=t.organization_id
+     LEFT JOIN organization_folders department ON department.id=t.department_folder_id AND department.organization_id=t.organization_id
      WHERE t.organization_id=$1 AND (
        $4::boolean OR t.assignee_id=$2 OR (t.status='new' AND t.assignee_id IS NULL)
        OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
@@ -1673,11 +1673,13 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
     deadlineAt:z.string().datetime().nullable().optional(),
     requesterName:z.string().trim().min(2).max(120).nullable().optional(),
     requesterPhone:z.string().trim().max(50).nullable().optional(),
-    responsibleContactId:z.string().uuid().nullable().optional()
+    responsibleContactId:z.string().uuid().nullable().optional(),
+    serviceRequestTypeId:z.string().uuid().nullable().optional(),
+    departmentFolderId:z.string().uuid().nullable().optional()
   }).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте данные заявки"});
   const v=parsed.data;
-  const priorityState=await query("SELECT source,reported_priority,priority FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
+  const priorityState=await query("SELECT source,reported_priority,priority,service_request_type_id,department_folder_id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!priorityState.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   if(priorityState.rows[0].source==="public"&&priorityState.rows[0].reported_priority==="high"&&priorityState.rows[0].priority!==v.priority){
     return res.status(409).json({error:"Для изменения подтверждённого приоритета укажите причину в блоке проверки срочности заявки"});
@@ -1691,6 +1693,12 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    const routing=await resolveTicketRouting(
+      client,req.user.organization_id,
+      v.serviceRequestTypeId!==undefined?v.serviceRequestTypeId:priorityState.rows[0].service_request_type_id,
+      v.departmentFolderId!==undefined?v.departmentFolderId:priorityState.rows[0].department_folder_id
+    );
+    if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
     let responsible=null;
     if(v.responsibleContactId&&v.objectId){
       const contact=await client.query(`SELECT cc.id,cc.full_name,cc.phone FROM object_responsibles r JOIN customer_contacts cc ON cc.id=r.contact_id AND cc.organization_id=r.organization_id WHERE r.organization_id=$1 AND r.object_id=$2 AND r.contact_id=$3 AND cc.is_active=true`,[req.user.organization_id,v.objectId,v.responsibleContactId]);
@@ -1705,10 +1713,13 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
       `UPDATE tickets SET title=$1,description=$2,object_id=$3,priority=$4,
        planned_at=CASE WHEN $5::boolean THEN $6::timestamptz ELSE planned_at END,
        deadline_at=CASE WHEN $7::boolean THEN $8::timestamptz ELSE deadline_at END,
-       requester_name=COALESCE($9,requester_name),requester_phone=COALESCE($10,requester_phone),responsible_contact_id=$11,responsible_name=$12,responsible_phone=$13,updated_at=now()
-       WHERE id=$14 AND organization_id=$15
-       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone`,
-      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,req.params.id,req.user.organization_id]
+       requester_name=COALESCE($9,requester_name),requester_phone=COALESCE($10,requester_phone),responsible_contact_id=$11,responsible_name=$12,responsible_phone=$13,
+       service_request_type_id=CASE WHEN $14::boolean THEN $15::uuid ELSE service_request_type_id END,
+       department_folder_id=CASE WHEN $16::boolean THEN $17::uuid ELSE department_folder_id END,
+       updated_at=now()
+       WHERE id=$18 AND organization_id=$19
+       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id`,
+      [v.title,v.description||"",v.objectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.updated','ticket',$3,$4)",
