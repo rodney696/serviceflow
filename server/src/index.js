@@ -16,6 +16,7 @@ import { issueSession, rotateRefreshSession, revokeRefreshSession, clearRefreshC
 import { validateEnvironment } from "./config.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 import ticketCollaborationRouter from "./ticket-collaboration.js";
+import ticketTeamsRouter from "./ticket-teams.js";
 import contractRouter, { startRetentionWorker, stopRetentionWorker } from "./contracts.js";
 import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
@@ -29,7 +30,7 @@ const defaultRolePermissions = {
   manager: {"tickets.view":true,"tickets.view_all":true,"tickets.report_any":true,"tickets.create":true,"tickets.edit":true,"tickets.assign":true,"tickets.transfer":true,"tickets.comment":true,"team.availability.manage":true,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"objects.create":true,"users.view":true,"users.invite":true,"procurement.view":true,"procurement.view_all":true,"procurement.review":true,"procurement.receive":true,"maintenance.view":true,"maintenance.manage":true,"maintenance.complete":true,"contracts.view":true,"contracts.manage":true,"retention.view":true,"retention.manage":true,"trash.view":true,"trash.restore":true}
 };
 const allowedPermissionKeys = new Set([
-  "tickets.view","tickets.view_all","tickets.report_any","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage",
+  "tickets.view","tickets.view_all","tickets.report_any","tickets.create","tickets.edit","tickets.assign","tickets.comment","tickets.claim","tickets.transfer","team.availability.manage","team.teams.manage",
   "objects.view","objects.create","objects.edit","customers.edit","objects.comment","documents.view","documents.upload","documents.delete",
   "users.view","users.invite","users.manage","users.manage_permissions","settings.manage",
   "procurement.view","procurement.view_all","procurement.create","procurement.review","procurement.receive",
@@ -58,6 +59,7 @@ const apiLimiter=rateLimit({
 app.use("/api",apiLimiter);
 app.use(express.json({ limit: "256kb" }));
 app.use("/api", ticketCollaborationRouter);
+app.use("/api", ticketTeamsRouter);
 app.use("/api", contractRouter);
 
 const uploadRoot=path.resolve(process.env.UPLOAD_DIR||"/var/lib/serviceflow/uploads");
