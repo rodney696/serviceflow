@@ -300,6 +300,68 @@ app.get("/api/settings",requireAuth,async(req,res)=>{
   res.json(result.rows[0]);
 });
 
+app.get("/api/settings/contacts",requireAuth,async(req,res)=>{
+  if(req.user.role!=="admin")return res.status(403).json({error:"Контакты компании может изменять только администратор"});
+  await query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+  const result=await query(
+    `SELECT company_mobile_phone,company_landline_phone,company_email,
+      dispatcher_mobile_phone,dispatcher_landline_phone,dispatcher_email
+     FROM organization_settings WHERE organization_id=$1`,
+    [req.user.organization_id]
+  );
+  const row=result.rows[0]||{};
+  res.json({contacts:{
+    companyMobilePhone:row.company_mobile_phone||"",
+    companyLandlinePhone:row.company_landline_phone||"",
+    companyEmail:row.company_email||"",
+    dispatcherMobilePhone:row.dispatcher_mobile_phone||"",
+    dispatcherLandlinePhone:row.dispatcher_landline_phone||"",
+    dispatcherEmail:row.dispatcher_email||""
+  }});
+});
+
+app.patch("/api/settings/contacts",requireAuth,async(req,res)=>{
+  if(req.user.role!=="admin")return res.status(403).json({error:"Контакты компании может изменять только администратор"});
+  const parsed=z.object({
+    companyMobilePhone:z.string().trim().max(50),
+    companyLandlinePhone:z.string().trim().max(50),
+    companyEmail:z.string().trim().max(254).email().or(z.literal("")),
+    dispatcherMobilePhone:z.string().trim().max(50),
+    dispatcherLandlinePhone:z.string().trim().max(50),
+    dispatcherEmail:z.string().trim().max(254).email().or(z.literal(""))
+  }).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Проверьте телефоны и адреса электронной почты"});
+  const v=parsed.data,client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    const result=await client.query(
+      `UPDATE organization_settings SET
+        company_mobile_phone=$1,company_landline_phone=$2,company_email=$3,
+        dispatcher_mobile_phone=$4,dispatcher_landline_phone=$5,dispatcher_email=$6,updated_at=now()
+       WHERE organization_id=$7
+       RETURNING company_mobile_phone,company_landline_phone,company_email,
+        dispatcher_mobile_phone,dispatcher_landline_phone,dispatcher_email`,
+      [v.companyMobilePhone,v.companyLandlinePhone,v.companyEmail,v.dispatcherMobilePhone,v.dispatcherLandlinePhone,v.dispatcherEmail,req.user.organization_id]
+    );
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'organization.contacts_updated','organization',$1,$3)",
+      [req.user.organization_id,req.user.id,JSON.stringify({updated:true})]
+    );
+    await client.query("COMMIT");
+    const row=result.rows[0];
+    res.json({contacts:{
+      companyMobilePhone:row.company_mobile_phone,
+      companyLandlinePhone:row.company_landline_phone,
+      companyEmail:row.company_email,
+      dispatcherMobilePhone:row.dispatcher_mobile_phone,
+      dispatcherLandlinePhone:row.dispatcher_landline_phone,
+      dispatcherEmail:row.dispatcher_email
+    }});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
 app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage"),async(req,res)=>{
   const parsed=z.object({modules:z.record(z.string(),z.boolean())}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Проверьте настройки модулей"});
