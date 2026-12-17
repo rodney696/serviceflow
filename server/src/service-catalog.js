@@ -18,8 +18,20 @@ const typeInput = z.object({
   requiresObject: z.boolean().optional().default(false),
   requiresLocation: z.boolean().optional().default(false),
   defaultTeamId: z.string().uuid().nullable().optional().default(null),
+  folderIds: z.array(z.string().uuid()).max(100).optional().default([]).superRefine((ids, context) => {
+    if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
+  }),
   sortOrder: z.number().int().min(0).max(10000).optional().default(0)
 }).strict();
+
+async function validateFolders(db, organizationId, folderIds) {
+  if (!folderIds.length) return true;
+  const result = await db.query(
+    "SELECT id FROM organization_folders WHERE organization_id=$1 AND is_active=true AND id=ANY($2::uuid[])",
+    [organizationId, folderIds]
+  );
+  return result.rowCount === folderIds.length;
+}
 
 router.get("/services/catalog", requireAuth, async (req, res) => {
   const includeInactive = req.query.includeInactive === "1" &&
@@ -29,7 +41,10 @@ router.get("/services/catalog", requireAuth, async (req, res) => {
        COALESCE(jsonb_agg(jsonb_build_object(
          'id',t.id,'directionId',t.direction_id,'name',t.name,'description',t.description,
          'requiresObject',t.requires_object,'requiresLocation',t.requires_location,
-         'defaultTeamId',t.default_team_id,'sortOrder',t.sort_order,'isActive',t.is_active
+         'defaultTeamId',t.default_team_id,'sortOrder',t.sort_order,'isActive',t.is_active,
+         'folders',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'isActive',f.is_active) ORDER BY lower(f.name))
+           FROM service_request_type_folders tf JOIN organization_folders f ON f.id=tf.folder_id AND f.organization_id=tf.organization_id
+           WHERE tf.request_type_id=t.id AND tf.organization_id=t.organization_id),'[]'::jsonb)
        ) ORDER BY t.sort_order,lower(t.name)) FILTER (WHERE t.id IS NOT NULL AND ($2::boolean OR t.is_active)), '[]'::jsonb) AS request_types
      FROM service_directions d
      LEFT JOIN service_request_types t ON t.direction_id=d.id AND t.organization_id=d.organization_id
@@ -101,6 +116,10 @@ router.post("/services/request-types", requireAuth, requirePermission("services.
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Выберите активное направление своей организации" });
     }
+    if (!await validateFolders(client, req.user.organization_id, v.folderIds)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Выберите только активные подразделения своей организации" });
+    }
     if (v.defaultTeamId) {
       const team = await client.query(
         "SELECT id FROM staff_teams WHERE id=$1 AND organization_id=$2 AND is_active=true",
@@ -116,6 +135,11 @@ router.post("/services/request-types", requireAuth, requirePermission("services.
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
        RETURNING id,direction_id,name,description,requires_object,requires_location,default_team_id,sort_order,is_active`,
       [req.user.organization_id,v.directionId,v.name,v.description,v.requiresObject,v.requiresLocation,v.defaultTeamId,v.sortOrder,req.user.id]
+    );
+    if (v.folderIds.length) await client.query(
+      `INSERT INTO service_request_type_folders(organization_id,request_type_id,folder_id,created_by)
+       SELECT $1,$2,folder_id,$3 FROM unnest($4::uuid[]) AS folder_id`,
+      [req.user.organization_id,result.rows[0].id,req.user.id,v.folderIds]
     );
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
@@ -137,6 +161,9 @@ router.patch("/services/request-types/:id", requireAuth, requirePermission("serv
     requiresObject: z.boolean().optional(),
     requiresLocation: z.boolean().optional(),
     defaultTeamId: z.string().uuid().nullable().optional(),
+    folderIds: z.array(z.string().uuid()).max(100).optional().superRefine((ids, context) => {
+      if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", message: "Подразделения не должны повторяться" });
+    }),
     sortOrder: z.number().int().min(0).max(10000).optional(),
     isActive: z.boolean().optional()
   }).strict().safeParse(req.body);
@@ -166,6 +193,10 @@ router.patch("/services/request-types/:id", requireAuth, requirePermission("serv
         return res.status(400).json({ error: "Бригада не найдена или архивирована" });
       }
     }
+    if (v.folderIds !== undefined && !await validateFolders(client, req.user.organization_id, v.folderIds)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Выберите только активные подразделения своей организации" });
+    }
     const result = await client.query(
       `UPDATE service_request_types SET direction_id=COALESCE($3,direction_id),name=COALESCE($4,name),
        description=COALESCE($5,description),requires_object=COALESCE($6,requires_object),
@@ -180,6 +211,15 @@ router.patch("/services/request-types/:id", requireAuth, requirePermission("serv
     if (!result.rowCount) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Вид обращения не найден" });
+    }
+    if (v.folderIds !== undefined) {
+      await client.query("DELETE FROM service_request_type_folders WHERE organization_id=$1 AND request_type_id=$2",
+        [req.user.organization_id,id.data]);
+      if (v.folderIds.length) await client.query(
+        `INSERT INTO service_request_type_folders(organization_id,request_type_id,folder_id,created_by)
+         SELECT $1,$2,folder_id,$3 FROM unnest($4::uuid[]) AS folder_id`,
+        [req.user.organization_id,id.data,req.user.id,v.folderIds]
+      );
     }
     await client.query("COMMIT");
     res.json(result.rows[0]);
