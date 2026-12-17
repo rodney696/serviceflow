@@ -1393,8 +1393,7 @@ try{
     assert.equal(directUserEvent.rows[0].details.role,"employee","the direct user creation history records the assigned role");
   }finally{await directUserAuditDb.end();}
 
-  const lifecycleLogin=await call("/auth/login",{method:"POST",headers:{"X-Forwarded-For":"198.51.100.44"},body:{organizationSlug:slug,login:"admin",password}});
-  const lifecycleToken=lifecycleLogin.token;
+  const lifecycleToken=directCreationLogin.token;
   const lifecycleDate=new Date();
   const lifecycleToday=lifecycleDate.toISOString().slice(0,10);
   lifecycleDate.setUTCFullYear(lifecycleDate.getUTCFullYear()+1);
