@@ -6,3 +6,4 @@ dist
 .DS_Store
 *.log
 backups/
+\n# Generated per-installation HTTPS virtual host configuration.\n/Caddyfile\n

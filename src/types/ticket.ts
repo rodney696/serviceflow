@@ -1,0 +1,27 @@
+export type Ticket = {
+  id:string;
+  number:string|number;
+  title:string;
+  description:string;
+  status:string;
+  priority:string;
+  source?:string;
+  occurred_on?:string;
+  reported_priority?:string;
+  priority_review_status?:string;
+  priority_reviewed_at?:string;
+  priority_review_reason?:string;
+  object_id?:string|null;
+  non_completion_reason?:string;
+  planned_at?:string;
+  deadline_at?:string;
+  object_name?:string;
+  requester_name?:string;
+  requester_phone?:string;
+  responsible_contact_id?:string|null;
+  responsible_name?:string;
+  responsible_phone?:string;
+  assignee_name?:string;
+  assignee_id?:string;
+  created_at:string;
+};

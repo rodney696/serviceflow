@@ -126,7 +126,7 @@ case "$1" in
       tar -tzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-list"
       awk 'BEGIN { bad=0 } /^\// { bad=1 } /(^|\/)\.\.(\/|$)/ { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-list"
       tar -tvzf "$BACKUP_DIR/uploads.tar.gz" > "$MOCK_ROOT/archive-details"
-      awk 'substr($0,1,1)=="l" || substr($0,1,1)=="h" { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-details"
+      awk 'substr($0,1,1)!="-" && substr($0,1,1)!="d" { bad=1 } END { exit bad }' "$MOCK_ROOT/archive-details"
     elif [[ "$*" == *"find /uploads"* ]]; then
       echo uploads-restored >> "$MOCK_ROOT/restore-events"
       find "$MOCK_ROOT/restore-uploads" -mindepth 1 -delete
@@ -167,6 +167,25 @@ fi
   exit 1
 }
 
+# Reject special files (FIFO/device/socket), even if the archive checksum is valid.
+mkdir -p "$TMP/special-backup"
+cp "$TMP/restore-backup/database.dump" "$TMP/special-backup/database.dump"
+mkfifo "$TMP/special-file"
+tar -czf "$TMP/special-backup/uploads.tar.gz" -C "$TMP" special-file
+(
+  cd "$TMP/special-backup"
+  sha256sum database.dump uploads.tar.gz > SHA256SUMS
+)
+rm -f "$TMP/restore-events"
+if MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/special-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/special-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted an archive containing a special file." >&2
+  exit 1
+fi
+[[ ! -e "$TMP/restore-events" ]] || {
+  echo "Application was stopped before special archive entries were rejected." >&2
+  exit 1
+}
+
 # Reject parent-directory traversal entries before stopping the application.
 mkdir -p "$TMP/traversal-backup"
 cp "$TMP/restore-backup/database.dump" "$TMP/traversal-backup/database.dump"
@@ -203,5 +222,154 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   exit 1
 }
 
-bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh"
-echo "Backup tests passed: checksum guard, backup validation, and service restart orchestration."
+# Backup pruning must preview first, retain three valid copies, and never delete a damaged copy.
+RETENTION="$TMP/retention"
+mkdir -p "$RETENTION"
+for stamp in 20261210T010000Z-a 20261211T010000Z-b 20261212T010000Z-c 20261213T010000Z-d 20261214T010000Z-e; do
+  dir="$RETENTION/serviceflow-$stamp"
+  mkdir -p "$dir"
+  printf 'database %s\n' "$stamp" > "$dir/database.dump"
+  printf 'uploads %s\n' "$stamp" > "$dir/uploads.tar.gz"
+  printf 'backup metadata %s\n' "$stamp" > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+done
+damaged="$RETENTION/serviceflow-20261215T010000Z-damaged"
+mkdir -p "$damaged"
+printf 'database damaged\n' > "$damaged/database.dump"
+printf 'uploads damaged\n' > "$damaged/uploads.tar.gz"
+printf 'metadata damaged\n' > "$damaged/backup-info.txt"
+(cd "$damaged" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+printf 'corruption\n' >> "$damaged/database.dump"
+
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 >/dev/null
+[[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 6 ]] || {
+  echo "Backup preview unexpectedly deleted files." >&2; exit 1;
+}
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --apply >/dev/null
+[[ "$(find "$RETENTION" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' ! -name '*damaged' | wc -l)" -eq 3 ]] || {
+  echo "Backup pruning did not retain exactly three valid copies." >&2; exit 1;
+}
+[[ -d "$damaged" ]] || { echo "Backup pruning deleted a damaged copy." >&2; exit 1; }
+
+# Only the newest verified transfer package is retained; damaged packages are preserved.
+for stamp in 20261210T020000Z 20261211T020000Z; do
+  package="$RETENTION/serviceflow-transfer-$stamp.tar.gz"
+  printf 'portable package %s\n' "$stamp" > "$package"
+  (cd "$RETENTION" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+done
+bad_package="$RETENTION/serviceflow-transfer-20261212T020000Z.tar.gz"
+printf 'damaged package\n' > "$bad_package"
+printf '%064d  %s\n' 0 "$(basename "$bad_package")" > "$bad_package.sha256"
+BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --keep-transfers 1 --keep-transfers-days 1 --apply >/dev/null
+[[ "$(find "$RETENTION" -maxdepth 1 -type f -name 'serviceflow-transfer-*.tar.gz' ! -name '*20261212*' | wc -l)" -eq 1 ]] || {
+  echo "Transfer package pruning did not retain exactly one valid package." >&2; exit 1;
+}
+[[ -f "$bad_package" && -f "$bad_package.sha256" ]] || {
+  echo "Transfer package pruning deleted a package with an invalid checksum." >&2; exit 1;
+}
+
+# Apply the installation-wide database policy: keep the newest two copies
+# regardless of age, and also preserve all verified copies younger than 30 days.
+POLICY_ROOT="$TMP/policy-retention"
+POLICY_BIN="$TMP/policy-bin"
+mkdir -p "$POLICY_ROOT" "$POLICY_BIN"
+for age in 45 25 10 5; do
+  stamp="$(date -u -d "$age days ago" +%Y%m%dT%H%M%SZ)"
+  dir="$POLICY_ROOT/serviceflow-$stamp-policy$age"
+  mkdir -p "$dir"
+  printf 'database %s\\n' "$age" > "$dir/database.dump"
+  printf 'uploads %s\\n' "$age" > "$dir/uploads.tar.gz"
+  printf 'metadata %s\\n' "$age" > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+done
+cat > "$POLICY_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+if [[ "$1" == "compose" && "$2" == "exec" ]]; then
+  if [[ "$*" == *"backup_retention_count"* ]]; then echo '2|30'; exit 0; fi
+  if [[ "$*" == *"data_purge_audit"* ]]; then echo ''; exit 0; fi
+fi
+exit 1
+MOCK
+chmod +x "$POLICY_BIN/docker"
+PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" >/dev/null
+[[ "$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 4 ]] || {
+  echo "Configured retention preview unexpectedly deleted backups." >&2; exit 1;
+}
+PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" --apply >/dev/null
+[[ "$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)" -eq 3 ]] || {
+  echo "Configured retention did not preserve the newest two plus recent backups." >&2; exit 1;
+}
+old_policy_backup="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name '*policy45')"
+[[ -z "$old_policy_backup" ]] || { echo "Configured retention kept a backup older than its age limit." >&2; exit 1; }
+
+# If database policy lookup fails, destructive cleanup must fail closed.
+cat > "$POLICY_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+exit 1
+MOCK
+chmod +x "$POLICY_BIN/docker"
+policy_count_before="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)"
+if PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" --apply >/dev/null 2>&1; then
+  echo "Backup pruning proceeded without a readable database policy." >&2; exit 1;
+fi
+policy_count_after="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)"
+[[ "$policy_count_before" -eq "$policy_count_after" ]] || {
+  echo "Backup pruning changed files after policy lookup failed." >&2; exit 1;
+}
+
+# Verify the portable package layout and both checksum layers.
+PACK_WORK="$TMP/pack-work"
+PACK_DATA="$TMP/pack-data"
+PACK_EXTRACT="$TMP/pack-extract"
+mkdir -p "$PACK_WORK" "$PACK_DATA" "$PACK_EXTRACT"
+printf 'source archive\n' > "$PACK_WORK/source.tar"
+printf 'transfer manifest\n' > "$PACK_WORK/transfer-manifest.txt"
+printf 'database dump\n' > "$PACK_DATA/database.dump"
+printf 'uploads archive\n' > "$PACK_DATA/uploads.tar.gz"
+printf 'backup info\n' > "$PACK_DATA/backup-info.txt"
+(cd "$PACK_DATA" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+(cd "$PACK_WORK" && sha256sum source.tar transfer-manifest.txt > TRANSFER-SHA256SUMS)
+(cd "$PACK_DATA" && sha256sum database.dump uploads.tar.gz backup-info.txt SHA256SUMS | sed 's/  /  data-backup\//') >> "$PACK_WORK/TRANSFER-SHA256SUMS"
+tar -czf "$TMP/transfer-test.tar.gz" -C "$PACK_WORK" source.tar transfer-manifest.txt TRANSFER-SHA256SUMS \
+  -C "$PACK_DATA" --transform='s#^\(database.dump\|uploads.tar.gz\|backup-info.txt\|SHA256SUMS\)$#data-backup/\1#' \
+  database.dump uploads.tar.gz backup-info.txt SHA256SUMS
+tar -xzf "$TMP/transfer-test.tar.gz" -C "$PACK_EXTRACT"
+(cd "$PACK_EXTRACT" && sha256sum -c TRANSFER-SHA256SUMS)
+(cd "$PACK_EXTRACT/data-backup" && sha256sum -c SHA256SUMS)
+
+# A verified post-purge backup invalidates older full backups and transfer packages.
+PURGE_TEST="$TMP/purge-retention"
+MOCK_BIN="$TMP/mock-bin"
+mkdir -p "$PURGE_TEST" "$MOCK_BIN"
+old_stamp="$(date -u -d '2 days ago' +%Y%m%dT%H%M%SZ)"
+new_stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+purge_epoch="$(date -u -d '1 day ago' +%s)"
+make_valid_backup(){
+  local dir="$1"
+  mkdir -p "$dir"
+  printf 'database\n' > "$dir/database.dump"
+  printf 'uploads\n' > "$dir/uploads.tar.gz"
+  printf 'info\n' > "$dir/backup-info.txt"
+  (cd "$dir" && sha256sum database.dump uploads.tar.gz backup-info.txt > SHA256SUMS)
+}
+make_valid_backup "$PURGE_TEST/serviceflow-$old_stamp-1"
+make_valid_backup "$PURGE_TEST/serviceflow-$new_stamp-2"
+old_transfer="$PURGE_TEST/serviceflow-transfer-$old_stamp.tar.gz"
+printf 'old transfer package\n' > "$old_transfer"
+(cd "$PURGE_TEST" && sha256sum "$(basename "$old_transfer")" > "$(basename "$old_transfer").sha256")
+cat > "$MOCK_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+if [[ "$1" == "compose" && "$2" == "exec" ]]; then echo "$PURGE_EPOCH"; exit 0; fi
+exit 1
+MOCK
+chmod +x "$MOCK_BIN/docker"
+PATH="$MOCK_BIN:$PATH" PURGE_EPOCH="$purge_epoch" BACKUP_ROOT="$PURGE_TEST" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-days 1 --keep-transfers 1 --keep-transfers-days 1 --apply >/dev/null
+[[ ! -d "$PURGE_TEST/serviceflow-$old_stamp-1" ]] || { echo "Pre-purge backup was not invalidated." >&2; exit 1; }
+[[ -d "$PURGE_TEST/serviceflow-$new_stamp-2" ]] || { echo "Post-purge backup was removed." >&2; exit 1; }
+[[ ! -f "$old_transfer" ]] || { echo "Pre-purge transfer package was not invalidated." >&2; exit 1; }
+
+bash -n "$ROOT/scripts/backup.sh" "$ROOT/scripts/restore.sh" "$ROOT/scripts/prune-backups.sh" "$ROOT/scripts/create-transfer-package.sh" "$ROOT/scripts/restore-transfer-package.sh"
+echo "Backup tests passed: checksum guard, backup validation, safe pruning, and service restart orchestration."

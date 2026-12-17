@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "ServiceFlow",
+  "short_name": "ServiceFlow",
+  "description": "Управление заявками и техническими работами",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f5f7fc",
+  "theme_color": "#f5f7fc",
+  "icons": [
+    {
+      "src": "/serviceflow-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

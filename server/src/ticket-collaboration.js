@@ -2,32 +2,144 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
+import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 
 const router = Router();
 
-router.get("/team/workload", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+async function notifyAbsenceScheduleConflicts(client,{organizationId,userId,startsOn,endsOn,absenceId}){
+  const result=await client.query(
+    `SELECT count(*)::int AS count,
+       COALESCE(string_agg('#'||number::text,', ' ORDER BY number),'') AS ticket_numbers,
+       COALESCE((SELECT full_name FROM users WHERE id=$2),'Сотрудник') AS employee_name
+     FROM tickets
+     WHERE organization_id=$1 AND assignee_id=$2
+       AND status NOT IN ('completed','cancelled')
+       AND planned_at IS NOT NULL
+       AND planned_at::date BETWEEN $3::date AND $4::date`,
+    [organizationId,userId,startsOn,endsOn]
+  );
+  const conflict=result.rows[0];
+  if(conflict.count>0){
+    const body=`У сотрудника ${conflict.employee_name} есть ${conflict.count} заявок с плановым выездом в период отсутствия (${startsOn} — ${endsOn}): ${conflict.ticket_numbers}. Проверьте и при необходимости переназначьте.`;
+    await client.query(
+      `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+       SELECT $1,recipients.user_id,'Плановые выезды пересекаются с отсутствием',$2,'staff_absence',$3,'team'
+       FROM (
+         SELECT m.user_id FROM memberships m
+         WHERE m.organization_id=$1 AND m.is_active=true
+           AND (m.role='admin' OR m.permissions @> '{"team.availability.manage":true}'::jsonb)
+         UNION SELECT $4::uuid
+       ) recipients`,
+      [organizationId,body,absenceId,userId]
+    );
+  }
+  return conflict.count;
+}
+
+router.post("/team/availability", requireAuth, async (req, res) => {
   const parsed = z.object({
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+    targetUserId: z.string().uuid().optional(),
+    status: z.enum(["available", "busy", "unavailable"]),
+    reason: z.string().trim().max(300).optional().default(""),
+    objectId: z.string().uuid().nullable().optional(),
+    availableUntil: z.string().datetime().nullable().optional()
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте статус, причину и время освобождения" });
+  const targetUserId = parsed.data.targetUserId || req.user.id;
+  const managesOthers = req.user.role === "admin" || req.user.permissions?.["team.availability.manage"] === true;
+  if (targetUserId !== req.user.id && !managesOthers) return res.status(403).json({ error: "Изменять занятость других сотрудников может только руководитель с соответствующим правом" });
+  if (parsed.data.status === "busy" && !parsed.data.reason) return res.status(400).json({ error: "Укажите, какой работой занят сотрудник" });
+  const member = await query(
+    "SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true",
+    [req.user.organization_id, targetUserId]
+  );
+  if (!member.rowCount) return res.status(404).json({ error: "Сотрудник не найден или заблокирован" });
+  const objectId = parsed.data.status === "busy" ? (parsed.data.objectId || null) : null;
+  if (objectId) {
+    const object = await query(
+      "SELECT 1 FROM objects o WHERE o.id=$1 AND o.organization_id=$2 AND o.is_archived=false AND ($3='admin' OR serviceflow_can_access_object($2,$4,o.id)) AND serviceflow_can_access_object($2,$5,o.id)",
+      [objectId, req.user.organization_id, req.user.role, req.user.id, targetUserId]
+    );
+    if (!object.rowCount) return res.status(400).json({ error: "Выбранный объект недоступен" });
+  }
+  const status = parsed.data.availableUntil && new Date(parsed.data.availableUntil) <= new Date() ? "available" : parsed.data.status;
+  const result = await query(
+    `INSERT INTO staff_availability(organization_id,user_id,status,reason,object_id,available_until,updated_by)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT(organization_id,user_id) DO UPDATE SET
+       status=EXCLUDED.status,reason=EXCLUDED.reason,object_id=EXCLUDED.object_id,
+       available_until=EXCLUDED.available_until,updated_by=EXCLUDED.updated_by,updated_at=now()
+     RETURNING user_id,status,reason,object_id,available_until,updated_at`,
+    [req.user.organization_id, targetUserId, status, status === "available" ? "" : parsed.data.reason, objectId, parsed.data.availableUntil || null, req.user.id]
+  );
+  res.json(result.rows[0]);
+});
+
+router.get("/team/workload", requireAuth, async (req, res) => {
+  const parsed = z.object({
+    from: z.string().refine(isValidDateInput).optional(),
+    to: z.string().refine(isValidDateInput).optional()
   }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Некорректный период статистики" });
-  const from = parsed.data.from || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
-  const to = parsed.data.to || new Date().toISOString().slice(0, 10);
+  const today = new Date();
+  const from = parsed.data.from || formatLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
+  const to = parsed.data.to || formatLocalDateInput(today);
   if (from > to) return res.status(400).json({ error: "Начало периода не может быть позже окончания" });
 
+  const canViewTeam = req.user.role === "admin" || req.user.permissions?.["users.view"] === true || req.user.permissions?.["team.availability.manage"] === true;
+  const canViewTeamWorkload = req.user.role === "admin" || (req.user.permissions?.["users.view"] === true && req.user.permissions?.["tickets.view"] === true && req.user.permissions?.["tickets.view_all"] === true);
+  const canViewOwnWorkload = req.user.role === "admin" || req.user.permissions?.["tickets.view"] === true;
   const result = await query(
     `SELECT u.id,u.full_name,m.role,
-       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int AS active,
-       count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int AS overdue,
-       count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int AS completed_in_period,
-       count(t.id) FILTER (WHERE t.status='new' AND t.assignee_id IS NULL)::int AS available
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment'))::int ELSE 0 END AS active,
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status IN ('accepted','in_progress','waiting_equipment') AND t.deadline_at < now())::int ELSE 0 END AS overdue,
+       CASE WHEN $7::boolean OR u.id=$5 THEN count(t.id) FILTER (WHERE t.status='completed' AND t.updated_at >= $2::date AND t.updated_at < $3::date + interval '1 day')::int ELSE 0 END AS completed_in_period,
+       CASE WHEN absence.id IS NOT NULL THEN 'unavailable'
+         WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN 'available'
+         ELSE COALESCE(sa.status,'available') END AS availability_status,
+       CASE WHEN absence.id IS NOT NULL THEN
+           CASE absence.absence_type WHEN 'vacation' THEN 'Отпуск' WHEN 'sick_leave' THEN 'Больничный' ELSE 'Отгул' END
+         WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN ''
+         ELSE COALESCE(sa.reason,'') END AS availability_reason,
+       absence.absence_type AS active_absence_type,
+       absence.starts_on AS absence_starts_on,
+       absence.ends_on AS absence_ends_on,
+       next_absence.absence_type AS next_absence_type,
+       next_absence.starts_on AS next_absence_starts_on,
+       next_absence.ends_on AS next_absence_ends_on,
+       CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN sa.object_id ELSE NULL END AS availability_object_id,
+       CASE WHEN sa.available_until IS NOT NULL AND sa.available_until <= now() THEN NULL ELSE sa.available_until END AS availability_until,
+       CASE WHEN o.id IS NOT NULL AND ($4='admin' OR serviceflow_can_access_object($1,$5,o.id)) THEN o.name ELSE NULL END AS availability_object_name,
+       updater.full_name AS availability_updated_by
      FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
      LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+       AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))
+       AND ($7::boolean OR ($8::boolean AND u.id=$5))
+     LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
+     LEFT JOIN LATERAL (
+       SELECT a.id,a.absence_type,a.starts_on,a.ends_on
+       FROM staff_absences a
+       WHERE a.organization_id=m.organization_id AND a.user_id=u.id
+         AND a.status='approved' AND CURRENT_DATE BETWEEN a.starts_on AND a.ends_on
+       ORDER BY a.starts_on DESC,a.created_at DESC LIMIT 1
+     ) absence ON true
+     LEFT JOIN LATERAL (
+       SELECT a.absence_type,a.starts_on,a.ends_on
+       FROM staff_absences a
+       WHERE a.organization_id=m.organization_id AND a.user_id=u.id
+         AND a.status='approved' AND a.ends_on>=CURRENT_DATE
+       ORDER BY a.starts_on ASC,a.created_at DESC LIMIT 1
+     ) next_absence ON true
+     LEFT JOIN objects o ON o.id=sa.object_id AND o.organization_id=sa.organization_id
+     LEFT JOIN users updater ON updater.id=sa.updated_by
      WHERE m.organization_id=$1 AND m.is_active=true
-     GROUP BY u.id,u.full_name,m.role
+       AND ($6::boolean=true OR u.id=$5)
+     GROUP BY u.id,u.full_name,m.role,sa.status,sa.reason,sa.object_id,sa.available_until,o.id,o.name,updater.full_name,
+       absence.id,absence.absence_type,absence.starts_on,absence.ends_on,
+       next_absence.absence_type,next_absence.starts_on,next_absence.ends_on
      ORDER BY active DESC,overdue DESC,u.full_name`,
-    [req.user.organization_id, from, to]
+    [req.user.organization_id, from, to, req.user.role, req.user.id, canViewTeam, canViewTeamWorkload, canViewOwnWorkload]
   );
   res.json({ from, to, items: result.rows });
 });
@@ -45,10 +157,33 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
      LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
        AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
-       AND ($3 IN ('admin','manager','dispatcher') OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
        AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$4,t.object_id))
      ORDER BY a.created_at DESC LIMIT 100`,
-    [req.user.organization_id, req.params.id, req.user.role, req.user.id]
+    [req.user.organization_id, req.params.id, req.user.role, req.user.id, req.user.role === "admin" || (req.user.permissions?.["tickets.view"] === true && req.user.permissions?.["tickets.view_all"] === true)]
+  );
+  res.json({ items: result.rows });
+});
+
+router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+  const parsed = z.object({ ticketId: z.string().uuid() }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Не указана корректная заявка" });
+  const ticket = await query(
+    `SELECT id,object_id,status FROM tickets
+     WHERE id=$1 AND organization_id=$2 AND assignee_id=$3
+       AND status NOT IN ('completed','cancelled')
+       AND ($4='admin' OR object_id IS NULL OR serviceflow_can_access_object($2,$3,object_id))`,
+    [parsed.data.ticketId, req.user.organization_id, req.user.id, req.user.role]
+  );
+  if (!ticket.rowCount) return res.status(404).json({ error: "Заявка не найдена или недоступна" });
+  const result = await query(
+    `SELECT u.id,u.full_name
+     FROM memberships m JOIN users u ON u.id=m.user_id
+     WHERE m.organization_id=$1 AND m.is_active=true AND u.is_active=true AND m.user_id<>$2
+       AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
+       AND serviceflow_can_access_object($1,m.user_id,$3)
+     ORDER BY u.full_name`,
+    [req.user.organization_id, req.user.id, ticket.rows[0].object_id]
   );
   res.json({ items: result.rows });
 });
@@ -56,6 +191,14 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
 router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
+  await query(
+    `UPDATE ticket_transfer_offers o SET status='cancelled',responded_at=now()
+     FROM tickets t
+     WHERE t.id=o.ticket_id AND t.organization_id=o.organization_id
+       AND o.organization_id=$1 AND ${userColumn}=$2 AND o.status='pending'
+       AND NOT serviceflow_can_access_object($1,$2,t.object_id)`,
+    [req.user.organization_id, req.user.id]
+  );
   const result = await query(
     `SELECT o.id,o.ticket_id,o.from_user_id,o.to_user_id,o.message,o.status,o.created_at,o.responded_at,
        t.number AS ticket_number,t.title AS ticket_title,t.status AS ticket_status,
@@ -65,6 +208,7 @@ router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.vi
      JOIN users f ON f.id=o.from_user_id
      JOIN users to_user ON to_user.id=o.to_user_id
      WHERE o.organization_id=$1 AND ${userColumn}=$2
+       AND serviceflow_can_access_object($1,$2,t.object_id)
      ORDER BY o.created_at DESC LIMIT 100`,
     [req.user.organization_id, req.user.id]
   );
@@ -91,13 +235,23 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
     if (["completed", "cancelled"].includes(t.status)) { await client.query("ROLLBACK"); return res.status(409).json({ error: "Завершённую заявку нельзя передать" }); }
     if (t.assignee_id !== req.user.id) { await client.query("ROLLBACK"); return res.status(403).json({ error: "Передать заявку может только её текущий исполнитель" }); }
 
+    const senderScope = await client.query(
+      "SELECT serviceflow_can_access_object($1,$2,$3) AS allowed",
+      [req.user.organization_id, req.user.id, t.object_id]
+    );
+    if (!senderScope.rows[0].allowed) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "У вас нет доступа к объекту этой заявки" });
+    }
+
     const target = await client.query(
       `SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
        WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true
-         AND ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3))`,
+         AND (m.role='admin' OR (m.permissions @> '{"tickets.view":true}'::jsonb AND m.permissions @> '{"tickets.transfer":true}'::jsonb))
+         AND serviceflow_can_access_object($1,$2,$3)`,
       [req.user.organization_id, parsed.data.targetUserId, t.object_id]
     );
-    if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не состоит в организации или не имеет доступа к объекту" }); }
+    if (!target.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Коллега не может принимать заявки или не имеет доступа к объекту" }); }
 
     const offer = await client.query(
       `INSERT INTO ticket_transfer_offers(organization_id,ticket_id,from_user_id,to_user_id,message)
@@ -125,7 +279,7 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
   try {
     await client.query("BEGIN");
     const offerResult = await client.query(
-      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id
+      `SELECT o.*,t.status AS ticket_status,t.assignee_id,t.number,t.title,t.object_id,t.planned_at
        FROM ticket_transfer_offers o JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
        WHERE o.id=$1 AND o.ticket_id=$2 AND o.organization_id=$3 FOR UPDATE OF o,t`,
       [req.params.offerId, req.params.id, req.user.organization_id]
@@ -143,9 +297,24 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
       "SELECT ($3::uuid IS NULL OR serviceflow_can_access_object($1,$2,$3)) AS allowed",
       [req.user.organization_id, req.user.id, offer.object_id]
     );
-    if (!scope.rows[0].allowed) { await client.query("ROLLBACK"); return res.status(403).json({ error: "У вас нет доступа к объекту этой заявки" }); }
+    if (!scope.rows[0].allowed) {
+      await client.query("UPDATE ticket_transfer_offers SET status='cancelled',responded_at=now() WHERE id=$1", [offer.id]);
+      await client.query("COMMIT");
+      return res.status(409).json({ error: "Доступ к объекту изменён. Предложение отменено." });
+    }
 
     if (parsed.data.decision === "accept") {
+      const absence=await client.query(
+        `SELECT id FROM staff_absences
+         WHERE organization_id=$1 AND user_id=$2 AND status='approved'
+           AND COALESCE($3::date,CURRENT_DATE) BETWEEN starts_on AND ends_on
+         LIMIT 1 FOR UPDATE`,
+        [req.user.organization_id,req.user.id,offer.planned_at]
+      );
+      if(absence.rowCount){
+        await client.query("ROLLBACK");
+        return res.status(409).json({error:"Нельзя принять передачу: плановый выезд попадает на период вашего отсутствия. Попросите изменить дату или выбрать другого исполнителя."});
+      }
       await client.query(
         "UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now() WHERE id=$2 AND organization_id=$3",
         [req.user.id, offer.ticket_id, req.user.organization_id]
@@ -171,6 +340,174 @@ router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requir
     await client.query("ROLLBACK").catch(() => {});
     throw error;
   } finally { client.release(); }
+});
+
+
+
+router.get("/team/absences", requireAuth, async (req, res) => {
+  const managesOthers = req.user.role === "admin" || req.user.permissions?.["team.availability.manage"] === true;
+  const result = await query(
+    `SELECT a.id,a.user_id,u.full_name,a.absence_type,a.starts_on,a.ends_on,a.status,
+       CASE WHEN a.absence_type='sick_leave' THEN '' ELSE a.note END AS note,
+       a.requested_by,a.reviewed_by,a.reviewed_at,a.review_note,a.created_at,
+       requester.full_name AS requester_name,reviewer.full_name AS reviewer_name
+     FROM staff_absences a
+     JOIN users u ON u.id=a.user_id
+     LEFT JOIN users requester ON requester.id=a.requested_by
+     LEFT JOIN users reviewer ON reviewer.id=a.reviewed_by
+     WHERE a.organization_id=$1 AND ($2::boolean OR a.user_id=$3)
+       AND a.status NOT IN ('cancelled')
+     ORDER BY a.starts_on DESC,a.created_at DESC
+     LIMIT 500`,
+    [req.user.organization_id, managesOthers, req.user.id]
+  );
+  res.json({ items: result.rows });
+});
+
+router.post("/team/absences", requireAuth, async (req, res) => {
+  const parsed = z.object({
+    targetUserId: z.string().uuid().optional(),
+    type: z.enum(["vacation","sick_leave","day_off"]),
+    startsOn: z.string().refine(isValidDateInput),
+    endsOn: z.string().refine(isValidDateInput),
+    note: z.string().trim().max(500).optional().default("")
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Укажите тип отсутствия и корректный период" });
+  const v=parsed.data;
+  if (v.startsOn > v.endsOn) return res.status(400).json({ error: "Дата начала не может быть позже даты окончания" });
+  const targetUserId=v.targetUserId||req.user.id;
+  const managesOthers=req.user.role==="admin"||req.user.permissions?.["team.availability.manage"]===true;
+  if(targetUserId!==req.user.id&&!managesOthers)return res.status(403).json({error:"Нельзя оформлять отсутствие за другого сотрудника"});
+  const member=await query(
+    "SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id=$2 AND m.is_active=true AND u.is_active=true",
+    [req.user.organization_id,targetUserId]
+  );
+  if(!member.rowCount)return res.status(404).json({error:"Сотрудник не найден или заблокирован"});
+  const status=targetUserId!==req.user.id||v.type==="sick_leave"?"approved":"pending";
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT user_id FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true FOR UPDATE",
+      [req.user.organization_id,targetUserId]
+    );
+    const overlap=await client.query(
+      `SELECT id FROM staff_absences
+       WHERE organization_id=$1 AND user_id=$2 AND status IN ('pending','approved')
+         AND daterange(starts_on,ends_on,'[]') && daterange($3::date,$4::date,'[]')
+       FOR UPDATE`,
+      [req.user.organization_id,targetUserId,v.startsOn,v.endsOn]
+    );
+    if(overlap.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Этот период пересекается с другим отсутствием сотрудника"});}
+    const inserted=await client.query(
+      `INSERT INTO staff_absences(organization_id,user_id,absence_type,starts_on,ends_on,status,note,requested_by,reviewed_by,reviewed_at)
+       VALUES($1,$2,$3,$4::date,$5::date,$6,$7,$8,$9,CASE WHEN $6='approved' THEN now() ELSE NULL END)
+       RETURNING id,user_id,absence_type,starts_on,ends_on,status,note,requested_by,reviewed_by,reviewed_at,created_at`,
+      [req.user.organization_id,targetUserId,v.type,v.startsOn,v.endsOn,status,v.type==="sick_leave"?"":v.note,req.user.id,status==="approved"?req.user.id:null]
+    );
+    const scheduleConflicts=status==="approved"
+      ?await notifyAbsenceScheduleConflicts(client,{organizationId:req.user.organization_id,userId:targetUserId,startsOn:v.startsOn,endsOn:v.endsOn,absenceId:inserted.rows[0].id})
+      :0;
+    if(status==="pending"){
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+         SELECT $1,m.user_id,'Запрос на отсутствие',$2,'staff_absence',$3,'team'
+         FROM memberships m
+         WHERE m.organization_id=$1 AND m.is_active=true
+           AND (m.role='admin' OR m.permissions @> '{"team.availability.manage":true}'::jsonb)`,
+        [req.user.organization_id,`Сотрудник запросил ${v.type==="vacation"?"отпуск":"отгул"}: ${v.startsOn} — ${v.endsOn}`,inserted.rows[0].id]
+      );
+    }else{
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+         SELECT $1,m.user_id,$2,$3,'staff_absence',$4,'team'
+         FROM memberships m
+         WHERE m.organization_id=$1 AND m.is_active=true AND m.user_id<>$5
+           AND (m.role='admin' OR m.permissions @> '{"team.availability.manage":true}'::jsonb)`,
+        [req.user.organization_id,v.type==="sick_leave"?"Сообщение о больничном":"Отсутствие сотрудника зарегистрировано",
+         `Период: ${v.startsOn} — ${v.endsOn}`,inserted.rows[0].id,targetUserId]
+      );
+    }
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'staff.absence_created','staff_absence',$3,$4)",
+      [req.user.organization_id,req.user.id,inserted.rows[0].id,JSON.stringify({userId:targetUserId,type:v.type,startsOn:v.startsOn,endsOn:v.endsOn,status})]
+    );
+    await client.query("COMMIT");
+    res.status(201).json({...inserted.rows[0],note:v.type==="sick_leave"?"":inserted.rows[0].note,scheduleConflicts});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
+router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
+  if(req.user.role!=="admin"&&req.user.permissions?.["team.availability.manage"]!==true)
+    return res.status(403).json({error:"Нет права согласовывать отсутствие сотрудников"});
+  const parsed=z.object({decision:z.enum(["approve","reject"]),reason:z.string().trim().max(500).optional().default("")}).strict().safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:"Укажите решение"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const lookup=await client.query(
+      "SELECT user_id FROM staff_absences WHERE id=$1 AND organization_id=$2",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!lookup.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Запрос не найден"});}
+    await client.query(
+      "SELECT user_id FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true FOR UPDATE",
+      [req.user.organization_id,lookup.rows[0].user_id]
+    );
+    const current=await client.query(
+      "SELECT * FROM staff_absences WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Запрос не найден"});}
+    const absence=current.rows[0];
+    if(absence.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"Этот запрос уже обработан"});}
+    if(parsed.data.decision==="approve"){
+      const overlap=await client.query(
+        `SELECT id FROM staff_absences WHERE organization_id=$1 AND user_id=$2 AND id<>$3
+         AND status='approved' AND daterange(starts_on,ends_on,'[]') && daterange($4::date,$5::date,'[]') FOR UPDATE`,
+        [req.user.organization_id,absence.user_id,absence.id,absence.starts_on,absence.ends_on]
+      );
+      if(overlap.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"У сотрудника уже есть согласованное отсутствие на эти даты"});}
+    }
+    const status=parsed.data.decision==="approve"?"approved":"rejected";
+    await client.query(
+      "UPDATE staff_absences SET status=$1,reviewed_by=$2,reviewed_at=now(),review_note=$3,updated_at=now() WHERE id=$4",
+      [status,req.user.id,parsed.data.reason,absence.id]
+    );
+    const scheduleConflicts=status==="approved"
+      ?await notifyAbsenceScheduleConflicts(client,{organizationId:req.user.organization_id,userId:absence.user_id,startsOn:absence.starts_on,endsOn:absence.ends_on,absenceId:absence.id})
+      :0;
+    await client.query(
+      "INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category) VALUES($1,$2,$3,$4,'staff_absence',$5,'team')",
+      [req.user.organization_id,absence.user_id,status==="approved"?"Отсутствие согласовано":"Запрос на отсутствие отклонён",
+       `${absence.starts_on} — ${absence.ends_on}${parsed.data.reason?`. ${parsed.data.reason}`:""}`,absence.id]
+    );
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,'staff_absence',$4,$5)",
+      [req.user.organization_id,req.user.id,`staff.absence_${status}`,absence.id,JSON.stringify({userId:absence.user_id,reason:parsed.data.reason})]
+    );
+    await client.query("COMMIT");
+    res.json({id:absence.id,status,reviewedBy:req.user.id,scheduleConflicts});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
+});
+
+router.post("/team/absences/:id/cancel", requireAuth, async (req, res) => {
+  const managesOthers=req.user.role==="admin"||req.user.permissions?.["team.availability.manage"]===true;
+  const result=await query(
+    `UPDATE staff_absences SET status='cancelled',updated_at=now()
+     WHERE id=$1 AND organization_id=$2 AND status IN ('pending','approved')
+       AND ((user_id=$3 AND status='pending') OR $4::boolean)
+     RETURNING id,user_id`,
+    [req.params.id,req.user.organization_id,req.user.id,managesOthers]
+  );
+  if(!result.rowCount)return res.status(404).json({error:"Активный запрос не найден или недоступен"});
+  await query(
+    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'staff.absence_cancelled','staff_absence',$3,'{}')",
+    [req.user.organization_id,req.user.id,result.rows[0].id]
+  );
+  res.json({cancelled:true});
 });
 
 export default router;

@@ -2,48 +2,90 @@ name: CI
 concurrency:
   group: serviceflow-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: ["**"]
 jobs:
   verify:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: serviceflow_ci
-          POSTGRES_USER: serviceflow
-          POSTGRES_PASSWORD: serviceflow-ci-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U serviceflow -d serviceflow_ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Clear stale Docker Hub credentials
+        run: docker logout || true
+      - name: Start PostgreSQL service
+        run: |
+          set -Eeuo pipefail
+          docker pull postgres:16.16-alpine3.25
+          docker run -d --name serviceflow-ci-postgres \
+            -e POSTGRES_DB=serviceflow_ci \
+            -e POSTGRES_USER=serviceflow \
+            -e POSTGRES_PASSWORD=serviceflow-ci-password \
+            -p 5432:5432 \
+            --health-cmd "pg_isready -U serviceflow -d serviceflow_ci" \
+            --health-interval 5s --health-timeout 5s --health-retries 20 \
+            postgres:16.16-alpine3.25
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' serviceflow-ci-postgres)"
+            if [[ "$status" == "healthy" ]]; then
+              echo "PostgreSQL service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs serviceflow-ci-postgres
+          exit 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
       - name: Build frontend
         run: npm run build
+      - name: Validate installable PWA shell
+        run: |
+          node --check service-worker.js
+          node --input-type=module -e '
+            import { readFileSync, existsSync } from "node:fs";
+            const manifest = JSON.parse(readFileSync("manifest.webmanifest", "utf8"));
+            const html = readFileSync("index.html", "utf8");
+            const worker = readFileSync("service-worker.js", "utf8");
+            if (manifest.display !== "standalone" || manifest.start_url !== "/" || manifest.scope !== "/") {
+              throw new Error("PWA manifest must use the root standalone app scope");
+            }
+            for (const icon of manifest.icons ?? []) {
+              if (!existsSync("public" + icon.src)) throw new Error("PWA icon is missing: " + icon.src);
+            }
+            for (const marker of ["manifest.webmanifest", "apple-mobile-web-app-capable", "apple-touch-icon"]) {
+              if (!html.includes(marker)) throw new Error("PWA HTML metadata is missing: " + marker);
+            }
+            if (!worker.includes("/api/")) {
+              throw new Error("Service worker must bypass API requests");
+            }
+            for (const marker of ["addEventListener(\"push\"", "addEventListener(\"notificationclick\""]) {
+              if (!worker.includes(marker)) throw new Error("Service worker push handling is missing: " + marker);
+            }
+            console.log("PWA manifest, icons, iOS metadata, API cache exclusion and push handlers are valid.");
+          '
       - name: Install API dependencies
         working-directory: server
-        run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
+        run: npm ci --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
       - name: Audit API production dependencies
         working-directory: server
         run: npm audit --omit=dev --audit-level=high
       - name: Check API JavaScript syntax
         run: |
           for file in server/src/*.js; do node --check "$file"; done
+      - name: Run API unit tests
+        working-directory: server
+        run: npm test
       - name: Validate required environment and CORS policy
         run: node server/scripts/test-config.js
       - name: Apply database migrations twice
@@ -62,7 +104,8 @@ jobs:
         run: node scripts/smoke-test.js
       - name: Test self-host installer and backup safety
         run: |
-          bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
+          bash -n install.sh scripts/configure-https.sh scripts/test-https-config.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/prune-backups.sh scripts/install-backup-schedule.sh scripts/maintenance-cleanup.sh scripts/create-transfer-package.sh scripts/restore-transfer-package.sh scripts/test-backup.sh
+          bash scripts/test-https-config.sh
           sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
       - name: Test real PostgreSQL and uploads backup roundtrip
@@ -81,6 +124,30 @@ jobs:
           JWT_SECRET: ci-only-jwt-secret-at-least-32-characters
           SETUP_TOKEN: ci-only-one-time-setup-token-long-enough
         run: docker compose config --quiet
+      - name: Verify web port is localhost-only by default
+        env:
+          POSTGRES_PASSWORD: ci-only-database-password
+          JWT_SECRET: ci-only-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: ci-only-one-time-setup-token-long-enough
+        run: |
+          docker compose config --format json | node -e '
+            let input = "";
+            process.stdin.on("data", chunk => input += chunk);
+            process.stdin.on("end", () => {
+              const config = JSON.parse(input);
+              const port = config.services?.web?.ports?.find(item => Number(item.target) === 8080);
+              if (!port || port.host_ip !== "127.0.0.1") {
+                throw new Error("ServiceFlow web port must remain loopback-only behind HTTPS");
+              }
+              const caddyPorts = config.services?.caddy?.ports ?? [];
+              for (const [target, protocol] of [[80, "tcp"], [443, "tcp"], [443, "udp"]]) {
+                if (!caddyPorts.some(item => Number(item.target) === target && item.protocol === protocol)) {
+                  throw new Error("Caddy must publish " + target + "/" + protocol);
+                }
+              }
+              console.log("Only Caddy publishes public HTTP/HTTPS; the app web port remains loopback-only.");
+            });
+          '
       - name: Build frontend container
         run: docker build --tag serviceflow-web:ci .
       - name: Validate Nginx configuration
@@ -131,7 +198,7 @@ jobs:
           docker network create "$network"
           docker run -d --name "$api" --network "$network" --network-alias api \
             -v "$RUNNER_TEMP/serviceflow-upload-mock.js:/tmp/mock.js:ro" \
-            node:22-alpine node /tmp/mock.js
+            node:22.24.0-alpine3.25 node /tmp/mock.js
           api_ready=0
           for attempt in $(seq 1 20); do
             if docker run --rm --network "$network" curlimages/curl:8.12.1 \
@@ -183,6 +250,17 @@ jobs:
           test "$nginx_413_requests" -ge 1 || { echo "Nginx access log did not record the oversized upload as HTTP 413"; exit 1; }
       - name: Build API container
         run: docker build --tag serviceflow-api:ci ./server
+      - name: Test full restore in a clean database and start the restored API
+        env:
+          PGPASSWORD: serviceflow-ci-password
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: serviceflow
+          PGDATABASE: serviceflow_ci
+          API_IMAGE: serviceflow-api:ci
+        run: |
+          bash -n server/scripts/test-restored-environment.sh
+          bash server/scripts/test-restored-environment.sh
       - name: Verify API runs non-root with a read-only filesystem
         run: |
           set -Eeuo pipefail
@@ -197,7 +275,7 @@ jobs:
           docker network create "$network"
           docker run -d --name "$db" --network "$network" --network-alias db \
             -e POSTGRES_DB=serviceflow_ci -e POSTGRES_USER=serviceflow \
-            -e POSTGRES_PASSWORD=serviceflow-ci-password postgres:16-alpine
+            -e POSTGRES_PASSWORD=serviceflow-ci-password postgres:16.16-alpine3.25
           db_ready=0
           for attempt in $(seq 1 30); do
             if docker exec "$db" pg_isready -U serviceflow -d serviceflow_ci >/dev/null 2>&1; then db_ready=1; break; fi
@@ -234,3 +312,62 @@ jobs:
           done
           if [[ "$api_ready" != "1" ]]; then docker logs "$api"; exit 1; fi
           echo "API started and /readyz returned HTTP 200 with ReadonlyRootfs=true and no-new-privileges."
+
+      - name: Start isolated ServiceFlow stack for browser tests
+        env:
+          POSTGRES_PASSWORD: browser-test-database-password
+          JWT_SECRET: browser-test-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: browser-test-one-time-setup-token-long-enough
+          BIND_ADDRESS: 127.0.0.1
+          WEB_PORT: 8080
+        run: |
+          set -Eeuo pipefail
+          docker tag serviceflow-api:ci serviceflow-api
+          docker tag serviceflow-web:ci serviceflow-web
+          cat > Caddyfile <<'CADDY'
+          http://localhost {
+            reverse_proxy web:8080
+          }
+          CADDY
+          docker compose up -d --no-build
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8080/api/setup/status >/dev/null; then
+              echo "ServiceFlow is ready for browser tests."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          docker compose logs --tail=100
+          exit 1
+      - name: Install Chromium for browser tests
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+      - name: Run real browser smoke tests
+        env:
+          CI: true
+          SERVICEFLOW_BASE_URL: http://127.0.0.1:8080
+          SERVICEFLOW_SETUP_TOKEN: browser-test-one-time-setup-token-long-enough
+        run: npm run test:e2e
+      - name: Upload browser failure evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: serviceflow-playwright-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean up browser test stack
+        if: always()
+        env:
+          POSTGRES_PASSWORD: browser-test-database-password
+          JWT_SECRET: browser-test-jwt-secret-at-least-32-characters
+          SETUP_TOKEN: browser-test-one-time-setup-token-long-enough
+          BIND_ADDRESS: 127.0.0.1
+          WEB_PORT: 8080
+        run: docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+      - name: Clean up PostgreSQL service
+        if: always()
+        run: docker rm -f serviceflow-ci-postgres >/dev/null 2>&1 || true

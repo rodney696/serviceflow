@@ -1,0 +1,181 @@
+import { test, expect } from "@playwright/test";
+
+const setupToken = process.env.SERVICEFLOW_SETUP_TOKEN;
+const login = "browser-test-admin";
+const password = "browser-test-password";
+const ticketTitle = `E2E: проверка создания заявки ${Date.now()}`;
+const employeeLogin = `browser-test-employee-${Date.now()}`;
+
+test("первый запуск, вход, создание заявки, комментарий, принятие, смена статуса и адаптивность", async ({ page, browser }) => {
+  expect(setupToken, "SERVICEFLOW_SETUP_TOKEN must be provided by the test environment").toBeTruthy();
+
+  const pageErrors: string[] = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  // Wait until the asynchronous setup-status request has selected the auth screen.
+  await expect(page.getByLabel("Логин")).toBeVisible();
+  const setupHeading = page.getByRole("heading", { name: "Первоначальная настройка" });
+  if (await setupHeading.isVisible().catch(() => false)) {
+    await expect(page.getByLabel("Логин")).toBeVisible();
+    await page.getByLabel("Логин").fill(login);
+    await page.getByLabel("Пароль").fill(password);
+    await page.getByLabel("Код первоначальной настройки").fill(setupToken!);
+    await page.getByRole("button", { name: "Создать администратора" }).click();
+  } else {
+    // Playwright retries reuse the isolated CI database; log in if the first attempt
+    // created the admin before failing a later UI assertion.
+    await expect(page.getByRole("heading", { name: "Вход в ServiceFlow" })).toBeVisible();
+    await page.getByLabel("Логин").fill(login);
+    await page.getByLabel("Пароль").fill(password);
+    await page.getByRole("button", { name: "Войти" }).click();
+  }
+
+  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Новая заявка" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Новая заявка" })).toBeVisible();
+  await dialog.getByLabel("Краткое описание", { exact: true }).fill(ticketTitle);
+  await dialog.getByLabel("ФИО заявителя", { exact: true }).fill("E2E Заявитель");
+  await dialog.getByLabel("Телефон заявителя", { exact: true }).fill("+7 900 123-45-67");
+  await dialog.getByLabel("Описание", { exact: true }).fill("Создано автоматическим браузерным тестом.");
+  await dialog.getByLabel("Приоритет").selectOption("high");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+
+  await expect(page.getByText("Заявка создана")).toBeVisible();
+  await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
+
+  // A normal page reload must restore the authenticated session and preserve the created ticket.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Заявки", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  await expect(page.getByText(ticketTitle, { exact: true })).toBeVisible();
+
+  // Exercise the ticket detail and comment flow, not only ticket creation.
+  const ticketOpenName = new RegExp("^Открыть заявку №.*" + ticketTitle + "$");
+  await page.getByRole("button", { name: ticketOpenName }).last().click();
+  const ticketDialog = page.getByRole("dialog");
+  await expect(ticketDialog.getByRole("heading", { name: /^Заявка #/ })).toBeVisible();
+  await expect(ticketDialog.getByText("E2E Заявитель", { exact: true })).toBeVisible();
+  await expect(ticketDialog.getByText("+7 900 123-45-67", { exact: true })).toBeVisible();
+  const comment = "E2E: комментарий сохраняется в истории заявки";
+  await ticketDialog.getByPlaceholder("Сообщение, уточнение или вопрос по заявке").fill(comment);
+  await ticketDialog.getByRole("button", { name: "Отправить комментарий" }).click();
+  await expect(ticketDialog.getByText(comment, { exact: true })).toBeVisible();
+  await ticketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
+  // Reopen the ticket to verify the comment was persisted and loaded from the API.
+  await page.getByRole("button", { name: ticketOpenName }).last().click();
+  const reopenedTicketDialog = page.getByRole("dialog");
+  await expect(reopenedTicketDialog.getByText(comment, { exact: true })).toBeVisible();
+  await reopenedTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
+  // Create a real employee through the invitation UI and accept the invitation in a separate browser context.
+  await page.getByRole("button", { name: "Сотрудники" }).click();
+  await page.getByRole("button", { name: "Добавить сотрудника" }).click();
+  const employeeInviteDialog = page.getByRole("dialog");
+  await employeeInviteDialog.getByLabel("ФИО сотрудника").fill("E2E Исполнитель");
+  await employeeInviteDialog.getByRole("button", { name: "Создать приглашение" }).click();
+  const inviteDialog = page.getByRole("dialog");
+  const inviteUrl = await inviteDialog.locator('input[readonly]').inputValue();
+  expect(inviteUrl).toContain("token=");
+  // Close the invitation modal before navigating the administrator to another section.
+  await inviteDialog.getByRole("button", { name: "Закрыть окно" }).click();
+  const employeeContext = await browser.newContext();
+  const employeePage = await employeeContext.newPage();
+  await employeePage.goto(inviteUrl);
+  await employeePage.getByLabel("Логин").fill(employeeLogin);
+  await employeePage.getByLabel("Пароль").fill("browser-test-employee-password");
+  await employeePage.getByRole("button", { name: "Принять приглашение" }).click();
+  await expect(employeePage.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+
+  // The invited employee claims the unassigned ticket and starts the work.
+  await employeePage.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  const claimButton = employeePage.getByRole("button", { name: new RegExp("^Принять заявку №.*" + ticketTitle + "$") });
+  await expect(claimButton).toBeVisible();
+  await claimButton.click();
+  await expect(employeePage.getByText("Заявка принята в работу")).toBeVisible();
+  const employeeTicketButton = employeePage.getByRole("button", { name: new RegExp("^Открыть заявку №.*" + ticketTitle + "$") }).last();
+  await employeeTicketButton.click();
+  const employeeTicketDialog = employeePage.getByRole("dialog");
+  await expect(employeeTicketDialog.getByText("Принята", { exact: true })).toBeVisible();
+  await employeeTicketDialog.getByRole("button", { name: "Начать работу" }).click();
+  await expect(employeePage.getByText("Статус заявки обновлён")).toBeVisible();
+  await expect(employeeTicketDialog.getByText("В работе", { exact: true })).toBeVisible();
+  await employeeTicketDialog.getByRole("button", { name: "Закрыть окно" }).click();
+
+  // An employee can request vacation; a manager can approve it and the result is visible to the employee.
+  await employeePage.getByRole("button", { name: "Сотрудники" }).click();
+  const absenceStart = new Date();
+  absenceStart.setDate(absenceStart.getDate() + 7);
+  const absenceEnd = new Date(absenceStart);
+  absenceEnd.setDate(absenceEnd.getDate() + 1);
+  const dateInputValue = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  await employeePage.getByLabel("Тип отсутствия").selectOption("vacation");
+  await employeePage.getByLabel("С даты").fill(dateInputValue(absenceStart));
+  await employeePage.getByLabel("По дату включительно").fill(dateInputValue(absenceEnd));
+  await employeePage.getByRole("button", { name: "Отправить запрос" }).click();
+  await expect(employeePage.getByText("Запрос отправлен руководителю на согласование")).toBeVisible();
+  await expect(employeePage.getByText("Ожидает согласования")).toBeVisible();
+
+  // Refresh the manager's data after the employee submits the request in a separate session.
+  await page.reload();
+  await page.getByRole("button", { name: "Сотрудники" }).click();
+  await expect(page.getByText("E2E Исполнитель · Отпуск")).toBeVisible();
+  await page.getByRole("button", { name: "Согласовать" }).click();
+  await expect(page.getByText("Отсутствие согласовано")).toBeVisible();
+
+  await employeePage.reload();
+  await expect(employeePage.getByRole("heading", { name: "Моя занятость" })).toBeVisible();
+  await expect(employeePage.getByText("Согласовано").last()).toBeVisible();
+
+  // On a phone, the employee gets a separate, simplified workspace and bottom navigation.
+  await employeePage.setViewportSize({ width: 390, height: 844 });
+  await employeePage.reload();
+  await expect(employeePage.locator(".mobile-workspace h2")).toHaveText("Мой день");
+  await expect(employeePage.getByRole("navigation", { name: "Мобильная навигация" })).toBeVisible();
+  await employeePage.getByRole("button", { name: "Занятость" }).click();
+  await expect(employeePage.getByRole("heading", { name: "Моя занятость" })).toBeVisible();
+  await employeeContext.close();
+
+  // Return the administrator to the tickets page before checking the mobile request form.
+  await page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Новая заявка" }).click();
+  const mobileDialog = page.getByRole("dialog");
+  const inputFontSize = await mobileDialog.getByLabel("Краткое описание", { exact: true }).evaluate(
+    element => getComputedStyle(element).fontSize
+  );
+  expect(inputFontSize).toBe("16px");
+
+  await mobileDialog.getByRole("button", { name: "Закрыть окно" }).click();
+  await page.getByRole("button", { name: "Открыть меню" }).click();
+  await expect(page.getByRole("button", { name: /^Заявки( [0-9]+)?$/ })).toBeVisible();
+
+  for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(100);
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth
+    }));
+    expect(
+      dimensions.document,
+      `document overflows horizontally at ${width}px: ${JSON.stringify(dimensions)}`
+    ).toBeLessThanOrEqual(dimensions.viewport + 1);
+    expect(
+      dimensions.body,
+      `body overflows horizontally at ${width}px: ${JSON.stringify(dimensions)}`
+    ).toBeLessThanOrEqual(dimensions.viewport + 1);
+  }
+
+  expect(pageErrors, "browser page errors").toEqual([]);
+});

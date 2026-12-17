@@ -1,7 +1,12 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.25
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-serviceflow}
       POSTGRES_USER: ${POSTGRES_USER:-serviceflow}
@@ -18,6 +23,11 @@ services:
   api:
     build: ./server
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -25,8 +35,11 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-serviceflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-serviceflow}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       SETUP_TOKEN: ${SETUP_TOKEN:?Set SETUP_TOKEN in .env}
-      JWT_TTL: ${JWT_TTL:-8h}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       UPLOAD_DIR: /app/uploads
     depends_on:
       db:
@@ -52,11 +65,16 @@ services:
   web:
     build: .
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       api:
         condition: service_healthy
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-8080}:8080"
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m,mode=1777
@@ -66,8 +84,37 @@ services:
       - ALL
     networks: [internal]
 
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      - web
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - serviceflow_caddy_data:/data
+      - serviceflow_caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    networks: [internal]
+
   backup:
-    image: alpine:3.20
+    image: alpine:3.25.1
     profiles: ["backup"]
     entrypoint: ["sh", "-c"]
     command: ["sleep infinity"]
@@ -78,6 +125,8 @@ services:
 volumes:
   serviceflow_db:
   serviceflow_uploads:
+  serviceflow_caddy_data:
+  serviceflow_caddy_config:
 networks:
   internal:
     driver: bridge

@@ -5,6 +5,7 @@ const base = {
   NODE_ENV: "production",
   DATABASE_URL: "postgres://serviceflow:password@db:5432/serviceflow",
   JWT_SECRET: "a".repeat(48),
+  SETUP_TOKEN: "s".repeat(32),
   PORT: "3000",
   DB_POOL_SIZE: "10",
   CORS_ORIGIN: "https://app.example.com,https://admin.example.com"
@@ -13,8 +14,18 @@ const base = {
 const valid = validateEnvironment(base);
 assert.equal(valid.port, 3000);
 assert.deepEqual(valid.origins, ["https://app.example.com", "https://admin.example.com"]);
+assert.equal(valid.vapidPublicKey,"");
+const vapidPublicKey=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,7)]).toString("base64url");
+const vapidPrivateKey=Buffer.alloc(32,9).toString("base64url");
+const configuredPush=validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKey,VAPID_PRIVATE_KEY:vapidPrivateKey,VAPID_SUBJECT:"mailto:admin@example.com"});
+assert.equal(configuredPush.vapidPublicKey,vapidPublicKey);
+assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKey}),/VAPID/);
+assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:"invalid",VAPID_PRIVATE_KEY:vapidPrivateKey,VAPID_SUBJECT:"mailto:admin@example.com"}),/VAPID_PUBLIC_KEY/);
+assert.throws(()=>validateEnvironment({...base,VAPID_PUBLIC_KEY:vapidPublicKey,VAPID_PRIVATE_KEY:vapidPrivateKey,VAPID_SUBJECT:"ftp://push.example.com"}),/VAPID_SUBJECT/);
 assert.throws(() => validateEnvironment({ ...base, JWT_SECRET: "short" }), /JWT_SECRET/);
+assert.throws(() => validateEnvironment({ ...base, SETUP_TOKEN: "short" }), /SETUP_TOKEN/);
 assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: "" }), /DATABASE_URL/);
+assert.throws(() => validateEnvironment({ ...base, SETUP_TOKEN: "" }), /SETUP_TOKEN/);
 assert.throws(() => validateEnvironment({ ...base, PORT: "70000" }), /PORT/);
 assert.throws(() => validateEnvironment({ ...base, CORS_ORIGIN: "*" }), /CORS_ORIGIN/);
 assert.throws(() => validateEnvironment({ ...base, CORS_ORIGIN: "http://app.example.com" }), /HTTPS/);

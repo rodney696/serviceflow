@@ -1,7 +1,7 @@
-FROM node:22-alpine
+FROM node:22.24.0-alpine3.25
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY src ./src
 COPY migrations ./migrations
 RUN mkdir -p /app/uploads && chown -R node:node /app/uploads
