@@ -89,7 +89,34 @@ async function request(path:string,token:string,options:RequestInit={}) {
   if(!response.ok) throw new ApiError(data.error||"Не удалось выполнить запрос",response.status);
   return data;
 }
-export default function App(){
+
+type DashboardDailyPoint={date:string;created:number;completed:number};
+function dashboardLinePoints(rows:DashboardDailyPoint[],key:"created"|"completed"){
+  const max=Math.max(1,...rows.map(row=>Math.max(row.created,row.completed)));
+  return rows.map((row,index)=>{
+    const x=34+(index/Math.max(rows.length-1,1))*650;
+    const y=174-(Number(row[key]||0)/max)*142;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+}
+function DashboardTrendChart({rows}:{rows:DashboardDailyPoint[]}){
+  const max=Math.max(1,...rows.map(row=>Math.max(row.created,row.completed)));
+  const label=(value:string)=>new Date(value+"T12:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
+  const labelIndexes=[0,Math.floor((rows.length-1)/2),Math.max(0,rows.length-1)];
+  return <div className="dashboard-trend">
+    <div className="dashboard-chart-legend"><span><i className="created-dot"/>Поступило</span><span><i className="completed-dot"/>Завершено</span></div>
+    {rows.length===0?<div className="dashboard-chart-empty">За этот период данных пока нет.</div>:<svg className="dashboard-trend-svg" viewBox="0 0 720 220" role="img" aria-label="График поступивших и завершённых заявок по дням">
+      {[32,82,132,182].map(y=><line key={y} x1="30" x2="690" y1={y} y2={y} className="dashboard-grid-line"/>)}
+      <polyline points={dashboardLinePoints(rows,"created")} className="dashboard-line-created"/>
+      <polyline points={dashboardLinePoints(rows,"completed")} className="dashboard-line-completed"/>
+      {labelIndexes.map(index=><text key={index} x={34+(index/Math.max(rows.length-1,1))*650} y="210" textAnchor={index===0?"start":index===rows.length-1?"end":"middle"} className="dashboard-axis-label">{label(rows[index].date)}</text>)}
+      <text x="30" y="13" className="dashboard-axis-label">{max} заявок</text>
+    </svg>}
+  </div>;
+}
+const dashboardStatusLabels:Record<string,string>={new:"Новые",accepted:"Приняты",in_progress:"В работе",waiting_equipment:"Ожидают оборудование",completed:"Завершены",cancelled:"Отменены"};
+const dashboardStatusTones:Record<string,string>={new:"blue",accepted:"violet",in_progress:"amber",waiting_equipment:"teal",completed:"green",cancelled:"gray"};
+\nexport default function App(){
   const [token,setToken]=useState(()=>sessionStorage.getItem("sf-token")||"");
   const [user,setUser]=useState<User|null>(null);
   const [setup,setSetup]=useState<boolean|null>(null);
@@ -132,7 +159,7 @@ export default function App(){
   const [maintenanceVisitDraft,setMaintenanceVisitDraft]=useState({findings:"",workDone:"",nextDueAt:""});
   const [documents,setDocuments]=useState<any[]>([]);
   const [feedback,setFeedback]=useState<any[]>([]);
-  const [reportSummary,setReportSummary]=useState<any>({total:0,new:0,accepted:0,in_progress:0,waiting_equipment:0,completed:0,cancelled:0,overdue:0,planned_today:0,non_completion_reasons:[]});
+  const [reportSummary,setReportSummary]=useState<any>({total:0,new:0,accepted:0,in_progress:0,waiting_equipment:0,completed:0,cancelled:0,overdue:0,planned_today:0,non_completion_reasons:[]});\n  const [dashboardPeriod,setDashboardPeriod]=useState<7|30|90>(30);\n  const [dashboardAnalytics,setDashboardAnalytics]=useState<any>({total:0,active:0,completed:0,overdue:0,created_in_period:0,completed_in_period:0,daily:[],statuses:[],top_objects:[]});
   const [reportFrom,setReportFrom]=useState(()=>localDateInputValue(new Date(new Date().getFullYear(),new Date().getMonth(),1)));
   const [reportTo,setReportTo]=useState(()=>localDateInputValue());
   const [cancellationReason,setCancellationReason]=useState("");
@@ -242,7 +269,7 @@ export default function App(){
     setLoading(true);
     try{
       const results=await Promise.allSettled([
-        request("/tickets",t),request("/objects",t),request("/customers",t),request("/notifications",t),request("/notifications/preferences",t),request("/users",t),request("/procurement",t),request("/settings",t),request("/documents",t),request("/feedback",t),request("/reports/summary?from="+reportFrom+"&to="+reportTo,t),request("/maintenance/plans",t),request("/team/workload",t),request("/ticket-transfer-offers",t)
+        request("/tickets",t),request("/objects",t),request("/customers",t),request("/notifications",t),request("/notifications/preferences",t),request("/users",t),request("/procurement",t),request("/settings",t),request("/documents",t),request("/feedback",t),request("/reports/summary?from="+reportFrom+"&to="+reportTo,t),request("/maintenance/plans",t),request("/team/workload",t),request("/ticket-transfer-offers",t),request("/dashboard/analytics?days="+dashboardPeriod,t)
       ]);
       if(results[0].status==="fulfilled")setTickets(results[0].value.items||[]);
       if(results[1].status==="fulfilled")setObjects(results[1].value.items||[]);
@@ -277,6 +304,10 @@ export default function App(){
       setNotice("Занятость сотрудника сохранена");
       await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить занятость");}
+  }
+  async function refreshDashboardAnalytics(t=token,days=dashboardPeriod){
+    try{const data=await request("/dashboard/analytics?days="+days,t);setDashboardAnalytics(data);}
+    catch(err){setNotice(err instanceof Error?err.message:"Не удалось обновить аналитику");}
   }
   async function refreshReportSummary(){
     try{const data=await request("/reports/summary?from="+reportFrom+"&to="+reportTo,token);setReportSummary(data);}
@@ -693,7 +724,15 @@ export default function App(){
         <section className="welcome-row"><div><div className="eyebrow">{new Intl.DateTimeFormat("ru-RU",{weekday:"long",day:"numeric",month:"long"}).format(today).toUpperCase()}</div><h1>{active==="Главная"?"Добро пожаловать, "+user.fullName.split(" ")[0]+"!":active}</h1><p>Все важные рабочие процессы — в одном месте.</p></div></section>
         {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true"><span>{notice}</span><button type="button" aria-label="Закрыть уведомление" onClick={()=>setNotice("")}><X size={16}/></button></div>}
         {active==="Главная"&&<>
-          <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(counts.all)} change="В рабочем пространстве" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(counts.late)} change="Требуют внимания" tone="amber"/></section>
+          <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(counts.all)} change="В рабочем пространстве" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(counts.late)} change="Требуют внимания" tone="amber"/></section>\n          <section className="dashboard-analytics">
+            <div className="dashboard-analytics-heading"><div><h2>Аналитика заявок</h2><p>Динамика работы и текущая нагрузка по доступным вам заявкам.</p></div><div className="dashboard-period-switch" role="group" aria-label="Период аналитики">{([7,30,90] as const).map(days=><button type="button" key={days} className={dashboardPeriod===days?"selected":""} aria-pressed={dashboardPeriod===days} onClick={()=>{setDashboardPeriod(days);refreshDashboardAnalytics(token,days);}}>{days===7?"7 дней":days===30?"30 дней":"3 месяца"}</button>)}</div></div>
+            <section className="stats-grid dashboard-summary-grid"><StatCard icon={ClipboardList} label="Поступило за период" value={String(dashboardAnalytics.created_in_period||0)} change="Новые обращения" tone="blue"/><StatCard icon={CheckCircle2} label="Завершено за период" value={String(dashboardAnalytics.completed_in_period||0)} change="По фактическому завершению" tone="green"/></section>
+            <div className="dashboard-chart-grid">
+              <section className="panel dashboard-trend-panel"><div className="panel-head"><div className="panel-title"><ChartNoAxesColumn/><h2>Поступление и выполнение</h2></div></div><DashboardTrendChart rows={dashboardAnalytics.daily||[]}/></section>
+              <section className="panel dashboard-status-panel"><div className="panel-head"><div className="panel-title"><Activity/><h2>Заявки по статусам</h2></div></div><div className="dashboard-status-list">{(dashboardAnalytics.statuses||[]).map((row:any)=><div className="dashboard-status-row" key={row.status}><div className="dashboard-status-label"><span>{dashboardStatusLabels[row.status]||row.status}</span><b>{row.count}</b></div><div className="dashboard-status-track"><i className={dashboardStatusTones[row.status]||"gray"} style={{width:((row.count||0)/Math.max(dashboardAnalytics.total||0,1)*100)+"%"}}/></div></div>)}</div></section>
+              <section className="panel dashboard-objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты с наибольшим числом заявок</h2></div></div><div className="dashboard-top-list">{(dashboardAnalytics.top_objects||[]).map((row:any,index:number)=><div className="dashboard-top-row" key={row.name}><div><span>{row.name}</span><b>{row.count}</b></div><div className="dashboard-status-track"><i style={{width:((row.count||0)/Math.max(...(dashboardAnalytics.top_objects||[]).map((item:any)=>item.count||0),1)*100)+"%"}}/></div></div>)}{(!dashboardAnalytics.top_objects||dashboardAnalytics.top_objects.length===0)&&<div className="dashboard-chart-empty">За выбранный период заявок по объектам нет.</div>}</div></section>
+            </div>
+          </section>
           <section className="bottom-grid live-grid">
             <div className="panel tickets-panel"><div className="panel-head"><div className="panel-title"><ClipboardList/><h2>Последние заявки</h2></div><button className="text-button" onClick={()=>setActive("Заявки")}>Все заявки <ArrowUpRight size={15}/></button></div><TicketTable rows={filtered.slice(0,7)} onClaim={claimTicket} onOpen={openTicket}/></div>
             <div className="panel objects-panel"><div className="panel-head"><div className="panel-title"><Building2/><h2>Объекты</h2></div><button className="text-button" onClick={()=>setActive("Объекты")}>Все <ArrowUpRight size={15}/></button></div>{objects.slice(0,5).map(o=><ObjectRow key={o.id} name={o.name} address={o.address||"Адрес не указан"} notes={o.customer_name||undefined} onClick={()=>openObject(o)}/>)}{objects.length===0&&<EmptyState text="Объектов пока нет"/>}</div>
