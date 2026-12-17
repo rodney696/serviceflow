@@ -1814,3 +1814,44 @@ select:disabled{
   margin-bottom:8px;
   box-sizing:border-box;
 }
+
+
+/* Keep the application footer at the bottom on short pages. */
+.main-area{
+  display:flex;
+  flex-direction:column;
+  min-height:100dvh;
+}
+.page-content{
+  display:flex;
+  flex:1 0 auto;
+  flex-direction:column;
+}
+.page-content>footer{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin-top:auto;
+  padding:22px 2px max(4px,env(safe-area-inset-bottom));
+  border-top:1px solid #e9edf5;
+  color:#8793a8;
+  font-size:11px!important;
+  line-height:1.5;
+}
+.page-content>footer .demo-label{
+  float:none;
+  margin-left:auto;
+  color:#269b75;
+  font-weight:600;
+}
+@media(max-width:700px){
+  .page-content>footer{
+    align-items:flex-start;
+    flex-direction:column;
+    gap:6px;
+    padding-top:18px;
+  }
+  .page-content>footer .demo-label{margin-left:0}
+}
