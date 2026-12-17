@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
-import { normalizeStorageUuid, resolveCustomerArchivePath, resolveDocumentStoragePath, resolveObjectStorageDirectory } from "./storage-paths.js";
+import { normalizeStorageUuid, resolveCustomerArchivePath, resolveDocumentStoragePath, resolveObjectStorageDirectory, resolveStoredDocumentPath } from "./storage-paths.js";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 
@@ -236,7 +236,8 @@ router.get("/retention/customers/:id/export", requireAuth, requirePermission("re
   const customerId=normalizeStorageUuid(req.params.id);
   const organizationId=normalizeStorageUuid(req.user.organization_id);
   const archive=await createCustomerExport({organizationId,customerId,actorId:req.user.id});
-  res.download(archive.archivePath,"ServiceFlow-"+archive.customer_name.replace(/[^A-Za-z0-9._-]/g,"_")+"-archive.tar.gz");
+  const safeArchivePath=resolveCustomerArchivePath(uploadRoot,path.relative(uploadRoot,archive.archivePath));
+  res.download(safeArchivePath,"ServiceFlow-"+archive.customer_name.replace(/[^A-Za-z0-9._-]/g,"_")+"-archive.tar.gz");
 });
 
 router.get("/retention/exports", requireAuth, requirePermission("retention.view"), async (req,res) => {
@@ -292,10 +293,12 @@ router.post("/trash/:id/restore", requireAuth, requirePermission("trash.restore"
         [item.entity_id,req.user.organization_id]);
       if(!restored.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Папку нельзя восстановить: запись уже отсутствует"});}
     }else if(item.entity_type==="object_document"){
-      const document=await client.query("SELECT storage_key FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",
+      const document=await client.query("SELECT storage_key,object_id FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",
         [item.entity_id,req.user.organization_id]);
       if(!document.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Документ уже удалён вместе с объектом или отсутствует"});}
-      const absolute=path.resolve(uploadRoot,document.rows[0].storage_key);
+      let absolute;
+      try{absolute=resolveDocumentStoragePath(uploadRoot,req.user.organization_id,document.rows[0].object_id,document.rows[0].storage_key);}
+      catch{await client.query("ROLLBACK");return res.status(400).json({error:"Некорректный путь документа"});}
       if(!isInside(uploadRoot,absolute)){await client.query("ROLLBACK");return res.status(400).json({error:"Некорректный путь документа"});}
       const stat=await fs.lstat(absolute).catch(()=>null);
       if(!stat?.isFile()||stat.isSymbolicLink()){await client.query("ROLLBACK");return res.status(409).json({error:"Файл документа отсутствует; восстановление невозможно"});}
@@ -331,7 +334,7 @@ async function purgeTrashItem({organizationId,trashId,actorId=null,automatic=fal
     if(item.entity_type==="customer_group"){
       await client.query("DELETE FROM customer_groups WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL",[item.entity_id,organizationId]);
     }else if(item.entity_type==="object_document"){
-      const doc=await client.query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL RETURNING storage_key",[item.entity_id,organizationId]);
+      const doc=await client.query("DELETE FROM object_documents WHERE id=$1 AND organization_id=$2 AND deleted_at IS NOT NULL RETURNING storage_key,object_id",[item.entity_id,organizationId]);
       if(doc.rowCount){documentStorageKey=doc.rows[0].storage_key;await client.query("INSERT INTO trash_file_cleanup_queue(organization_id,storage_key) VALUES($1,$2)",[organizationId,documentStorageKey]);}
     }else{
       await client.query("ROLLBACK");return {skipped:"unsupported_entity"};
@@ -360,7 +363,12 @@ async function processTrashFileQueue(){
   const pending=await query("SELECT id,storage_key FROM trash_file_cleanup_queue WHERE processed_at IS NULL ORDER BY created_at LIMIT 100");
   const realRoot=await fs.realpath(uploadRoot);
   for(const item of pending.rows){
-    const target=path.resolve(uploadRoot,item.storage_key);
+    let target;
+    try{target=resolveStoredDocumentPath(uploadRoot,item.organization_id,item.storage_key);}
+    catch{
+      await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error='Unsafe cleanup path' WHERE id=$1",[item.id]);
+      continue;
+    }
     if(!isInside(uploadRoot,target)){
       await query("UPDATE trash_file_cleanup_queue SET attempts=attempts+1,last_error='Unsafe cleanup path' WHERE id=$1",[item.id]);
       continue;
@@ -685,6 +693,10 @@ async function processPurgeFileQueue(){
       continue;
     }
     try{
+      const realRoot=await fs.realpath(uploadRoot);
+      const realTarget=await fs.realpath(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      const stat=await fs.lstat(target).catch(error=>error.code==="ENOENT"?null:Promise.reject(error));
+      if((realTarget&&!isInside(realRoot,realTarget))||stat?.isSymbolicLink())throw new Error("Refusing unsafe cleanup path");
       await fs.rm(target,{recursive:true,force:true});
       await query("UPDATE purge_file_cleanup_queue SET processed_at=now(),attempts=attempts+1,last_error=NULL WHERE id=$1",[item.id]);
     }catch(error){
