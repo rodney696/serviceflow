@@ -432,7 +432,7 @@ app.get("/api/customer-groups", requireAuth, requirePermission("objects.view"), 
   const result=await query(
     `SELECT g.id,g.name,count(c.id)::int AS customer_count
      FROM customer_groups g
-     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false AND c.deleted_at IS NULL AND c.deleted_at IS NULL
+     LEFT JOIN customers c ON c.organization_id=g.organization_id AND c.group_id=g.id AND c.is_archived=false AND c.deleted_at IS NULL
        AND ($2='admin' OR NOT EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false)
          OR EXISTS (SELECT 1 FROM objects o WHERE o.organization_id=c.organization_id AND o.customer_id=c.id AND o.is_archived=false AND serviceflow_can_access_object($1,$3,o.id)))
      WHERE g.organization_id=$1 AND g.deleted_at IS NULL AND ($2='admin' OR EXISTS (
@@ -500,7 +500,7 @@ app.get("/api/customers", requireAuth, requirePermission("objects.view"), async 
            AND ($2='admin' OR serviceflow_can_access_object($1,$3,o.id))
        ), '[]'::jsonb) AS objects
      FROM customers c LEFT JOIN customer_groups cg ON cg.id=c.group_id AND cg.organization_id=c.organization_id AND cg.deleted_at IS NULL
-     WHERE c.organization_id=$1 AND c.is_archived=false AND c.deleted_at IS NULL AND c.deleted_at IS NULL
+     WHERE c.organization_id=$1 AND c.is_archived=false AND c.deleted_at IS NULL
        AND (
          $2='admin'
          OR EXISTS (
