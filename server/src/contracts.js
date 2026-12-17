@@ -376,15 +376,21 @@ router.post("/retention/customers/:id/archive", requireAuth, requirePermission("
       [req.user.organization_id,req.params.id]
     );
     if(blockers.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя архивировать контрагента с черновым или действующим договором"});}
+    const retentionStart=await client.query(
+      "SELECT COALESCE(MAX(COALESCE(terminated_at,end_date)),CURRENT_DATE)::date AS start_date FROM contracts WHERE organization_id=$1 AND customer_id=$2",
+      [req.user.organization_id,req.params.id]
+    );
+    const startDate=retentionStart.rows[0].start_date;
+    const retentionUntil=await client.query("SELECT ($1::date+interval '1 year')::date AS retention_until",[startDate]);
     await client.query("UPDATE customers SET is_archived=true,updated_at=now() WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
     await client.query(
       `INSERT INTO customer_retention(organization_id,customer_id,status,retention_started_at,retention_until,archived_at)
-       VALUES($1,$2,'retention',CURRENT_DATE,(CURRENT_DATE+interval '1 year')::date,now())
+       VALUES($1,$2,'retention',$3::date,$4::date,now())
        ON CONFLICT(organization_id,customer_id) DO UPDATE SET status='retention',
-         retention_started_at=COALESCE(customer_retention.retention_started_at,CURRENT_DATE),
-         retention_until=COALESCE(customer_retention.retention_until,(CURRENT_DATE+interval '1 year')::date),
-         archived_at=COALESCE(customer_retention.archived_at,now()),updated_at=now()`,
-      [req.user.organization_id,req.params.id]
+         retention_started_at=GREATEST(COALESCE(customer_retention.retention_started_at,EXCLUDED.retention_started_at),EXCLUDED.retention_started_at),
+         retention_until=GREATEST(COALESCE(customer_retention.retention_until,EXCLUDED.retention_until),EXCLUDED.retention_until),
+         archived_at=COALESCE(customer_retention.archived_at,now()),purge_due_at=NULL,updated_at=now()`,
+      [req.user.organization_id,req.params.id,startDate,retentionUntil.rows[0].retention_until]
     );
     await client.query("INSERT INTO data_purge_audit(organization_id,actor_id,customer_id,customer_name,action,details) VALUES($1,$2,$3,$4,'retention_started',$5)",
       [req.user.organization_id,req.user.id,req.params.id,customer.rows[0].name,JSON.stringify({retentionMonths:12,manual:true})]);
