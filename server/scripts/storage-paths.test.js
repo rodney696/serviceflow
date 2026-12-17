@@ -5,7 +5,8 @@ import {
   normalizeStorageUuid,
   resolveCustomerArchivePath,
   resolveDocumentStoragePath,
-  resolveObjectStorageDirectory
+  resolveObjectStorageDirectory,
+  resolveStoredDocumentPath
 } from "../src/storage-paths.js";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
@@ -34,6 +35,14 @@ test("resolves only the expected organization/object document location", () => {
   ]) {
     assert.throws(() => resolveDocumentStoragePath(root, organizationId, objectId, unsafe));
   }
+});
+
+test("resolves queued document paths only inside the owning organization", () => {
+  const key = `${organizationId}/${objectId}/${documentId}.pdf`;
+  assert.equal(resolveStoredDocumentPath(root, organizationId, key),
+    path.join(root, organizationId, objectId, `${documentId}.pdf`));
+  assert.throws(() => resolveStoredDocumentPath(root, organizationId, `../${objectId}/${documentId}.pdf`));
+  assert.throws(() => resolveStoredDocumentPath(root, organizationId, `${organizationId}/../${documentId}.pdf`));
 });
 
 test("resolves an object cleanup directory only from UUID identifiers", () => {
