@@ -12,6 +12,12 @@ function canManageFolders(user) {
   return user?.role === "admin" || user?.permissions?.["organization.folders.manage"] === true;
 }
 
+async function lockFolderTree(db, organizationId) {
+  // Serialize hierarchy writes so concurrent moves/creates/archives cannot
+  // create cycles or attach active folders beneath an archived parent.
+  await db.query("SELECT pg_advisory_xact_lock(hashtext($1), 52017)", [organizationId]);
+}
+
 async function validateMembers(db, organizationId, memberIds) {
   if (!memberIds.length) return true;
   const result = await db.query(
@@ -81,6 +87,7 @@ router.post("/organization/folders", requireAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockFolderTree(client, req.user.organization_id);
     const v = parsed.data;
     if (v.parentId) {
       const parent = await client.query("SELECT id FROM organization_folders WHERE id=$1 AND organization_id=$2 AND is_active=true", [v.parentId, req.user.organization_id]);
@@ -129,6 +136,7 @@ router.patch("/organization/folders/:id", requireAuth, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockFolderTree(client, req.user.organization_id);
     const current = await client.query("SELECT id,parent_id FROM organization_folders WHERE id=$1 AND organization_id=$2 FOR UPDATE", [folderId.data, req.user.organization_id]);
     if (!current.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Папка не найдена" }); }
     const v = parsed.data;
@@ -192,17 +200,33 @@ router.delete("/organization/folders/:id", requireAuth, async (req, res) => {
   if (!canManageFolders(req.user)) return res.status(403).json({ error: "Нет права архивировать подразделения" });
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Некорректный идентификатор папки" });
-  const children = await query(
-    "SELECT 1 FROM organization_folders WHERE organization_id=$1 AND parent_id=$2 AND is_active=true LIMIT 1",
-    [req.user.organization_id,id.data]
-  );
-  if (children.rowCount) return res.status(409).json({ error: "Сначала переместите или архивируйте вложенные папки" });
-  const result = await query(
-    "UPDATE organization_folders SET is_active=false,updated_at=now() WHERE id=$1 AND organization_id=$2 AND is_active=true RETURNING id",
-    [id.data,req.user.organization_id]
-  );
-  if (!result.rowCount) return res.status(404).json({ error: "Активная папка не найдена" });
-  res.json({ id: id.data, isActive: false });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await lockFolderTree(client, req.user.organization_id);
+    const children = await client.query(
+      "SELECT 1 FROM organization_folders WHERE organization_id=$1 AND parent_id=$2 AND is_active=true LIMIT 1",
+      [req.user.organization_id,id.data]
+    );
+    if (children.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Сначала переместите или архивируйте вложенные папки" });
+    }
+    const result = await client.query(
+      "UPDATE organization_folders SET is_active=false,updated_at=now() WHERE id=$1 AND organization_id=$2 AND is_active=true RETURNING id",
+      [id.data,req.user.organization_id]
+    );
+    if (!result.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Активная папка не найдена" });
+    }
+    await client.query("COMMIT");
+    res.json({ id: id.data, isActive: false });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
 });
 
 export default router;
