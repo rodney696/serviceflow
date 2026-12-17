@@ -303,6 +303,22 @@ PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-ba
 old_policy_backup="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name '*policy45')"
 [[ -z "$old_policy_backup" ]] || { echo "Configured retention kept a backup older than its age limit." >&2; exit 1; }
 
+# If database policy lookup fails, destructive cleanup must fail closed.
+cat > "$POLICY_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+exit 1
+MOCK
+chmod +x "$POLICY_BIN/docker"
+policy_count_before="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)"
+if PATH="$POLICY_BIN:$PATH" BACKUP_ROOT="$POLICY_ROOT" bash "$ROOT/scripts/prune-backups.sh" --apply >/dev/null 2>&1; then
+  echo "Backup pruning proceeded without a readable database policy." >&2; exit 1;
+fi
+policy_count_after="$(find "$POLICY_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-*' | wc -l)"
+[[ "$policy_count_before" -eq "$policy_count_after" ]] || {
+  echo "Backup pruning changed files after policy lookup failed." >&2; exit 1;
+}
+
 # Verify the portable package layout and both checksum layers.
 PACK_WORK="$TMP/pack-work"
 PACK_DATA="$TMP/pack-data"
