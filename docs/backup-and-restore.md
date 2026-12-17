@@ -107,3 +107,52 @@ sudo bash scripts/restore.sh /путь/к/резервной/копии
 - зафиксируйте фактическое время восстановления (RTO).
 
 Не экспериментируйте с восстановлением на единственной production-базе.
+
+
+## Автоматическое ежедневное резервное копирование
+
+Установщик включает systemd timer `serviceflow-backup.timer`. Он ежедневно около 02:00 создаёт проверенную копию базы и uploads, затем оставляет три последние корректные локальные копии.
+
+Проверка:
+
+```bash
+systemctl list-timers serviceflow-backup.timer
+systemctl status serviceflow-backup.service
+journalctl -u serviceflow-backup.service -n 100 --no-pager
+```
+
+Повторная установка расписания:
+
+```bash
+cd /opt/serviceflow
+sudo bash scripts/install-backup-schedule.sh
+```
+
+## Перенос всей установки на другой сервер
+
+Создайте переносимый пакет:
+
+```bash
+cd /opt/serviceflow
+sudo bash scripts/create-transfer-package.sh
+```
+
+Скрипт создаёт согласованный backup, добавляет архив точного исходного кода, манифест версии и SHA256. Пакет не включает `.env`, пароли, JWT/VAPID секреты, TLS private keys и локальный Caddyfile. Защитите пакет как конфиденциальные данные.
+
+Проверьте checksum sidecar:
+
+```bash
+cd /opt/serviceflow/backups
+sha256sum -c serviceflow-transfer-ДАТА.tar.gz.sha256
+```
+
+Передайте архив на новый сервер защищённым способом. На новом сервере предварительно подготовьте собственный `.env`, Docker и Caddyfile, затем выполните:
+
+```bash
+cd /opt/serviceflow
+sudo bash scripts/restore-transfer-package.sh /путь/к/serviceflow-transfer.tar.gz
+```
+
+Скрипт запросит подтверждение `TRANSFER`, проверит содержимое и контрольные суммы, сохранит текущее состояние целевого сервера, установит код из пакета, восстановит базу и документы, а затем включит ежедневные резервные копии.
+
+После переноса проверьте приложение, пользователей, права, документы, домен/HTTPS и расписание резервного копирования. Новый сервер должен иметь собственные секреты и TLS-сертификаты.
