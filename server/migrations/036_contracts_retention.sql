@@ -1,3 +1,6 @@
+INSERT INTO organization_settings(organization_id)
+SELECT id FROM organizations ON CONFLICT(organization_id) DO NOTHING;
+
 ALTER TABLE organization_settings
   ADD COLUMN IF NOT EXISTS contract_retention_years smallint NOT NULL DEFAULT 1
     CHECK (contract_retention_years BETWEEN 1 AND 10),
