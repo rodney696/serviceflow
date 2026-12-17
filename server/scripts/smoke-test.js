@@ -664,10 +664,13 @@ try{
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
   const departmentTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
     title:"CI department queue ticket",description:"A ticket should be visible only to the configured department",objectId:object.id,
-    priority:"normal",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id
+    priority:"normal",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id,locationText:"Room 12"
   }});
   assert.equal(departmentTicket.service_request_type_id,serviceType.id,"ticket stores its service request type");
   assert.equal(departmentTicket.department_folder_id,serviceFolder.id,"ticket stores its target department");
+  assert.equal(departmentTicket.location_text,"Room 12","ticket stores the specific room or work location");
+  await call("/tickets",{method:"POST",token:login.token,expected:400,body:{title:"CI missing object",serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id,locationText:"Room 12"}});
+  await call("/tickets",{method:"POST",token:login.token,expected:400,body:{title:"CI missing room",objectId:object.id,serviceRequestTypeId:serviceType.id,departmentFolderId:serviceFolder.id}});
   const departmentMemberTickets=await call("/tickets",{token:workerOne.token});
   assert.ok(departmentMemberTickets.items.some(item=>item.id===departmentTicket.id),"department member can see the new department queue ticket");
   const otherEmployeeTickets=await call("/tickets",{token:workerTwo.token});
