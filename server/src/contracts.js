@@ -714,6 +714,8 @@ async function processExpiredCustomerExports(){
 async function runStorageAlerts(){
   const organizations=await query("SELECT id FROM organizations");
   for(const organization of organizations.rows){
+    const admins=await query("SELECT user_id FROM memberships WHERE organization_id=$1 AND role='admin' AND is_active=true",[organization.id]);
+    if(!admins.rowCount)continue;
     let stats;
     try{stats=await readStorageStats(organization.id);}
     catch(error){console.warn("ServiceFlow storage monitor unavailable:",error.message);continue;}
