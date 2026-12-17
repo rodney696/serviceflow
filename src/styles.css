@@ -132,7 +132,7 @@
 
 .calendar-panel{display:grid;gap:12px}
 .calendar-caption{font-size:10px;color:#8a97ad}
-.calendar-agenda{display:grid;gap:18px}
+.calendar-agenda{display:grid;gap:18px}.calendar-absence-agenda{display:grid;gap:9px;padding-top:14px;border-top:1px solid #edf0f6}.calendar-absence-agenda>.panel-title{display:flex;align-items:center;gap:8px;color:#53627e}.calendar-absence-agenda>.panel-title svg{width:16px;height:16px}.calendar-absence-agenda>.panel-title h3{margin:0;font-size:12px}.calendar-absence-agenda>.calendar-caption{margin:-4px 0 2px}.calendar-absence-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #edf0f6;border-radius:10px;background:#fff;min-width:0}.calendar-absence-period,.calendar-absence-person{display:grid;gap:3px;min-width:0}.calendar-absence-period{width:82px;flex:0 0 82px}.calendar-absence-period b,.calendar-absence-person b{font-size:11px;color:#53627e}.calendar-absence-period small,.calendar-absence-person small{font-size:9px;color:#8996aa}.calendar-absence-person{flex:1}.calendar-absence-row .status{font-size:9px;white-space:nowrap}@media(max-width:640px){.calendar-absence-row{gap:8px;padding:9px}.calendar-absence-period{width:72px;flex-basis:72px}.calendar-absence-row .status{font-size:8px;padding:4px 6px}}
 .calendar-group{display:grid;gap:8px}
 .calendar-group h3{margin:0 0 2px;color:#53627e;font-size:12px}
 .calendar-event{display:flex;align-items:center;gap:13px;width:100%;padding:12px;border:1px solid #edf0f6;border-radius:11px;background:#fff;text-align:left;color:#3e4e6a;cursor:pointer;font:inherit}
