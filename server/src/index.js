@@ -221,6 +221,8 @@ app.get("/api/public/requests/:token",publicRequestReadLimiter,async(req,res)=>{
      FROM service_request_types t
      JOIN service_directions d ON d.id=t.direction_id AND d.organization_id=t.organization_id AND d.is_active=true
      WHERE t.organization_id=$1 AND t.is_active=true
+       AND (NOT EXISTS (SELECT 1 FROM service_request_type_folders tf WHERE tf.organization_id=t.organization_id AND tf.request_type_id=t.id)
+         OR EXISTS (SELECT 1 FROM service_request_type_folders tf JOIN organization_folders f ON f.id=tf.folder_id AND f.organization_id=tf.organization_id AND f.is_active=true WHERE tf.organization_id=t.organization_id AND tf.request_type_id=t.id))
      ORDER BY d.sort_order,lower(d.name),t.sort_order,lower(t.name)`,
     [object.organization_id]
   );
