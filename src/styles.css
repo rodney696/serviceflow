@@ -2267,7 +2267,7 @@ input:disabled,select:disabled,textarea:disabled{
 .dashboard-analytics-disclosure>summary>span:first-child{display:grid;gap:4px;min-width:0}
 .dashboard-analytics-disclosure>summary b{font-size:14px;color:#263653}
 .dashboard-analytics-disclosure>summary small{font-size:11px;color:#8290a6;line-height:1.4}
-.dashboard-analytics-disclosure .disclosure-action{flex:0 0 auto;color:#326ce0;font-size:12px;font-weight:650}
+.dashboard-analytics-disclosure .disclosure-action{flex:0 0 auto;color:#326ce0;font-size:0;font-weight:650}.dashboard-analytics-disclosure .disclosure-action:after{content:"Показать";font-size:12px}.dashboard-analytics-disclosure[open] .disclosure-action:after{content:"Скрыть"}
 .dashboard-analytics-disclosure[open]>summary{border-bottom:1px solid #edf0f6}
 .dashboard-analytics-disclosure:not([open]) .dashboard-analytics{display:none}
 .dashboard-analytics-disclosure .dashboard-analytics{margin:0;padding:16px}
