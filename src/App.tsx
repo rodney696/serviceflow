@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 
 type User = { id:string; email?:string|null; login?:string; fullName:string; role:string; organizationId:string; permissions?:Record<string,boolean> };
-type Site = { id:string; name:string; address?:string; notes?:string; public_description?:string; contact_name?:string; contact_phone?:string; customer_id?:string; customer_name?:string; department_name?:string; responsibles?:any[]; created_at?:string };
+type Site = { id:string; name:string; address?:string; notes?:string; public_description?:string; contact_name?:string; contact_phone?:string; customer_id?:string; customer_name?:string; department_name?:string; responsibles?:any[]; staffAssignments?:{id:string;user_id:string;full_name:string;started_on:string;ended_on:string|null;assigned_by_name?:string|null;ended_by_name?:string|null}[]; created_at?:string };
 type Customer = {id:string;name:string;legal_name?:string;inn?:string;phone?:string;email?:string;address?:string;notes?:string;group_id?:string|null;group_name?:string|null;objects_count:number;contacts:any[];departments?:{id:string;name:string}[];objects:any[]};
 type CustomerGroup = {id:string;name:string;customer_count:number};
 type Notice = { id:string; title:string; body:string; entity_type?:string|null; entity_id?:string|null; created_at:string; read_at?:string };
@@ -807,7 +807,7 @@ function AuthenticatedApp(){
   }
   async function openEmployeePermissions(person:any){
     setSelectedEmployee(person);setPermissionDraft(person.permissions||{});setEmployeeRoleDraft(person.role||"employee");setEmployeeResetUrl("");setObjectAccessRestricted(false);setObjectAccessOverrideEnabled(true);setObjectAccessDraft([]);
-    if(user.role==="admin"||user.permissions?.["users.manage_permissions"]){try{const access=await request("/users/"+person.id+"/object-access",token);setObjectAccessRestricted(access.restricted===true);setObjectAccessOverrideEnabled(access.overrideEnabled!==false);setObjectAccessDraft(access.objectIds||[]);}catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить доступ к объектам");}}
+    if(user&&(user.role==="admin"||user.permissions?.["users.manage_permissions"])){try{const access=await request("/users/"+person.id+"/object-access",token);setObjectAccessRestricted(access.restricted===true);setObjectAccessOverrideEnabled(access.overrideEnabled!==false);setObjectAccessDraft(access.objectIds||[]);}catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить доступ к объектам");}}
   }
   async function loadRolePermissions(){
     try{
