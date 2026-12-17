@@ -466,24 +466,21 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
         await client.query("ROLLBACK");return {skipped:"retention_not_due"};
       }
     }
-    // Hold the customer row lock while exporting so new tickets cannot appear after the archive snapshot.
-    await createCustomerExport({organizationId,customerId,actorId});
     if(!force){
-      if(state.status!=="purge_due"||!state.retention_until||new Date(state.retention_until)>new Date()){
-        await client.query("ROLLBACK");return {skipped:"retention_not_due"};
-      }
       const active=await client.query(
         "SELECT 1 FROM contracts WHERE organization_id=$1 AND customer_id=$2 AND status='active' AND end_date>=CURRENT_DATE LIMIT 1",
         [organizationId,customerId]
       );
       if(active.rowCount){await client.query("ROLLBACK");return {skipped:"active_contract"};}
     }
+    // Lock parent rows before export so new tickets, comments and documents cannot appear after the snapshot.
     const objects=await client.query("SELECT id FROM objects WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
     objectIds=objects.rows.map(row=>row.id);
-    const tickets=await client.query("SELECT id FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+    const tickets=await client.query("SELECT id FROM tickets WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
     const ticketIds=tickets.rows.map(row=>row.id);
-    const plans=await client.query("SELECT id FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[])",[organizationId,objectIds]);
+    const plans=await client.query("SELECT id FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
     const planIds=plans.rows.map(row=>row.id);
+    await createCustomerExport({organizationId,customerId,actorId});
     const procurement=await client.query(
       "SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",
       [organizationId,objectIds,ticketIds]
