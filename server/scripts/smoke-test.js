@@ -1404,6 +1404,13 @@ try{
   }});
   assert.ok(lifecycleContract.id,"contract is created for a customer");
   assert.ok((await call("/contracts",{token:lifecycleToken})).items.some(item=>item.id===lifecycleContract.id),"contract appears in the contract list");
+  const blockedForcePurge=await call("/retention/customers/"+lifecycleCustomer.id+"/purge",{
+    method:"POST",token:lifecycleToken,expected:409,body:{
+      confirmationName:lifecycleCustomer.name,reason:"CI active contract protection",force:true
+    }
+  });
+  assert.equal(blockedForcePurge.reason,"active_contract","forced purge cannot bypass a current contract");
+  assert.equal((await call("/customers",{token:lifecycleToken})).items.some(item=>item.id===lifecycleCustomer.id),true,"customer data remains intact while a contract is active");
   await call("/contracts/"+lifecycleContract.id+"/terminate",{method:"POST",token:lifecycleToken,body:{terminatedAt:lifecycleToday,reason:"CI retention test"}});
   await call("/retention/customers/"+lifecycleCustomer.id+"/archive",{method:"POST",token:lifecycleToken});
   const lifecycleArchive=(await call("/retention/customers",{token:lifecycleToken})).items.find(item=>item.id===lifecycleCustomer.id);
