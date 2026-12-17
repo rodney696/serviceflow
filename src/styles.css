@@ -1920,6 +1920,9 @@ input:disabled,select:disabled,textarea:disabled{
   textarea{
     font-size:16px;
   }
+  .searchbox input{
+    font-size:10px!important;
+  }
 }
 .permissions-modal .object-access-editor{
   padding-left:0;
