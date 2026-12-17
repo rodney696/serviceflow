@@ -1804,11 +1804,13 @@ select:disabled{
 
 
 
-/* Keep the calendar empty state separated from adjacent calendar content. */
+/* Give the calendar empty state a clearly visible gap above it. */
 .calendar-workspace>.empty-state{
   position:relative;
+  display:flex;
   width:100%;
   min-width:0;
-  margin:8px 0;
+  margin-top:24px!important;
+  margin-bottom:8px;
   box-sizing:border-box;
 }
