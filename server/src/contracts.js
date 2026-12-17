@@ -480,6 +480,16 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     const ticketIds=tickets.rows.map(row=>row.id);
     const plans=await client.query("SELECT id FROM maintenance_plans WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
     const planIds=plans.rows.map(row=>row.id);
+    await client.query("SELECT id FROM customer_contacts WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
+    await client.query("SELECT id FROM customer_departments WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE",[organizationId,customerId]);
+    await client.query("SELECT id FROM object_documents WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
+    await client.query("SELECT id FROM object_comments WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
+    await client.query("SELECT id FROM object_responsibles WHERE organization_id=$1 AND object_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,objectIds]);
+    await client.query("SELECT id FROM ticket_comments WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
+    await client.query("SELECT id FROM ticket_reports WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
+    await client.query("SELECT id FROM ticket_transfer_offers WHERE organization_id=$1 AND ticket_id=ANY($2::uuid[]) FOR UPDATE",[organizationId,ticketIds]);
+    await client.query("SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[])) FOR UPDATE",[organizationId,objectIds,ticketIds]);
+    await client.query("SELECT id FROM maintenance_visits WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR plan_id=ANY($3::uuid[])) FOR UPDATE",[organizationId,objectIds,planIds]);
     await createCustomerExport({organizationId,customerId,actorId});
     const procurement=await client.query(
       "SELECT id FROM procurement_requests WHERE organization_id=$1 AND (object_id=ANY($2::uuid[]) OR ticket_id=ANY($3::uuid[]))",
