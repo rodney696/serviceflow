@@ -2734,3 +2734,83 @@ input:disabled,select:disabled,textarea:disabled{
 @media(max-width:640px){
   .team-member-actions .secondary-action{min-height:34px;padding:7px 11px}
 }
+
+
+/* Dedicated mobile worker application shell. */
+.mobile-app-topbar{display:none}
+@media(max-width:700px){
+  .app-shell:not(.mobile-app-mode) .mobile-bottom-nav{display:none!important}
+  .mobile-app-mode .topbar{display:none!important}
+  .mobile-app-mode .mobile-app-topbar{
+    position:sticky;
+    top:0;
+    z-index:12;
+    display:flex;
+    align-items:center;
+    gap:11px;
+    min-height:62px;
+    padding:calc(8px + env(safe-area-inset-top)) 13px 8px;
+    border-bottom:1px solid #e8edf4;
+    background:rgba(255,255,255,.97);
+    box-shadow:0 3px 14px rgba(34,52,84,.045);
+    backdrop-filter:blur(14px);
+  }
+  .mobile-app-menu,.mobile-app-icon{
+    position:relative;
+    display:grid;
+    place-items:center;
+    flex:0 0 38px;
+    width:38px;
+    height:38px;
+    padding:0;
+    border:1px solid #e8edf4;
+    border-radius:11px;
+    background:#fff;
+    color:#526784;
+  }
+  .mobile-app-heading{display:grid;flex:1;min-width:0;gap:2px}
+  .mobile-app-heading b{color:#2e4263;font-size:13px;line-height:1.2}
+  .mobile-app-heading span{color:#8793a7;font-size:10px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mobile-app-icon.notification-button i{
+    position:absolute;
+    top:-4px;
+    right:-4px;
+    display:grid;
+    place-items:center;
+    min-width:16px;
+    height:16px;
+    padding:0 4px;
+    border:2px solid #fff;
+    border-radius:20px;
+    background:#e35e63;
+    color:#fff;
+    font-size:8px;
+    font-style:normal;
+    font-weight:800;
+  }
+  .mobile-app-mode .welcome-row{display:none!important}
+  .mobile-app-mode .page-content{
+    padding:16px 13px calc(94px + env(safe-area-inset-bottom));
+  }
+  .mobile-app-mode .mobile-workspace{gap:16px;padding-bottom:0}
+  .mobile-app-mode .panel{margin-bottom:0;border-radius:14px}
+  .mobile-app-mode .panel-head{gap:10px;min-height:54px;padding:12px}
+  .mobile-app-mode .panel-title h2{font-size:14px}
+  .mobile-app-mode .tickets-panel>.panel-head{align-items:center}
+  .mobile-ticket-list{display:grid;gap:10px;padding:12px}
+  .mobile-ticket-list .mobile-ticket-card{gap:11px;padding:14px}
+  .mobile-ticket-list .mobile-ticket-open{gap:7px}
+  .mobile-ticket-list .mobile-ticket-open b{font-size:14px}
+  .mobile-ticket-list .mobile-ticket-open>span:not(.mobile-ticket-meta){font-size:12px}
+  .mobile-ticket-list .mobile-ticket-open small{font-size:11px}
+  .mobile-ticket-list .mobile-ticket-meta{font-size:10px}
+  .mobile-ticket-list .mobile-claim-action{min-height:42px}
+  .mobile-app-mode .team-workload-list{padding:13px}
+  .mobile-app-mode .calendar-panel .calendar-caption{font-size:10px;line-height:1.45}
+  .mobile-app-mode .footer-brand{font-size:9px}
+}
+@media(max-width:380px){
+  .mobile-app-mode .page-content{padding-right:10px;padding-left:10px}
+  .mobile-app-topbar{gap:8px;padding-right:10px;padding-left:10px}
+  .mobile-app-menu,.mobile-app-icon{flex-basis:35px;width:35px;height:35px}
+}
