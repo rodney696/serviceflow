@@ -157,7 +157,16 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
      LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
        AND a.action IN ('ticket.created','ticket.claimed','ticket.assignee_changed','ticket.transferred')
-       AND ($5::boolean OR t.assignee_id=$4 OR (t.status='new' AND t.assignee_id IS NULL))
+       AND (
+         $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
+         OR (t.status='new' AND t.assignee_id IS NULL AND (
+           t.department_folder_id IS NULL
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4)
+         ))
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
+         OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=t.organization_id AND f.id=t.department_folder_id AND f.manager_id=$4)
+       )
        AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$4,t.object_id))
      ORDER BY a.created_at DESC LIMIT 100`,
     [req.user.organization_id, req.params.id, req.user.role, req.user.id, req.user.role === "admin" || (req.user.permissions?.["tickets.view"] === true && req.user.permissions?.["tickets.view_all"] === true)]
