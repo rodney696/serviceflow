@@ -335,6 +335,10 @@ router.post("/team/absences", requireAuth, async (req, res) => {
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    await client.query(
+      "SELECT user_id FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true FOR UPDATE",
+      [req.user.organization_id,targetUserId]
+    );
     const overlap=await client.query(
       `SELECT id FROM staff_absences
        WHERE organization_id=$1 AND user_id=$2 AND status IN ('pending','approved')
@@ -394,6 +398,10 @@ router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Запрос не найден"});}
     const absence=current.rows[0];
     if(absence.status!=="pending"){await client.query("ROLLBACK");return res.status(409).json({error:"Этот запрос уже обработан"});}
+    await client.query(
+      "SELECT user_id FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_active=true FOR UPDATE",
+      [req.user.organization_id,absence.user_id]
+    );
     if(parsed.data.decision==="approve"){
       const overlap=await client.query(
         `SELECT id FROM staff_absences WHERE organization_id=$1 AND user_id=$2 AND id<>$3
