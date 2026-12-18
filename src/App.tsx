@@ -213,6 +213,9 @@ function AuthenticatedApp(){
   const [transferTargets,setTransferTargets]=useState<any[]>([]);
   const [transferTarget,setTransferTarget]=useState("");
   const [transferMessage,setTransferMessage]=useState("");
+  const [ticketParticipants,setTicketParticipants]=useState<any[]>([]);
+  const [ticketTeams,setTicketTeams]=useState<any[]>([]);
+  const [teamAssignmentDraft,setTeamAssignmentDraft]=useState({teamId:"",leadUserId:""});
   const [purchases,setPurchases]=useState<Purchase[]>([]);
   const [maintenancePlans,setMaintenancePlans]=useState<MaintenancePlan[]>([]);
   const [showMaintenanceForm,setShowMaintenanceForm]=useState(false);
@@ -585,18 +588,30 @@ function AuthenticatedApp(){
   }
   async function openTicket(ticket:Ticket){
     setPriorityReviewDraft({priority:ticket.priority||"normal",reason:""});
-    setSelectedTicket(ticket);setTransferTarget("");setTransferTargets([]);setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);setTicketHistory([]);
+    setSelectedTicket(ticket);setTransferTarget("");setTransferTargets([]);setTicketParticipants([]);setTicketTeams([]);setTeamAssignmentDraft({teamId:ticket.default_team_id||"",leadUserId:ticket.assignee_id||""});setScheduleDraft({plannedAt:ticket.planned_at?new Date(new Date(ticket.planned_at).getTime()-new Date(ticket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:ticket.deadline_at?new Date(new Date(ticket.deadline_at).getTime()-new Date(ticket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setTicketReports([]);setTicketHistory([]);
     try{
-      const [reports,comments,history,targets]=await Promise.allSettled([
+      const canViewTeams=user?.role==="admin"||user?.permissions?.["users.view"]===true||user?.permissions?.["team.teams.manage"]===true;
+      const [reports,comments,history,targets,participants,teams]=await Promise.allSettled([
         request("/tickets/"+ticket.id+"/reports",token),
         modules.feedback?request("/tickets/"+ticket.id+"/comments",token):Promise.resolve({items:[]}),
         request("/tickets/"+ticket.id+"/history",token),
-        ticket.assignee_id===user?.id&&user?.permissions?.["tickets.transfer"]?request("/team/transfer-targets?ticketId="+ticket.id,token):Promise.resolve({items:[]})
+        ticket.assignee_id===user?.id&&user?.permissions?.["tickets.transfer"]?request("/team/transfer-targets?ticketId="+ticket.id,token):Promise.resolve({items:[]}),
+        request("/tickets/"+ticket.id+"/participants",token),
+        canViewTeams?request("/team/teams",token):Promise.resolve({items:[]})
       ]);
       if(reports.status==="fulfilled")setTicketReports(reports.value.items||[]);
       if(comments.status==="fulfilled")setTicketComments(comments.value.items||[]);
       if(history.status==="fulfilled")setTicketHistory(history.value.items||[]);
       if(targets.status==="fulfilled")setTransferTargets(targets.value.items||[]);
+      if(participants.status==="fulfilled")setTicketParticipants(participants.value.items||[]);
+      if(teams.status==="fulfilled"){
+        const availableTeams=teams.value.items||[];
+        setTicketTeams(availableTeams);
+        const defaultTeam=availableTeams.find((team:any)=>team.id===(ticket.default_team_id||""));
+        if(defaultTeam?.members?.length&&!ticket.assignee_id){
+          setTeamAssignmentDraft({teamId:defaultTeam.id,leadUserId:defaultTeam.members[0].id});
+        }
+      }
       setTicketComment("");
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось загрузить историю заявки");}
   }
@@ -690,6 +705,29 @@ function AuthenticatedApp(){
         }catch(refreshError){setNotice(refreshError instanceof Error?refreshError.message:"Не удалось обновить карточку заявки");}
       }else setNotice(err instanceof Error?err.message:"Не удалось назначить исполнителя");
     }finally{setAssigningTicketId(null);}
+  }
+  async function assignTicketTeam(){
+    if(!selectedTicket||!teamAssignmentDraft.teamId||!teamAssignmentDraft.leadUserId)return;
+    try{
+      const result=await request("/tickets/"+selectedTicket.id+"/team-assignment",token,{method:"POST",body:JSON.stringify(teamAssignmentDraft)});
+      setTicketParticipants(result.items||[]);
+      setNotice(result.excluded?.length?"Бригада назначена. Часть сотрудников пропущена из-за отсутствия или недоступности.":"Бригада назначена. Каждый участник должен подтвердить участие.");
+      await loadData(token);
+      const refreshed=await request("/tickets",token);
+      const latest=(refreshed.items||[]).find((item:Ticket)=>item.id===selectedTicket.id);
+      if(latest)setSelectedTicket(latest);
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось назначить бригаду");}
+  }
+  async function respondTicketParticipation(participant:any,decision:"accept"|"decline"){
+    if(!selectedTicket)return;
+    try{
+      await request("/tickets/"+selectedTicket.id+"/participants/"+participant.id+"/respond",token,{method:"POST",body:JSON.stringify({decision})});
+      setNotice(decision==="accept"?"Участие в заявке подтверждено":"Вы отказались от участия в заявке");
+      const refreshed=await request("/tickets",token);
+      const latest=(refreshed.items||[]).find((item:Ticket)=>item.id===selectedTicket.id)||selectedTicket;
+      await openTicket(latest);
+      await loadData(token);
+    }catch(err){setNotice(err instanceof Error?err.message:"Не удалось сохранить ответ на приглашение");}
   }
   async function sendTicketTransfer(){
     if(!selectedTicket||!transferTarget)return;
@@ -1126,6 +1164,8 @@ function AuthenticatedApp(){
          <button className="secondary-action" type="submit">Сохранить план</button>
        </form>}
        {(user.role==="admin"||user.permissions?.["tickets.assign"])&&<section className="ticket-assignment"><label>Исполнитель<select value={selectedTicket.assignee_id||""} disabled={assigningTicketId===selectedTicket.id} onChange={e=>assignTicket(e.target.value)}><option value="">Не назначен — доступна для принятия</option>{assignableEmployees.map(employee=>{const workload=teamWorkload.find(person=>person.id===employee.id);const availability=workload?.availability_status==="busy"?"занят другой работой":workload?.availability_status==="unavailable"?"недоступен":workload?"свободен":"загрузка не отображается";const availabilityDetails=[availability,workload?.availability_status==="busy"?workload.availability_reason:staffAbsenceLabel(workload),workload?.availability_object_name].filter(Boolean).join(" · ");return <option key={employee.id} value={employee.id}>{employee.full_name}{workload? ` · ${availabilityDetails} · заявок в работе: ${workload.active}` : ` · ${availability}`}</option>;})}</select></label><small>{selectedTicket.department_folder_id?"В списке — участники подразделения и администраторы. Доступность и текущая нагрузка показаны рядом с именем.":"Можно назначить сотрудника вручную или оставить заявку свободной — тогда её сможет принять любой сотрудник."}</small></section>}
+      {(user.role==="admin"||user.permissions?.["tickets.assign"])&&ticketTeams.length>0&&!["completed","cancelled","in_progress","waiting_equipment"].includes(selectedTicket.status)&&<section className="ticket-assignment ticket-team-assignment"><h3>Назначить бригаду</h3><label>Бригада<select value={teamAssignmentDraft.teamId} onChange={e=>{const team=ticketTeams.find((item:any)=>item.id===e.target.value);setTeamAssignmentDraft({teamId:e.target.value,leadUserId:team?.members?.[0]?.id||""});}}><option value="">Выберите бригаду</option>{ticketTeams.map((team:any)=><option key={team.id} value={team.id}>{team.name} · {team.members?.length||0} чел.</option>)}</select></label>{teamAssignmentDraft.teamId&&<label>Основной исполнитель<select value={teamAssignmentDraft.leadUserId} onChange={e=>setTeamAssignmentDraft({...teamAssignmentDraft,leadUserId:e.target.value})}><option value="">Выберите основного исполнителя</option>{(ticketTeams.find((team:any)=>team.id===teamAssignmentDraft.teamId)?.members||[]).map((member:any)=><option key={member.id} value={member.id}>{member.fullName}</option>)}</select></label>}<button type="button" className="secondary-action" disabled={!teamAssignmentDraft.teamId||!teamAssignmentDraft.leadUserId} onClick={assignTicketTeam}>Назначить бригаду</button><small>Состав фиксируется для этой заявки. Каждый участник отдельно принимает или отклоняет приглашение. Отсутствующий сотрудник не блокирует остальных.</small></section>}
+      {ticketParticipants.length>0&&<section className="ticket-assignment ticket-participants"><h3>Участники заявки</h3>{ticketParticipants.map((participant:any)=><div className="ticket-participant-row" key={participant.id}><span><b>{participant.full_name}</b>{participant.is_lead&&<small>Основной исполнитель</small>}<small>{participant.assignment_status==="pending"?"Ожидает подтверждения":participant.assignment_status==="accepted"?"Участие подтверждено":participant.assignment_status==="declined"?"Отказался от участия":"Участие завершено"}</small></span>{participant.user_id===user.id&&participant.assignment_status==="pending"&&<span className="ticket-participant-actions"><button type="button" className="secondary-action" onClick={()=>respondTicketParticipation(participant,"accept")}>Принять</button><button type="button" className="secondary-action" onClick={()=>respondTicketParticipation(participant,"decline")}>Отказаться</button></span>}</div>)}</section>}
       <div className="ticket-detail-summary">{(user.role==="admin"||user.permissions?.["tickets.edit"])&&<button type="button" className="secondary-action" onClick={()=>{setEditingRecord({type:"ticket",id:selectedTicket.id});setForm({title:selectedTicket.title,description:selectedTicket.description||"",objectId:selectedTicket.object_id||"",priority:selectedTicket.priority||"normal",requesterName:selectedTicket.requester_name||"",requesterPhone:selectedTicket.requester_phone||"",responsibleContactId:selectedTicket.responsible_contact_id||"",serviceRequestTypeId:selectedTicket.service_request_type_id||"",departmentFolderId:selectedTicket.department_folder_id||"",locationText:selectedTicket.location_text||"",plannedAt:selectedTicket.planned_at?new Date(new Date(selectedTicket.planned_at).getTime()-new Date(selectedTicket.planned_at).getTimezoneOffset()*60000).toISOString().slice(0,16):"",deadlineAt:selectedTicket.deadline_at?new Date(new Date(selectedTicket.deadline_at).getTime()-new Date(selectedTicket.deadline_at).getTimezoneOffset()*60000).toISOString().slice(0,16):""});setModal("ticket");}}>Редактировать заявку</button>}<b>{selectedTicket.title}</b><p>{selectedTicket.description||"Описание не добавлено."}</p><span className={"status "+(statusTone[selectedTicket.status]||"gray")}>{statusNames[selectedTicket.status]||selectedTicket.status}</span><small>Исполнитель: {selectedTicket.assignee_name||"Не назначен"}</small>{(selectedTicket.service_direction_name||selectedTicket.service_request_type_name||selectedTicket.department_folder_name)&&<small>Направление: {selectedTicket.service_direction_name||"—"} · Вид обращения: {selectedTicket.service_request_type_name||"—"} · Подразделение: {selectedTicket.department_folder_name||"Общая очередь"}</small>}{selectedTicket.location_text&&<small>Место: {selectedTicket.location_text}</small>}{selectedTicket.source==="public"&&<div className="public-ticket-origin"><b>Источник:</b> Публичная форма по ссылке / QR-коду{selectedTicket.occurred_on&&<span> · Проблема возникла: {new Date(selectedTicket.occurred_on+"T00:00:00").toLocaleDateString("ru-RU")}</span>}{selectedTicket.reported_priority&&<span> · Срочность со слов заявителя: {selectedTicket.reported_priority==="high"?"Высокая":selectedTicket.reported_priority==="low"?"Низкая":"Средняя"}</span>}{selectedTicket.priority_review_status==="pending"&&<strong>Высокая срочность ожидает проверки диспетчером</strong>}{selectedTicket.reported_priority==="high"&&(selectedTicket.priority_review_status==="pending"||selectedTicket.priority_review_status==="confirmed"||selectedTicket.priority_review_status==="changed")&&(user.role==="admin"||user.permissions?.["tickets.edit"])&&<div className="priority-review-controls"><label>Подтверждённый приоритет<select value={priorityReviewDraft.priority} onChange={e=>setPriorityReviewDraft({...priorityReviewDraft,priority:e.target.value})}><option value="low">Низкий</option><option value="normal">Обычный</option><option value="high">Высокий</option><option value="critical">Аварийный</option></select></label><label>Причина решения<input value={priorityReviewDraft.reason} onChange={e=>setPriorityReviewDraft({...priorityReviewDraft,reason:e.target.value})} maxLength={1000} placeholder="Почему подтверждаете или меняете срочность"/></label><button type="button" className="secondary-action" disabled={priorityReviewDraft.reason.trim().length<2} onClick={reviewTicketPriority}>Подтвердить приоритет</button></div>}{(selectedTicket.priority_review_status==="confirmed"||selectedTicket.priority_review_status==="changed")&&<span>{selectedTicket.priority_review_status==="confirmed"?"Приоритет подтверждён диспетчером:":"Приоритет изменён диспетчером:"} {selectedTicket.priority==="critical"?"Аварийный":selectedTicket.priority==="high"?"Высокий":selectedTicket.priority==="low"?"Низкий":"Обычный"}{selectedTicket.priority_review_reason?" · "+selectedTicket.priority_review_reason:""}</span>}</div>}<div className="ticket-contact-details"><section><b>Ответственный за объект</b><span>{selectedTicket.responsible_name||"Не указан"}</span><span>{selectedTicket.responsible_phone||"Телефон не указан"}</span></section><section><b>Заявитель</b><span>{selectedTicket.requester_name||"Не указан"}</span><span>{selectedTicket.requester_phone||"Телефон не указан"}</span></section></div></div>
       <section className="ticket-reports"><h3>История распределения</h3>{ticketHistory.map(event=><article key={event.id}><b>{event.action==="ticket.created_public"?"Заявитель":event.actor_name||"Сотрудник"}</b><small>{new Date(event.created_at).toLocaleString("ru-RU")}</small><p>{event.action==="ticket.created"?"Создал заявку":event.action==="ticket.created_public"?"Поступила заявка через QR-код":event.action==="ticket.claimed"?"Самостоятельно принял свободную заявку":event.action==="ticket.transferred"?"Принял переданную заявку":event.action==="ticket.updated"?"Обновил параметры заявки":event.from_name?"Переназначил заявку с "+event.from_name+" на "+(event.to_name||"свободную заявку"):"Назначил исполнителя: "+(event.to_name||"не назначен")}</p></article>)}{ticketHistory.length===0&&<EmptyState text="История распределения пока пуста."/>}</section>
       {selectedTicket.non_completion_reason&&<p className="ticket-noncompletion-reason"><b>Причина невыполнения:</b> {selectedTicket.non_completion_reason}</p>}
