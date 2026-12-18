@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   resolveTicketWorkspace,
+  resolveWorkspaceScope,
   resolvePublicRequestWorkspace,
   isLegacyUnclassifiedWorkspace
 } from "../src/ticket-workspaces.js";
@@ -36,4 +37,31 @@ test("legacy unclassified workspace is explicit and never inferred", () => {
   assert.equal(isLegacyUnclassifiedWorkspace(undefined), true);
   assert.equal(isLegacyUnclassifiedWorkspace("internal"), false);
   assert.equal(isLegacyUnclassifiedWorkspace("external"), false);
+});
+
+test("workspace scope requires explicit selection for hybrid reads and writes", () => {
+  assert.deepEqual(
+    resolveWorkspaceScope({ operatingMode: "hybrid", requestedWorkspace: "internal" }),
+    { ok: true, workspace: "internal", requiresExplicitSelection: true }
+  );
+  assert.deepEqual(
+    resolveWorkspaceScope({ operatingMode: "hybrid", requestedWorkspace: "external" }),
+    { ok: true, workspace: "external", requiresExplicitSelection: true }
+  );
+  assert.equal(resolveWorkspaceScope({ operatingMode: "hybrid" }).error, "workspace_required");
+});
+
+test("workspace scope cannot be widened by a client-supplied disabled workspace", () => {
+  assert.equal(
+    resolveWorkspaceScope({ operatingMode: "internal", requestedWorkspace: "external" }).error,
+    "workspace_not_enabled"
+  );
+  assert.equal(
+    resolveWorkspaceScope({ operatingMode: "service_provider", requestedWorkspace: "internal" }).error,
+    "workspace_not_enabled"
+  );
+  assert.deepEqual(
+    resolveWorkspaceScope({ operatingMode: "internal" }),
+    { ok: true, workspace: "internal", requiresExplicitSelection: false }
+  );
 });
