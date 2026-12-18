@@ -631,7 +631,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       return res.status(409).json({ error: "Состав бригады можно назначить до начала выполнения заявки" });
     }
     const team = await client.query(
-      `SELECT t.id,t.name,tm.user_id
+      `SELECT t.id,t.name,tm.user_id,u.full_name
        FROM staff_teams t
        JOIN staff_team_members tm ON tm.team_id=t.id AND tm.organization_id=t.organization_id AND tm.removed_at IS NULL
        JOIN memberships m ON m.organization_id=tm.organization_id AND m.user_id=tm.user_id AND m.is_active=true
@@ -669,8 +669,14 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       [req.user.organization_id, teamMembers, ticket.object_id, ticket.planned_at, ticket.department_folder_id]
     );
     const eligibleById = new Map(eligible.rows.map(row => [row.user_id,row]));
-    const excluded = teamMembers.map(id => eligibleById.get(id)).filter(row => !row || row.absent || (row.availability_status === "unavailable"))
-      .map(row => ({ userId: row?.user_id || null, fullName: row?.full_name || "Сотрудник", reason: row?.absent ? "absence" : row?.availability_status === "unavailable" ? "unavailable" : "not_available" }));
+    const teamMemberById = new Map(team.rows.map(row => [row.user_id,row]));
+    const excluded = teamMembers.map(id => {
+      const row = eligibleById.get(id);
+      if (!row) return { userId: id, fullName: teamMemberById.get(id)?.full_name || "Сотрудник", reason: "no_access" };
+      if (row.absent) return { userId: id, fullName: row.full_name, reason: "absence" };
+      if (row.availability_status === "unavailable") return { userId: id, fullName: row.full_name, reason: "unavailable" };
+      return null;
+    }).filter(Boolean);
     const eligibleIds = teamMembers.filter(id => eligibleById.has(id) && !excluded.some(item => item.userId === id));
     if (eligibleIds.length === 0) {
       await client.query("ROLLBACK");
