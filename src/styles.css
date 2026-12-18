@@ -3286,7 +3286,11 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   color:var(--sf-accent);
 }
 /* Semantic status colors are deliberately retained and made consistent. */
-.status.blue,.contract-status.status-active{
+.status.blue{
+  background:var(--sf-info-soft);
+  color:var(--sf-info);
+}
+.contract-status.status-active{
   background:var(--sf-success-soft);
   color:var(--sf-success);
 }
