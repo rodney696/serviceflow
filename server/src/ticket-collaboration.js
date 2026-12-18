@@ -37,14 +37,22 @@ async function canReadCollaborativeTicket(db, req, ticketId) {
 
 async function notifyAbsenceScheduleConflicts(client,{organizationId,userId,startsOn,endsOn,absenceId}){
   const result=await client.query(
-    `SELECT count(*)::int AS count,
-       COALESCE(string_agg('#'||number::text,', ' ORDER BY number),'') AS ticket_numbers,
+    `SELECT count(DISTINCT t.id)::int AS count,
+       COALESCE(string_agg(DISTINCT '#'||t.number::text,', ' ORDER BY '#'||t.number::text),'') AS ticket_numbers,
        COALESCE((SELECT full_name FROM users WHERE id=$2),'Сотрудник') AS employee_name
-     FROM tickets
-     WHERE organization_id=$1 AND assignee_id=$2
-       AND status NOT IN ('completed','cancelled')
-       AND planned_at IS NOT NULL
-       AND planned_at::date BETWEEN $3::date AND $4::date`,
+     FROM tickets t
+     WHERE t.organization_id=$1
+       AND t.status NOT IN ('completed','cancelled')
+       AND t.planned_at IS NOT NULL
+       AND t.planned_at::date BETWEEN $3::date AND $4::date
+       AND (
+         t.assignee_id=$2
+         OR EXISTS (
+           SELECT 1 FROM ticket_assignees ta
+           WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id
+             AND ta.user_id=$2 AND ta.assignment_status='accepted'
+         )
+       )`,
     [organizationId,userId,startsOn,endsOn]
   );
   const conflict=result.rows[0];
