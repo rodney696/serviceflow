@@ -604,10 +604,19 @@ router.get("/tickets/:id/participants", requireAuth, requirePermission("tickets.
 
 router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tickets.assign"), async (req, res) => {
   const parsed = z.object({
-    teamId: z.string().uuid(),
+    teamId: z.string().uuid().optional(),
+    teamName: z.string().trim().min(2).max(100).optional(),
+    memberIds: z.array(z.string().uuid()).min(2).max(100).optional(),
     leadUserId: z.string().uuid()
-  }).strict().safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Выберите бригаду и основного исполнителя" });
+  }).strict().superRefine((value, context) => {
+    if (value.teamId && (value.teamName !== undefined || value.memberIds !== undefined)) {
+      context.addIssue({ code: "custom", message: "Выберите постоянную или временную бригаду" });
+    }
+    if (!value.teamId && (!value.teamName || !value.memberIds || new Set(value.memberIds).size !== value.memberIds.length)) {
+      context.addIssue({ code: "custom", message: "Для временной бригады укажите название и уникальный список участников" });
+    }
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите постоянную бригаду или задайте название и состав временной, затем укажите основного исполнителя" });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -630,21 +639,41 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       await client.query("ROLLBACK");
       return res.status(409).json({ error: "Состав бригады можно назначить до начала выполнения заявки" });
     }
-    const team = await client.query(
-      `SELECT t.id,t.name,tm.user_id,u.full_name
-       FROM staff_teams t
-       JOIN staff_team_members tm ON tm.team_id=t.id AND tm.organization_id=t.organization_id AND tm.removed_at IS NULL
-       JOIN memberships m ON m.organization_id=tm.organization_id AND m.user_id=tm.user_id AND m.is_active=true
-       JOIN users u ON u.id=tm.user_id AND u.is_active=true
-       WHERE t.id=$1 AND t.organization_id=$2 AND t.is_active=true
-       ORDER BY tm.added_at,u.full_name`,
-      [parsed.data.teamId, req.user.organization_id]
-    );
-    if (!team.rowCount) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ error: "Активная бригада с участниками не найдена" });
+    let teamId = parsed.data.teamId || null;
+    let teamName = parsed.data.teamName || "";
+    let teamMemberRows = [];
+    if (teamId) {
+      const team = await client.query(
+        `SELECT t.id,t.name,tm.user_id,u.full_name
+         FROM staff_teams t
+         JOIN staff_team_members tm ON tm.team_id=t.id AND tm.organization_id=t.organization_id AND tm.removed_at IS NULL
+         JOIN memberships m ON m.organization_id=tm.organization_id AND m.user_id=tm.user_id AND m.is_active=true
+         JOIN users u ON u.id=tm.user_id AND u.is_active=true
+         WHERE t.id=$1 AND t.organization_id=$2 AND t.is_active=true
+         ORDER BY tm.added_at,u.full_name`,
+        [teamId, req.user.organization_id]
+      );
+      if (!team.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "Активная бригада с участниками не найдена" });
+      }
+      teamName = team.rows[0].name;
+      teamMemberRows = team.rows;
+    } else {
+      const members = await client.query(
+        `SELECT m.user_id,u.full_name
+         FROM memberships m JOIN users u ON u.id=m.user_id
+         WHERE m.organization_id=$1 AND m.user_id=ANY($2::uuid[]) AND m.is_active=true AND u.is_active=true
+         ORDER BY u.full_name`,
+        [req.user.organization_id, parsed.data.memberIds]
+      );
+      if (members.rowCount !== parsed.data.memberIds.length) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Во временную бригаду можно добавить только активных сотрудников своей организации" });
+      }
+      teamMemberRows = members.rows;
     }
-    const teamMembers = [...new Set(team.rows.map(row => row.user_id))];
+    const teamMembers = [...new Set(teamMemberRows.map(row => row.user_id))];
     if (!teamMembers.includes(parsed.data.leadUserId)) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Основной исполнитель должен входить в выбранную бригаду" });
@@ -669,7 +698,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       [req.user.organization_id, teamMembers, ticket.object_id, ticket.planned_at, ticket.department_folder_id]
     );
     const eligibleById = new Map(eligible.rows.map(row => [row.user_id,row]));
-    const teamMemberById = new Map(team.rows.map(row => [row.user_id,row]));
+    const teamMemberById = new Map(teamMemberRows.map(row => [row.user_id,row]));
     const excluded = teamMembers.map(id => {
       const row = eligibleById.get(id);
       if (!row) return { userId: id, fullName: teamMemberById.get(id)?.full_name || "Сотрудник", reason: "no_access" };
@@ -699,13 +728,13 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
        (organization_id,ticket_id,user_id,team_id,team_name_snapshot,assignment_source,assignment_status,is_lead,assigned_by)
        SELECT $1,$2,member_id,$3,$4,'team','pending',member_id=$5,$6
        FROM unnest($7::uuid[]) AS member_id`,
-      [req.user.organization_id, req.params.id, parsed.data.teamId, team.rows[0].name, effectiveLeadUserId, req.user.id, eligibleIds]
+      [req.user.organization_id, req.params.id, teamId, teamName, effectiveLeadUserId, req.user.id, eligibleIds]
     );
     await client.query(
       `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
        VALUES($1,$2,'ticket.team_assigned','ticket',$3,$4)`,
       [req.user.organization_id, req.user.id, req.params.id,
-       JSON.stringify({ teamId: parsed.data.teamId, teamName: team.rows[0].name, leadUserId: effectiveLeadUserId, requestedLeadUserId: parsed.data.leadUserId, leadReassigned, participantIds: eligibleIds, excluded })]
+       JSON.stringify({ teamId, teamName, temporary: !teamId, leadUserId: effectiveLeadUserId, requestedLeadUserId: parsed.data.leadUserId, leadReassigned, participantIds: eligibleIds, excluded })]
     );
     await client.query(
       `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
