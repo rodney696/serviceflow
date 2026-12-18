@@ -37,7 +37,6 @@ export function resolveTicketWorkspace({ operatingMode, requestedWorkspace } = {
   return { ok: true, workspace: requestedWorkspace };
 }
 
-/** Public QR intake is always part of external service. */
 /**
  * Resolve the mandatory scope for ticket reads and writes.
  * Hybrid organizations must supply an explicit workspace on every scoped
