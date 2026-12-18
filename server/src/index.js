@@ -674,8 +674,8 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
     priority:z.enum(["low","normal","high","critical"]).optional(),
     plannedAt:z.string().datetime().optional().nullable(),
     deadlineAt:z.string().datetime().optional().nullable(),
-    requesterName:z.string().trim().min(2).max(120).optional(),
-    requesterPhone:z.string().trim().max(50).optional(),
+    requesterName:z.string().trim().min(2).max(120),
+    requesterPhone:z.string().trim().min(5).max(50),
     responsibleContactId:z.string().uuid().nullable().optional(),
     serviceRequestTypeId:z.string().uuid().nullable().optional(),
     departmentFolderId:z.string().uuid().nullable().optional()
