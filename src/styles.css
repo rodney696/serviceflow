@@ -2915,3 +2915,45 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
  .theme-setting-row{align-items:flex-start;flex-direction:column}.theme-setting-row select{width:100%}
  .primary-action,.secondary-action{min-height:42px}
 }
+
+/* Brigade UI follows the shared light/dark theme tokens. */
+.team-editor-card{
+  border-color:var(--sf-border);
+  background:var(--sf-surface);
+  color:var(--sf-text);
+  box-shadow:var(--sf-shadow-sm);
+}
+.team-card-description{color:var(--sf-muted)}
+.team-card-members span{
+  background:var(--sf-surface-muted);
+  color:var(--sf-text);
+}
+.team-settings-modal .team-settings-group{
+  border-color:var(--sf-border);
+  background:var(--sf-surface);
+}
+.team-settings-modal .team-settings-group>summary{color:var(--sf-text)}
+.team-settings-modal .team-settings-group>summary span,
+.team-settings-modal .team-settings-group>p,
+.team-settings-modal .modal-head p{color:var(--sf-muted)}
+.team-settings-modal .team-history-row{border-color:var(--sf-border)}
+.team-settings-modal .team-history-row span,
+.team-settings-modal .team-history-row small{color:var(--sf-muted)}
+.team-settings-modal .team-settings-fields>label{color:var(--sf-text)}
+.team-settings-modal .team-settings-fields textarea{
+  border-color:var(--sf-border);
+  background:var(--sf-input);
+  color:var(--sf-text);
+}
+.team-settings-button{
+  background:var(--sf-accent)!important;
+  color:var(--sf-on-accent, #fff)!important;
+  box-shadow:none;
+}
+.team-settings-button:hover{background:var(--sf-accent-hover, var(--sf-accent))!important}
+.team-settings-actions .danger{border-color:var(--sf-border);color:var(--sf-danger)}
+@media(max-width:600px){
+  .team-settings-modal{padding:14px}
+  .team-settings-actions button{min-width:0}
+}
+
