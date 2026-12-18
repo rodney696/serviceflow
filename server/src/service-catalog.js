@@ -33,6 +33,16 @@ async function validateFolders(db, organizationId, folderIds) {
   return result.rowCount === folderIds.length;
 }
 
+router.get("/services/teams", requireAuth, requirePermission("services.manage"), async (req, res) => {
+  const result = await query(
+    `SELECT id,name FROM staff_teams
+     WHERE organization_id=$1 AND is_active=true
+     ORDER BY lower(name)`,
+    [req.user.organization_id]
+  );
+  res.json({ items: result.rows });
+});
+
 router.get("/services/catalog", requireAuth, async (req, res) => {
   const includeInactive = req.query.includeInactive === "1" &&
     (req.user.role === "admin" || req.user.permissions?.["services.manage"] === true);
