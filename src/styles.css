@@ -3049,3 +3049,95 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
 }
 :root[data-theme="dark"] .auth-card label{color:var(--sf-text-2)}
 :root[data-theme="dark"] .auth-foot{color:var(--sf-muted)}
+
+/* Ticket and record forms: consistent controls, readable hints and autocomplete in both themes. */
+.modal{
+  display:grid;
+  gap:14px;
+  max-height:min(90vh,900px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.modal-head{margin:0 0 2px;padding-bottom:13px;border-bottom:1px solid var(--sf-border)}
+.modal-head h2{color:var(--sf-text);font-size:18px;line-height:1.3}
+.modal-head>button{
+  display:grid;place-items:center;
+  width:36px;height:36px;flex:0 0 36px;
+  border:1px solid var(--sf-border);border-radius:10px;
+  background:var(--sf-raised);color:var(--sf-text-2);
+}
+.modal-head>button:hover{background:var(--sf-muted-surface);color:var(--sf-accent)}
+.modal label,.auth-card label{color:var(--sf-text-2);font-size:12px;line-height:1.4}
+.modal input,.modal select,.modal textarea,.auth-card input{
+  min-height:42px;
+  border:1px solid var(--sf-border-strong);
+  border-radius:10px;
+  padding:10px 12px;
+  background:var(--sf-raised);
+  color:var(--sf-text);
+  font-size:13px;
+  line-height:1.4;
+}
+.modal textarea{min-height:92px;resize:vertical}
+.modal input::placeholder,.modal textarea::placeholder,.auth-card input::placeholder{
+  color:var(--sf-muted);opacity:1;
+}
+.modal input:disabled,.modal select:disabled,.modal textarea:disabled{
+  background:var(--sf-muted-surface);color:var(--sf-muted);cursor:not-allowed;
+}
+.modal label>small,.modal .modal-hint{
+  color:var(--sf-muted);
+  font-size:11px;
+  font-weight:400;
+  line-height:1.5;
+}
+.modal .form-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.modal fieldset{
+  min-width:0;margin:0;padding:13px;
+  border:1px solid var(--sf-border);border-radius:12px;
+  background:var(--sf-muted-surface);
+}
+.modal fieldset>legend{padding:0 6px;color:var(--sf-text);font-size:12px;font-weight:700}
+.modal .permission-option{color:var(--sf-text-2)}
+.modal .permission-option small{color:var(--sf-muted)}
+.modal .primary-action{
+  width:100%;min-height:44px;height:auto;margin:2px 0 0;
+  justify-content:center;border-radius:10px;
+  background:var(--sf-accent);border:1px solid var(--sf-accent);
+  color:var(--sf-accent-contrast);font-size:13px;
+}
+.modal .primary-action:hover{background:var(--sf-accent-hover);border-color:var(--sf-accent-hover)}
+.modal .primary-action:disabled{opacity:.55;cursor:not-allowed}
+.sf-autocomplete{position:relative;width:100%;min-width:0}
+.sf-autocomplete>input,.sf-autocomplete>textarea{width:100%}
+.sf-autocomplete-list{
+  position:absolute;z-index:30;top:calc(100% + 5px);left:0;right:0;
+  display:grid;max-height:240px;overflow:auto;
+  padding:5px;border:1px solid var(--sf-border);
+  border-radius:11px;background:var(--sf-raised);
+  box-shadow:var(--sf-shadow-lg);
+}
+.sf-autocomplete-option{
+  display:grid;gap:3px;width:100%;min-width:0;
+  padding:10px 11px;border:0;border-radius:7px;
+  background:transparent;color:var(--sf-text);
+  text-align:left;font-size:12px;line-height:1.4;
+}
+.sf-autocomplete-option:hover,.sf-autocomplete-option.is-active{
+  background:var(--sf-accent-soft);color:var(--sf-text);
+}
+.sf-autocomplete-option small{color:var(--sf-muted);font-size:10px}
+@media(max-width:600px){
+  .modal-backdrop{place-items:end center;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  .modal{width:100%;max-height:calc(94dvh - env(safe-area-inset-top));padding:17px;border-radius:18px}
+  .modal .form-two{grid-template-columns:minmax(0,1fr)}
+  .modal label,.auth-card label{font-size:13px}
+  .modal input,.modal select,.modal textarea{font-size:16px;min-height:46px}
+  .modal textarea{min-height:104px}
+  .modal .primary-action{min-height:48px}
+}
+:root[data-theme="dark"] .modal label,
+:root[data-theme="dark"] .modal .permission-option{color:var(--sf-text-2)}
+:root[data-theme="dark"] .modal fieldset{background:var(--sf-muted-surface);border-color:var(--sf-border)}
+:root[data-theme="dark"] .sf-autocomplete-list{background:var(--sf-raised);border-color:var(--sf-border)}
+
