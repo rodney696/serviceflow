@@ -526,7 +526,7 @@ router.post("/team/absences/:id/cancel", requireAuth, async (req, res) => {
   const result=await query(
     `UPDATE staff_absences SET status='cancelled',updated_at=now()
      WHERE id=$1 AND organization_id=$2 AND status IN ('pending','approved')
-       AND ((user_id=$3 AND status='pending') OR $4::boolean)
+       AND (user_id=$3 OR $4::boolean)
      RETURNING id,user_id`,
     [req.params.id,req.user.organization_id,req.user.id,managesOthers]
   );
