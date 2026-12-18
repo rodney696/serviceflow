@@ -3148,3 +3148,26 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
 :root[data-theme="dark"] .modal fieldset{background:var(--sf-muted-surface);border-color:var(--sf-border)}
 :root[data-theme="dark"] .sf-autocomplete-list{background:var(--sf-raised);border-color:var(--sf-border)}
 
+/* Desktop Control Center: optional compact navigation rail. */
+.sidebar-collapse-toggle{
+  display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;
+  margin-left:auto;border:1px solid var(--sf-border);border-radius:9px;
+  background:var(--sf-muted-surface);color:var(--sf-text-2);
+}
+.sidebar-collapse-toggle:hover{background:var(--sf-accent-soft);color:var(--sf-accent);border-color:var(--sf-border-strong)}
+@media(max-width:850px){.sidebar-collapse-toggle{display:none!important}}
+@media(min-width:851px){
+  .app-shell.sidebar-collapsed .sidebar{width:76px;padding:20px 10px}
+  .app-shell.sidebar-collapsed .main-area{margin-left:76px;width:calc(100% - 76px)}
+  .app-shell.sidebar-collapsed .brand{justify-content:center;padding:0 0 22px}
+  .app-shell.sidebar-collapsed .brand>div:not(.brand-mark),
+  .app-shell.sidebar-collapsed .workspace,
+  .app-shell.sidebar-collapsed .nav-group-title,
+  .app-shell.sidebar-collapsed .nav-item>span,
+  .app-shell.sidebar-collapsed .nav-item>em,
+  .app-shell.sidebar-collapsed .sidebar-bottom .profile>div:not(.avatar){display:none!important}
+  .app-shell.sidebar-collapsed .nav-item{justify-content:center;padding:0;width:54px;margin-inline:auto}
+  .app-shell.sidebar-collapsed .sidebar nav{gap:7px}
+  .app-shell.sidebar-collapsed .sidebar-bottom{padding:10px 4px}
+  .app-shell.sidebar-collapsed .sidebar-collapse-toggle{margin:12px auto 0}
+}
