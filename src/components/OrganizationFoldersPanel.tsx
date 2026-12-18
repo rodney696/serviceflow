@@ -121,7 +121,7 @@ export default function OrganizationFoldersPanel({token,employees,canManage}:Pro
         <label>Описание<input maxLength={500} value={description} onChange={event=>setDescription(event.target.value)} placeholder="Необязательно"/></label>
       </div>
       <fieldset className="team-member-picker"><legend>Сотрудники подразделения</legend>
-        {employees.filter(employee=>employee.is_active!==false).map(employee=><label key={employee.id}><input type="checkbox" checked={memberIds.includes(employee.id)} onChange={event=>setMemberIds(current=>event.target.checked?[...current,employee.id]:current.filter(id=>id!==employee.id))}/>{employee.full_name}</label>)}
+        {employees.filter(employee=>employee.is_active!==false).map(employee=><label key={employee.id}><input type="checkbox" checked={memberIds.includes(employee.id)} onChange={event=>{if(event.target.checked)setMemberIds(current=>current.includes(employee.id)?current:[...current,employee.id]);else{setMemberIds(current=>current.filter(id=>id!==employee.id));if(managerId===employee.id)setManagerId("");}}}/>{employee.full_name}</label>)}
         {employees.filter(employee=>employee.is_active!==false).length===0&&<small>Сначала добавьте сотрудников.</small>}
       </fieldset>
       {error&&<p className="form-error">{error}</p>}
