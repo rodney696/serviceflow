@@ -2032,13 +2032,14 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, asy
     ):null;
     if(!canEditDeadline&&!isLead&&!participant?.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"Плановый выезд может менять только назначенный участник заявки"});}
     if(["completed","cancelled"].includes(ticket.status)){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя менять план завершённой или отменённой заявки"});}
-    if(!canEditDeadline&&plannedAt){
+    const absenceCheckUserId=canEditDeadline&&!isLead?ticket.assignee_id:req.user.id;
+    if(absenceCheckUserId&&plannedAt){
       const absence=await client.query(
         `SELECT id FROM staff_absences
          WHERE organization_id=$1 AND user_id=$2 AND status='approved'
            AND $3::date BETWEEN starts_on AND ends_on
          LIMIT 1 FOR UPDATE`,
-        [req.user.organization_id,req.user.id,plannedAt]
+        [req.user.organization_id,absenceCheckUserId,plannedAt]
       );
       if(absence.rowCount){
         await client.query("ROLLBACK");
