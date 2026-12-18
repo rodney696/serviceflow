@@ -750,6 +750,10 @@ try{
   const workerOneParticipants=await call("/tickets/"+teamTicket.id+"/participants",{token:workerOne.token});
   assert.equal(workerOneParticipants.items.length,2,"invited employee can view the ticket participant list");
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerTwo.token,expected:404,body:{decision:"accept"}});
+  await call("/tickets/"+teamTicket.id+"/employee-status",{method:"PATCH",token:workerTwo.token,expected:403,body:{status:"in_progress"}});
+  await call("/tickets/"+teamTicket.id+"/reports",{method:"POST",token:workerTwo.token,expected:403,body:{
+    findings:"Pending participant must not report",workDone:"This report must be rejected",resolutionType:"not_resolved"
+  }});
   const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
   assert.ok(workerTwoTickets.items.some(item=>item.id===teamTicket.id),"pending team participants can see their assigned ticket");
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"accept"}});
@@ -758,9 +762,10 @@ try{
   assert.equal(ticketAfterTeamAccept.items.find(item=>item.id===teamTicket.id).assignee_id,workerOne.user.id,"lead acceptance assigns the ticket's primary executor");
   const workerTwoWorkload=await call("/team/workload",{token:workerTwo.token});
   assert.equal(workerTwoWorkload.items.find(item=>item.id===workerTwo.user.id).active,1,"accepted additional participant is included in individual active workload");
-  await call("/tickets/"+teamTicket.id+"/schedule",{method:"PATCH",token:workerTwo.token,body:{
-    plannedAt:new Date(Date.now()+2*86400000).toISOString(),deadlineAt:null
+  const teamMemberSchedule=await call("/tickets/"+teamTicket.id+"/schedule",{method:"PATCH",token:workerTwo.token,body:{
+    plannedAt:new Date(Date.now()+2*86400000).toISOString(),deadlineAt:new Date(Date.now()+30*86400000).toISOString()
   }});
+  assert.equal(teamMemberSchedule.deadline_at,null,"an accepted team member may schedule a visit but cannot change the deadline");
   await call("/tickets/"+teamTicket.id+"/reports",{method:"POST",token:workerTwo.token,expected:201,body:{
     findings:"Team member inspection",workDone:"Checked the equipment and documented findings",resolutionType:"not_resolved"
   }});
