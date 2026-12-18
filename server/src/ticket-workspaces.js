@@ -38,6 +38,19 @@ export function resolveTicketWorkspace({ operatingMode, requestedWorkspace } = {
 }
 
 /** Public QR intake is always part of external service. */
+/**
+ * Resolve the mandatory scope for ticket reads and writes.
+ * Hybrid organizations must supply an explicit workspace on every scoped
+ * request. Single-workspace organizations cannot use a query parameter to
+ * reach the disabled workspace.
+ */
+export function resolveWorkspaceScope({ operatingMode, requestedWorkspace } = {}) {
+  const resolved = resolveTicketWorkspace({ operatingMode, requestedWorkspace });
+  if (!resolved.ok) return resolved;
+  return { ...resolved, requiresExplicitSelection: operatingMode === "hybrid" };
+}
+
+/** Public QR intake is always part of external service. */
 export function resolvePublicRequestWorkspace() {
   return "external";
 }
