@@ -758,6 +758,16 @@ try{
   assert.equal(ticketAfterTeamAccept.items.find(item=>item.id===teamTicket.id).assignee_id,workerOne.user.id,"lead acceptance assigns the ticket's primary executor");
   const workerTwoWorkload=await call("/team/workload",{token:workerTwo.token});
   assert.equal(workerTwoWorkload.items.find(item=>item.id===workerTwo.user.id).active,1,"accepted additional participant is included in individual active workload");
+  await call("/tickets/"+teamTicket.id+"/schedule",{method:"PATCH",token:workerTwo.token,body:{
+    plannedAt:new Date(Date.now()+2*86400000).toISOString(),deadlineAt:null
+  }});
+  await call("/tickets/"+teamTicket.id+"/reports",{method:"POST",token:workerTwo.token,expected:201,body:{
+    findings:"Team member inspection",workDone:"Checked the equipment and documented findings",resolutionType:"not_resolved"
+  }});
+  const teamMemberReports=await call("/tickets/"+teamTicket.id+"/reports",{token:workerTwo.token});
+  assert.ok(teamMemberReports.items.some(report=>report.author_name==="CI Worker Two"),"accepted team member can add an individual work report");
+  await call("/tickets/"+teamTicket.id+"/employee-status",{method:"PATCH",token:workerTwo.token,expected:403,body:{status:"completed"}});
+  await call("/tickets/"+teamTicket.id+"/employee-status",{method:"PATCH",token:workerTwo.token,body:{status:"in_progress"}});
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,expected:409,body:{decision:"accept"}});
   await call("/tickets/"+teamTicket.id+"/team-assignment",{method:"POST",token:workerOne.token,expected:403,body:{
     teamId:serviceTeam.id,leadUserId:workerOne.user.id
