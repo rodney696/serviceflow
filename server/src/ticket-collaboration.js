@@ -523,19 +523,35 @@ router.post("/team/absences/:id/review", requireAuth, async (req, res) => {
 
 router.post("/team/absences/:id/cancel", requireAuth, async (req, res) => {
   const managesOthers=req.user.role==="admin"||req.user.permissions?.["team.availability.manage"]===true;
-  const result=await query(
-    `UPDATE staff_absences SET status='cancelled',updated_at=now()
-     WHERE id=$1 AND organization_id=$2 AND status IN ('pending','approved')
-       AND (user_id=$3 OR $4::boolean)
-     RETURNING id,user_id`,
-    [req.params.id,req.user.organization_id,req.user.id,managesOthers]
-  );
-  if(!result.rowCount)return res.status(404).json({error:"Активный запрос не найден или недоступен"});
-  await query(
-    "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'staff.absence_cancelled','staff_absence',$3,'{}')",
-    [req.user.organization_id,req.user.id,result.rows[0].id]
-  );
-  res.json({cancelled:true});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const current=await client.query(
+      "SELECT id,user_id,status FROM staff_absences WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+      [req.params.id,req.user.organization_id]
+    );
+    if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Активный запрос не найден или недоступен"});}
+    const absence=current.rows[0];
+    if(absence.user_id!==req.user.id&&!managesOthers){
+      await client.query("ROLLBACK");
+      return res.status(404).json({error:"Активный запрос не найден или недоступен"});
+    }
+    if(!["pending","approved"].includes(absence.status)){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Это отсутствие уже обработано"});
+    }
+    await client.query(
+      "UPDATE staff_absences SET status='cancelled',updated_at=now() WHERE id=$1 AND organization_id=$2",
+      [absence.id,req.user.organization_id]
+    );
+    await client.query(
+      "INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'staff.absence_cancelled','staff_absence',$3,$4)",
+      [req.user.organization_id,req.user.id,absence.id,JSON.stringify({userId:absence.user_id,previousStatus:absence.status})]
+    );
+    await client.query("COMMIT");
+    res.json({cancelled:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{client.release();}
 });
 
 export default router;
