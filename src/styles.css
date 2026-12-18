@@ -3163,10 +3163,10 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   .app-shell.sidebar-collapsed .brand>div:not(.brand-mark),
   .app-shell.sidebar-collapsed .workspace,
   .app-shell.sidebar-collapsed .nav-group-title,
-  .app-shell.sidebar-collapsed .nav-item>span,
   .app-shell.sidebar-collapsed .nav-item>em,
   .app-shell.sidebar-collapsed .sidebar-bottom .profile>div:not(.avatar){display:none!important}
   .app-shell.sidebar-collapsed .nav-item{justify-content:center;padding:0;width:54px;margin-inline:auto}
+  .app-shell.sidebar-collapsed .nav-item>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   .app-shell.sidebar-collapsed .sidebar nav{gap:7px}
   .app-shell.sidebar-collapsed .sidebar-bottom{padding:10px 4px}
   .app-shell.sidebar-collapsed .sidebar-collapse-toggle{margin:12px auto 0}
