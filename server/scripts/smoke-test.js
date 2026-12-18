@@ -782,6 +782,12 @@ try{
   }});
   assert.equal(temporaryTeamAssignment.items.length,2,"temporary team assignment includes selected active employees");
   assert.ok(temporaryTeamAssignment.items.every(item=>item.team_id===null&&item.team_name_snapshot==="CI Temporary Crew"),"temporary team name is snapshotted without creating a permanent team");
+  await call("/tickets/"+temporaryTeamTicket.id+"/participants/"+temporaryTeamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
+  const beforeDesignatedLeadAccepts=await call("/tickets/"+temporaryTeamTicket.id,{token:login.token});
+  assert.equal(beforeDesignatedLeadAccepts.assignee_id,null,"an early acceptance by another member does not replace the still-pending designated lead");
+  await call("/tickets/"+temporaryTeamTicket.id+"/participants/"+temporaryTeamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"accept"}});
+  const afterDesignatedLeadAccepts=await call("/tickets/"+temporaryTeamTicket.id,{token:login.token});
+  assert.equal(afterDesignatedLeadAccepts.assignee_id,workerOne.user.id,"the designated lead can accept after another participant has already accepted");
   await call("/tickets/"+temporaryTeamTicket.id+"/team-assignment",{method:"POST",token:login.token,expected:400,body:{
     teamName:"CI Invalid Crew",memberIds:[workerOne.user.id,workerOne.user.id],leadUserId:workerOne.user.id
   }});
