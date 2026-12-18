@@ -629,7 +629,7 @@ try{
   const activeTeams=await call("/team/teams",{token:login.token});
   assert.equal(activeTeams.items.some(team=>team.id===createdTeam.id),false,"archived teams are hidden from the active list");
   const archivedTeams=await call("/team/teams?includeInactive=1",{token:login.token});
-  assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.is_active,false,"admin can inspect archived teams without deleting their history");
+  assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.isActive,false,"admin can inspect archived teams without deleting their history");
 
   const rootFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
     name:"CI Operations",description:"Top-level organization folder",memberIds:[workerOne.user.id],managerId:workerOne.user.id
@@ -652,9 +652,9 @@ try{
   const cycleTree=await call("/organization/folders",{token:login.token});
   const cycleAState=cycleTree.items.find(folder=>folder.id===cycleFolderA.id);
   const cycleBState=cycleTree.items.find(folder=>folder.id===cycleFolderB.id);
-  assert.ok(cycleAState.parent_id===cycleFolderB.id||cycleBState.parent_id===cycleFolderA.id,"exactly one concurrent move is applied");
-  const cycleChild=cycleAState.parent_id?cycleFolderA:cycleFolderB;
-  const cycleParent=cycleAState.parent_id?cycleFolderB:cycleFolderA;
+  assert.ok(cycleAState.parentId===cycleFolderB.id||cycleBState.parentId===cycleFolderA.id,"exactly one concurrent move is applied");
+  const cycleChild=cycleAState.parentId?cycleFolderA:cycleFolderB;
+  const cycleParent=cycleAState.parentId?cycleFolderB:cycleFolderA;
   await call("/organization/folders/"+cycleChild.id,{method:"DELETE",token:login.token});
   await call("/organization/folders/"+cycleParent.id,{method:"DELETE",token:login.token});
   await call("/organization/folders",{method:"POST",token:login.token,expected:409,body:{
