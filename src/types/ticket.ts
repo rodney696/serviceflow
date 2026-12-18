@@ -29,5 +29,6 @@ export type Ticket = {
   responsible_phone?:string;
   assignee_name?:string;
   assignee_id?:string;
+  default_team_id?:string|null;
   created_at:string;
 };
