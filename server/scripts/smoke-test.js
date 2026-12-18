@@ -925,7 +925,7 @@ try{
   }});
   await call(`/tickets/${conflictTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
   await call(`/tickets/${conflictTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
-  await call(`/tickets/${ticketAfterLeadDecline.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
+  await call(`/tickets/${teamTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
   const createdFutureAbsence=await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
     targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
   }});
