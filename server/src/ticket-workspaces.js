@@ -1,0 +1,51 @@
+const WORKSPACES = Object.freeze(["internal", "external"]);
+const OPERATING_MODES = Object.freeze(["internal", "service_provider", "hybrid"]);
+
+/**
+ * Resolve the workspace for a new staff-created ticket.
+ *
+ * Single-workspace organizations can omit the field. Hybrid organizations
+ * must choose explicitly; silently inferring from an object/customer is unsafe.
+ */
+export function resolveTicketWorkspace({ operatingMode, requestedWorkspace } = {}) {
+  if (!OPERATING_MODES.includes(operatingMode)) {
+    return { ok: false, error: "unsupported_operating_mode" };
+  }
+
+  if (requestedWorkspace !== undefined && requestedWorkspace !== null && !WORKSPACES.includes(requestedWorkspace)) {
+    return { ok: false, error: "invalid_workspace" };
+  }
+
+  if (operatingMode === "internal") {
+    if (requestedWorkspace && requestedWorkspace !== "internal") {
+      return { ok: false, error: "workspace_not_enabled" };
+    }
+    return { ok: true, workspace: "internal" };
+  }
+
+  if (operatingMode === "service_provider") {
+    if (requestedWorkspace && requestedWorkspace !== "external") {
+      return { ok: false, error: "workspace_not_enabled" };
+    }
+    return { ok: true, workspace: "external" };
+  }
+
+  if (!requestedWorkspace) {
+    return { ok: false, error: "workspace_required" };
+  }
+
+  return { ok: true, workspace: requestedWorkspace };
+}
+
+/** Public QR intake is always part of external service. */
+export function resolvePublicRequestWorkspace() {
+  return "external";
+}
+
+/**
+ * Legacy hybrid tickets are deliberately left unclassified by migration.
+ * Callers must not guess their workspace from object/customer relationships.
+ */
+export function isLegacyUnclassifiedWorkspace(value) {
+  return value === null || value === undefined;
+}
