@@ -742,6 +742,13 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
        FROM unnest($4::uuid[]) AS member_id`,
       [req.user.organization_id, `Заявка #${ticket.number}: ${ticket.title}. Подтвердите участие.`, req.params.id, eligibleIds]
     );
+    if (ticket.assignee_id && !eligibleIds.includes(ticket.assignee_id)) {
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+         VALUES($1,$2,'Изменён состав исполнителей заявки',$3,'ticket',$4,'ticket_reassigned')`,
+        [req.user.organization_id, ticket.assignee_id, `Заявка #${ticket.number} передана бригаде «${teamName}».`, req.params.id]
+      );
+    }
     const participants = await client.query(
       `SELECT ta.id,ta.user_id,ta.assignment_status,ta.is_lead,ta.team_name_snapshot,u.full_name
        FROM ticket_assignees ta JOIN users u ON u.id=ta.user_id
