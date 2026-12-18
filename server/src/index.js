@@ -124,6 +124,7 @@ async function requireTicketVisibility(req,res,next){
     `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
      AND (
        $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
+       OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=$4 AND ta.assignment_status IN ('pending','accepted'))
        OR (t.status='new' AND t.assignee_id IS NULL AND (
          t.department_folder_id IS NULL
          OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
@@ -617,6 +618,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      LEFT JOIN organization_folders department ON department.id=t.department_folder_id AND department.organization_id=t.organization_id
      WHERE t.organization_id=$1 AND (
        $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
+       OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=$2 AND ta.assignment_status IN ('pending','accepted'))
        OR (t.status='new' AND t.assignee_id IS NULL AND (
          t.department_folder_id IS NULL
          OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
