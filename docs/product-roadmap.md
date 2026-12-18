@@ -47,7 +47,11 @@ organizational departments.
 | 16 | Installation, updates and portability | Installer, self-hosted deployment, HTTPS, backup/restore, data transfer and upgrades | Not re-estimated |
 | 17 | Quality, security and release readiness | Automated tests, CI, dependency/security review, accessibility, real-device visual tests and release checklist | Not re-estimated |
 
-## Current implementation note — workspace data model\n\nMigration 063 adds an explicit nullable `tickets.workspace` discriminator. Existing single-mode organizations are backfilled from their configured operating mode. Existing hybrid tickets remain unclassified (`NULL`) because object/customer links are not a safe classifier. New hybrid ticket creation must require an explicit choice. This is database groundwork only: list, report, calendar and authorization scoping still need coordinated API integration and tests.\n\n## Cross-cutting rules
+## Current implementation note — workspace data model\n\nMigration 063 adds an explicit nullable `tickets.workspace` discriminator. Existing single-mode organizations are backfilled from their configured operating mode. Existing hybrid tickets remain unclassified (`NULL`) because object/customer links are not a safe classifier. New hybrid ticket creation must require an explicit choice. This is database groundwork only: list, report, calendar and authorization scoping still need coordinated API integration and tests.\n\n## Competitive review
+
+A feature review of GLPI, MaintainX, Jira Service Management and Frappe Helpdesk is recorded in `docs/competitive-landscape.md`. The strongest candidates for future ServiceFlow work are reusable execution checklists, preventive/recurring maintenance, equipment history, approvals/escalations, duplicate merging, and optional time/material tracking. These are candidates, not implemented features.
+
+## Cross-cutting rules
 
 - Keep internal and external work explicitly separated in database and API
   authorization; never rely on hiding UI elements for access control.
