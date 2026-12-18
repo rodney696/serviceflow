@@ -744,6 +744,7 @@ try{
   assert.equal(teamAssignment.items.find(item=>item.user_id===workerOne.user.id).is_lead,true,"selected lead is identified separately from other participants");
   const workerOneParticipants=await call("/tickets/"+teamTicket.id+"/participants",{token:workerOne.token});
   assert.equal(workerOneParticipants.items.length,2,"invited employee can view the ticket participant list");
+  await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerTwo.token,expected:404,body:{decision:"accept"}});
   const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
   assert.ok(workerTwoTickets.items.some(item=>item.id===teamTicket.id),"pending team participants can see their assigned ticket");
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"accept"}});
