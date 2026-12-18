@@ -150,3 +150,64 @@ Network changes should be auditable and reversible. A configuration test should 
 - Retried offline writes do not create duplicate requests or comments.
 - Push notifications do not disclose protected data to unauthenticated recipients.
 - The default installer does not unexpectedly expose new ports or force VPN configuration.
+
+
+## Multiple connection technologies and provider adapters
+
+ServiceFlow should support a choice of connection technologies rather than hard-code one VPN protocol. This is a management and compatibility feature for legitimate, authorized corporate remote access; it is not a promise that any protocol will work on every operator or network, and it must not be marketed as guaranteed bypass of network restrictions.
+
+### Technology categories
+
+| Technology | Category | Intended role | Product position |
+|---|---|---|---|
+| WireGuard | Layer-3 VPN | Lightweight site/device tunnel | First candidate for the initial VPN adapter |
+| OpenVPN | Layer-3 VPN | Compatibility with existing corporate infrastructure | Optional adapter after operational and security review |
+| IKEv2/IPsec | Layer-3 VPN | Native or managed enterprise device connectivity | Optional adapter; integration depends on server/control-plane support |
+| AmneziaWG | WireGuard-derived VPN implementation | Compatibility where an organization already operates it | Separate implementation profile, not assumed to be interchangeable with standard WireGuard |
+| Xray-based transports (for example VLESS or Trojan) | Proxy transports, not a general-purpose Layer-3 VPN by themselves | Optional managed application/proxy gateway where the organization has a lawful, documented use case | Separate gateway integration; never label as a standard VPN tunnel |
+| Hysteria2 | Proxy transport over QUIC/UDP | Optional gateway transport where supported and appropriate | Separate gateway integration; not a replacement for a general corporate VPN |
+
+Protocol names in this table are candidates, not a commitment to ship all of them. Availability, maintenance status, client support, licensing, security posture, platform compatibility, and local legal requirements must be checked before implementation. No protocol is guaranteed to remain reachable under every ISP policy, filtering regime, or network outage.
+
+### Provider-neutral control plane
+
+The ServiceFlow application should depend on a small provider adapter contract, not on protocol-specific configuration scattered through the main codebase.
+
+The adapter contract should expose capability-based operations such as:
+- provider health and version/capability discovery;
+- list and inspect managed gateways;
+- enroll a device or issue a time-limited enrollment invitation;
+- list devices and their connection status when available;
+- revoke a device or rotate its credentials;
+- validate a proposed configuration before activation;
+- return a safe client configuration or QR code for one-time delivery;
+- report structured errors without returning private keys or secrets.
+
+Not every provider supports every operation. The UI must show unsupported capabilities as unavailable rather than simulate success. Provider-specific options belong in isolated adapters and server-side configuration, not in the shared user/account model.
+
+### Multi-protocol administration
+
+A future administrator screen may show several configured connection profiles, each with:
+- technology and provider name;
+- gateway/server assignment;
+- supported operating systems and client requirements;
+- status and last health check;
+- intended audience or access group;
+- whether new enrollment is enabled;
+- active device count and revocation controls.
+
+A user can be assigned more than one approved connection profile when needed, but each device credential remains individually identifiable and revocable. Do not automatically expose every profile to every employee.
+
+### Safe rollout and fallback
+
+- Start with one VPN adapter and prove the full lifecycle: install, enroll, connect, revoke, rotate, backup, restore, upgrade, and recover from failure.
+- Add a second adapter only after the provider contract and operational tests are stable.
+- Switching profiles must be an administrator-controlled change with a tested recovery route; do not silently change a user's tunnel or route.
+- Keep ordinary HTTPS access and local-console recovery available unless the administrator explicitly chooses and verifies a stricter policy.
+- Never describe a second protocol as automatic failover unless the client, server, DNS, routing, and session behavior have all been implemented and tested for that exact combination.
+- Do not place VPN private keys, proxy credentials, or reusable subscription secrets in browser storage, logs, analytics, push payloads, or public QR images.
+- For any proxy gateway, define exactly which application traffic is routed through it. Do not imply that it protects all device traffic like a full-tunnel VPN.
+
+### Legal and operational review
+
+Before shipping any protocol adapter, review applicable law and provider terms in the countries where the customer deploys it. ServiceFlow is a corporate work-management product; its network features are intended to secure access to the customer's own systems and must not be represented as a tool that defeats government or provider controls. Provide administrators with clear documentation of the network paths and the data that traverses them.
