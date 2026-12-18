@@ -726,6 +726,27 @@ try{
   await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{defaultTeamId:serviceTeam.id}});
   await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,expected:400,body:{defaultTeamId:"00000000-0000-4000-8000-000000000000"}});
 
+  const teamAssignment=await call("/tickets/"+ticket.id+"/team-assignment",{method:"POST",token:login.token,expected:201,body:{
+    teamId:serviceTeam.id,leadUserId:workerOne.user.id
+  }});
+  assert.equal(teamAssignment.items.length,2,"team assignment snapshots all currently eligible team members");
+  assert.ok(teamAssignment.items.every(item=>item.assignment_status==="pending"),"each team member must confirm participation independently");
+  assert.equal(teamAssignment.items.find(item=>item.user_id===workerOne.user.id).is_lead,true,"selected lead is identified separately from other participants");
+  const workerOneParticipants=await call("/tickets/"+ticket.id+"/participants",{token:workerOne.token});
+  assert.equal(workerOneParticipants.items.length,2,"invited employee can view the ticket participant list");
+  const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
+  assert.ok(workerTwoTickets.items.some(item=>item.id===ticket.id),"pending team participants can see their assigned ticket");
+  await call("/tickets/"+ticket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"accept"}});
+  await call("/tickets/"+ticket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
+  const ticketAfterTeamAccept=await call("/tickets",{token:login.token});
+  assert.equal(ticketAfterTeamAccept.items.find(item=>item.id===ticket.id).assignee_id,workerOne.user.id,"lead acceptance assigns the ticket's primary executor");
+  const workerTwoWorkload=await call("/team/workload",{token:workerTwo.token});
+  assert.equal(workerTwoWorkload.items.find(item=>item.id===workerTwo.user.id).active,1,"accepted additional participant is included in individual active workload");
+  await call("/tickets/"+ticket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,expected:409,body:{decision:"accept"}});
+  await call("/tickets/"+ticket.id+"/team-assignment",{method:"POST",token:workerOne.token,expected:403,body:{
+    teamId:serviceTeam.id,leadUserId:workerOne.user.id
+  }});
+
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
   }});
