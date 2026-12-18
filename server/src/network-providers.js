@@ -116,6 +116,9 @@ export function createNetworkProviderRegistry(adapters = []) {
         throw new TypeError(`Network provider ${adapter.id} is missing ${method}`);
       }
     }
+    if (!["ready", "starting", "degraded", "unavailable"].includes(adapter.status)) {
+      throw new TypeError(`Network provider ${adapter.id} must declare a valid status`);
+    }
     registered.set(adapter.id, Object.freeze({ ...adapter }));
   }
 
@@ -123,7 +126,8 @@ export function createNetworkProviderRegistry(adapters = []) {
     list() {
       return listNetworkTechnologies().map(item => ({
         ...item,
-        operational: registered.has(item.id)
+        operational: registered.get(item.id)?.status === "ready",
+        providerStatus: registered.get(item.id)?.status || "not_configured"
       }));
     },
     get(id) {
