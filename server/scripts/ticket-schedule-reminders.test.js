@@ -15,6 +15,10 @@ test("planned visit reminder sweep is idempotent and reports inserted notificati
   assert.match(calls[0],/t\.planned_at < now\(\)/);
   assert.match(calls[0],/t\.status NOT IN \('completed','cancelled'\)/);
   assert.match(calls[0],/tickets\.view_all/);
+  assert.match(calls[0],/Do not claim the reminder until at least one eligible recipient exists/);
+  assert.match(calls[0],/COALESCE\(m\.permissions->'tickets\.view' = 'true'::jsonb,false\)/);
+  assert.match(calls[0],/COALESCE\(m\.permissions->'tickets\.view_all' = 'true'::jsonb,false\)/);
+  assert.ok(calls[0].indexOf("AND EXISTS (") < calls[0].indexOf("claimed AS"),"recipient eligibility is checked before the reminder is claimed");
 });
 
 test("concurrent sweep calls share one active database query",async()=>{
