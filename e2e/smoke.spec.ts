@@ -126,7 +126,13 @@ test("первый запуск, вход, создание заявки, ком
   await dialog.getByLabel("Краткое описание", { exact: true }).fill(ticketTitle);
   await dialog.getByLabel("ФИО заявителя", { exact: true }).fill("E2E Заявитель");
   await dialog.getByLabel("Телефон заявителя", { exact: true }).fill("+7 900 123-45-67");
-  await dialog.getByLabel("Описание", { exact: true }).fill("Создано автоматическим браузерным тестом.");
+  const descriptionField = dialog.getByLabel("Описание", { exact: true });
+  await descriptionField.fill("Требуется плановое");
+  await expect(dialog.getByRole("listbox")).toBeVisible();
+  await descriptionField.press("ArrowDown");
+  await expect(descriptionField).toHaveAttribute("aria-activedescendant", /.+/);
+  await descriptionField.press("Enter");
+  await expect(descriptionField).toHaveValue("Требуется плановое техническое обслуживание.");
   await dialog.getByLabel("Приоритет").selectOption("high");
   await dialog.getByRole("button", { name: "Сохранить" }).click();
 
