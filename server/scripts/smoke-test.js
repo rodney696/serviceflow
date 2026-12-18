@@ -735,6 +735,11 @@ try{
     serviceRequestTypeId:teamRequestType.id
   }});
   assert.equal(teamTicket.default_team_id,serviceTeam.id,"new tickets inherit the service type default team suggestion");
+  const editedTeamTicket=await call("/tickets/"+teamTicket.id,{method:"PATCH",token:login.token,body:{
+    title:"CI team assignment ticket updated",description:"Default team remains attached after editing",
+    objectId:object.id,priority:"normal"
+  }});
+  assert.equal(editedTeamTicket.default_team_id,serviceTeam.id,"editing ticket details preserves its service default team");
 
   const teamAssignment=await call("/tickets/"+teamTicket.id+"/team-assignment",{method:"POST",token:login.token,expected:201,body:{
     teamId:serviceTeam.id,leadUserId:workerOne.user.id
@@ -771,6 +776,8 @@ try{
   assert.equal(partialTeamAssignment.items.length,1,"an unavailable employee is excluded without blocking the rest of the team");
   assert.equal(partialTeamAssignment.items[0].user_id,workerTwo.user.id,"the available colleague remains assigned");
   assert.equal(partialTeamAssignment.leadReassigned,true,"the available colleague becomes lead when the requested lead is unavailable");
+  assert.equal(partialTeamAssignment.leadUserId,workerTwo.user.id,"fallback lead is explicitly returned to the dispatcher");
+  assert.equal(partialTeamAssignment.items[0].is_lead,true,"the available colleague is marked as the lead in the assignment snapshot");
   await call("/tickets/"+ticketWithUnavailableMember.id+"/participants/"+partialTeamAssignment.items[0].id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
   const ticketWithNewLead=await call("/tickets",{token:login.token});
   assert.equal(ticketWithNewLead.items.find(item=>item.id===ticketWithUnavailableMember.id).assignee_id,workerTwo.user.id,"remaining team member can accept and lead the work");
