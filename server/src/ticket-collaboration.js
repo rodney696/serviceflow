@@ -693,7 +693,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
        (organization_id,ticket_id,user_id,team_id,team_name_snapshot,assignment_source,assignment_status,is_lead,assigned_by)
        SELECT $1,$2,member_id,$3,$4,'team','pending',member_id=$5,$6
        FROM unnest($7::uuid[]) AS member_id`,
-      [req.user.organization_id, req.params.id, parsed.data.teamId, team.rows[0].name, parsed.data.leadUserId, req.user.id, eligibleIds]
+      [req.user.organization_id, req.params.id, parsed.data.teamId, team.rows[0].name, effectiveLeadUserId, req.user.id, eligibleIds]
     );
     await client.query(
       `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
