@@ -34,6 +34,7 @@ test("registry marks catalog entries as non-operational until an adapter is regi
 test("registry accepts a complete adapter and exposes its lifecycle methods", async () => {
   const adapter = {
     id: "wireguard",
+    status: "ready",
     async getHealth() { return { status: "ok" }; },
     async listDevices() { return []; },
     async enrollDevice() { return { status: "not_implemented" }; },
@@ -49,8 +50,29 @@ test("registry rejects incomplete, unknown, and duplicate adapters", () => {
   assert.throws(() => createNetworkProviderRegistry([{ id: "wireguard" }]), /missing getHealth/);
   assert.throws(() => createNetworkProviderRegistry([{ id: "unknown" }]), /Unknown network provider/);
   const adapter = {
-    id: "wireguard",
+    id: "wireguard", status: "ready",
     getHealth() {}, listDevices() {}, enrollDevice() {}, revokeDevice() {}
   };
   assert.throws(() => createNetworkProviderRegistry([adapter, adapter]), /Duplicate network provider/);
+});
+
+
+test("registry does not report a configured but unhealthy provider as operational", () => {
+  const adapter = {
+    id: "wireguard",
+    status: "starting",
+    getHealth() {}, listDevices() {}, enrollDevice() {}, revokeDevice() {}
+  };
+  const registry = createNetworkProviderRegistry([adapter]);
+  const item = registry.list().find(entry => entry.id === "wireguard");
+  assert.equal(item.operational, false);
+  assert.equal(item.providerStatus, "starting");
+});
+
+test("registry requires an explicit provider health status", () => {
+  const adapter = {
+    id: "wireguard",
+    getHealth() {}, listDevices() {}, enrollDevice() {}, revokeDevice() {}
+  };
+  assert.throws(() => createNetworkProviderRegistry([adapter]), /must declare a valid status/);
 });
