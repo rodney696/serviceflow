@@ -2025,15 +2025,20 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, asy
     );
     if(!current.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     const ticket=current.rows[0];
-    if(!canEditDeadline&&ticket.assignee_id!==req.user.id){await client.query("ROLLBACK");return res.status(403).json({error:"Плановый выезд может менять только назначенный исполнитель"});}
+    const isLead=ticket.assignee_id===req.user.id;
+    const participant=!canEditDeadline&&!isLead?await client.query(
+      "SELECT 1 FROM ticket_assignees WHERE organization_id=$1 AND ticket_id=$2 AND user_id=$3 AND assignment_status='accepted' LIMIT 1 FOR UPDATE",
+      [req.user.organization_id,req.params.id,req.user.id]
+    ):null;
+    if(!canEditDeadline&&!isLead&&!participant?.rowCount){await client.query("ROLLBACK");return res.status(403).json({error:"Плановый выезд может менять только назначенный участник заявки"});}
     if(["completed","cancelled"].includes(ticket.status)){await client.query("ROLLBACK");return res.status(409).json({error:"Нельзя менять план завершённой или отменённой заявки"});}
-    if(ticket.assignee_id&&plannedAt){
+    if(!canEditDeadline&&plannedAt){
       const absence=await client.query(
         `SELECT id FROM staff_absences
          WHERE organization_id=$1 AND user_id=$2 AND status='approved'
            AND $3::date BETWEEN starts_on AND ends_on
          LIMIT 1 FOR UPDATE`,
-        [req.user.organization_id,ticket.assignee_id,plannedAt]
+        [req.user.organization_id,req.user.id,plannedAt]
       );
       if(absence.rowCount){
         await client.query("ROLLBACK");
@@ -2071,9 +2076,18 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
       return res.status(404).json({error:"Заявка не найдена"});
     }
     const ticket=found.rows[0];
-    if(ticket.assignee_id!==req.user.id){
+    const isLead=ticket.assignee_id===req.user.id;
+    const participant=!isLead?await client.query(
+      "SELECT 1 FROM ticket_assignees WHERE organization_id=$1 AND ticket_id=$2 AND user_id=$3 AND assignment_status='accepted' LIMIT 1 FOR UPDATE",
+      [req.user.organization_id,ticket.id,req.user.id]
+    ):null;
+    if(!isLead&&!participant?.rowCount){
       await client.query("ROLLBACK");
-      return res.status(403).json({error:"Изменять ход работ может только назначенный исполнитель"});
+      return res.status(403).json({error:"Изменять ход работ может только участник, подтвердивший заявку"});
+    }
+    if(parsed.data.status==="completed"&&!isLead){
+      await client.query("ROLLBACK");
+      return res.status(403).json({error:"Завершить заявку может основной исполнитель или руководитель"});
     }
     if(!["accepted","in_progress","waiting_equipment"].includes(ticket.status)){
       await client.query("ROLLBACK");
@@ -2090,8 +2104,8 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
       }
     }
     const updated=await client.query(
-      "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND assignee_id=$4 AND status=$5 RETURNING id,status,completed_at",
-      [parsed.data.status,ticket.id,req.user.organization_id,req.user.id,ticket.status]
+      "UPDATE tickets SET status=$1,completed_at=CASE WHEN $1='completed' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND organization_id=$3 AND status=$5 AND ($4::boolean OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=$3 AND ta.ticket_id=$2 AND ta.user_id=$6 AND ta.assignment_status='accepted')) RETURNING id,status,completed_at",
+      [parsed.data.status,ticket.id,req.user.organization_id,isLead,ticket.status,req.user.id]
     );
     if(!updated.rowCount){
       await client.query("ROLLBACK");
@@ -2135,8 +2149,13 @@ app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.com
     await client.query("BEGIN");
     const owns=await client.query("SELECT id,assignee_id,status FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE",[req.params.id,req.user.organization_id]);
     if(!owns.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
-    if(req.user.role!=="admin"&&req.user.permissions?.["tickets.report_any"]!==true&&owns.rows[0].assignee_id!==req.user.id){
-      await client.query("ROLLBACK");return res.status(403).json({error:"Отчёт по чужой заявке запрещён настройками прав"});
+    const isLead=owns.rows[0].assignee_id===req.user.id;
+    const participant=!isLead?await client.query(
+      "SELECT 1 FROM ticket_assignees WHERE organization_id=$1 AND ticket_id=$2 AND user_id=$3 AND assignment_status='accepted' LIMIT 1 FOR UPDATE",
+      [req.user.organization_id,req.params.id,req.user.id]
+    ):null;
+    if(req.user.role!=="admin"&&req.user.permissions?.["tickets.report_any"]!==true&&!isLead&&!participant?.rowCount){
+      await client.query("ROLLBACK");return res.status(403).json({error:"Отчёт может добавить только назначенный или подтвердивший участие сотрудник"});
     }
     const result=await client.query(
       "INSERT INTO ticket_reports(organization_id,ticket_id,author_id,findings,work_done,remaining_work,next_steps,resolution_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,findings,work_done,remaining_work,next_steps,resolution_type,created_at",
