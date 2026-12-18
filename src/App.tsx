@@ -171,7 +171,8 @@ function AuthenticatedApp(){
   const [active,setActive]=useState(()=>{const saved=sessionStorage.getItem("sf-active-page");return saved==="Объекты"||saved==="Заказчики"?"Контрагенты":saved&&["Главная","Мой день","Диспетчерская","Заявки","Контрагенты","Архив и очистка","Календарь","Обслуживание","Закупки","Обратная связь","Документы","Сотрудники","Структура","Услуги","Отчёты","Настройки организации","Мои настройки","Уведомления"].includes(saved)?saved:"Главная";});
   const [isMobileViewport,setIsMobileViewport]=useState(()=>window.matchMedia("(max-width: 700px)").matches);
   useEffect(()=>{const media=window.matchMedia("(max-width: 700px)");const update=()=>setIsMobileViewport(media.matches);media.addEventListener("change",update);return()=>media.removeEventListener("change",update);},[]);
-  const mobileWorkerMode=Boolean(user&&user.role!=="admin"&&isMobileViewport);
+  // Choose the mobile workspace by device, not by role: admins and dispatchers also need a usable phone interface.
+  const mobileWorkerMode=Boolean(user&&isMobileViewport);
   useEffect(()=>{if(!user)return;if(mobileWorkerMode)setActive("Мой день");else if(!isMobileViewport&&active==="Мой день")setActive("Главная");},[user?.id,mobileWorkerMode]);
   const [modules,setModules]=useState<Record<string,boolean>>(defaultModules);
   const [qrBetaEnabled,setQrBetaEnabled]=useState(false);
