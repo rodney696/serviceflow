@@ -3229,3 +3229,91 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
     color:var(--sf-accent);
   }
 }
+
+
+/* Visual clarity pass: color carries meaning, decoration stays quiet. */
+:root{
+  --sf-info:#356fa8;
+  --sf-info-soft:#eaf1f8;
+  --sf-success:#347b59;
+  --sf-success-soft:#eaf3ed;
+  --sf-warning:#98651d;
+  --sf-warning-soft:#f8f0df;
+  --sf-danger:#ad4545;
+  --sf-danger-soft:#f8eaea;
+  --sf-accent:#397b78;
+  --sf-accent-hover:#2f6966;
+  --sf-accent-soft:#e8f1f0;
+  --sf-border:#e1e6e7;
+  --sf-shadow:0 1px 2px rgba(25,42,48,.035);
+  --sf-shadow-lg:0 8px 22px rgba(25,42,48,.08);
+}
+:root[data-theme="dark"]{
+  --sf-info:#8bb7df;
+  --sf-info-soft:#203447;
+  --sf-success:#83c49c;
+  --sf-success-soft:#20372b;
+  --sf-warning:#e4bd76;
+  --sf-warning-soft:#3c3323;
+  --sf-danger:#e58b8b;
+  --sf-danger-soft:#40292b;
+  --sf-accent:#75b9b1;
+  --sf-accent-hover:#91cbc4;
+  --sf-accent-soft:#203b39;
+  --sf-border:#304147;
+  --sf-shadow:0 1px 3px rgba(0,0,0,.16);
+  --sf-shadow-lg:0 8px 22px rgba(0,0,0,.22);
+}
+/* Remove decorative gradients and excessive color blocks from the legacy dashboard. */
+.brand-mark,.primary-action,.auth-submit,.primary-button{
+  background:var(--sf-accent);
+  box-shadow:none;
+}
+.hero-card{
+  background:var(--sf-muted-surface);
+  border-color:var(--sf-border);
+}
+.hero-orbit{display:none}
+.stat-icon,.event-icon,.object-thumb{
+  background:var(--sf-muted-surface)!important;
+  color:var(--sf-text-2)!important;
+}
+.stat-card,.panel,.contract-card,.team-card,.customer-card{
+  box-shadow:var(--sf-shadow);
+}
+.nav-item:hover,.nav-item.active{
+  background:var(--sf-accent-soft);
+  color:var(--sf-accent);
+}
+/* Semantic status colors are deliberately retained and made consistent. */
+.status.blue,.contract-status.status-active{
+  background:var(--sf-success-soft);
+  color:var(--sf-success);
+}
+.status.amber,.contract-status.status-ending,.contract-status.status-purge_due{
+  background:var(--sf-warning-soft);
+  color:var(--sf-warning);
+}
+.status.violet{
+  background:var(--sf-info-soft);
+  color:var(--sf-info);
+}
+.status.green{
+  background:var(--sf-success-soft);
+  color:var(--sf-success);
+}
+.status.red,.contract-status.status-terminated,.contract-status.status-ended{
+  background:var(--sf-danger-soft);
+  color:var(--sf-danger);
+}
+.calendar-event.blue,.calendar-event.violet,.calendar-event.green,.calendar-event.amber{
+  background:var(--sf-muted-surface);
+  border-color:var(--sf-border);
+  color:var(--sf-text-2);
+}
+.calendar-event.is-late{
+  background:var(--sf-danger-soft);
+  border-color:var(--sf-danger);
+  color:var(--sf-danger);
+}
+:root[data-theme="dark"] .brand-mark svg{color:#102a29}
