@@ -745,11 +745,11 @@ try{
   const workerOneParticipants=await call("/tickets/"+teamTicket.id+"/participants",{token:workerOne.token});
   assert.equal(workerOneParticipants.items.length,2,"invited employee can view the ticket participant list");
   const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
-  assert.ok(workerTwoTickets.items.some(item=>item.id===ticket.id),"pending team participants can see their assigned ticket");
+  assert.ok(workerTwoTickets.items.some(item=>item.id===teamTicket.id),"pending team participants can see their assigned ticket");
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"accept"}});
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
   const ticketAfterTeamAccept=await call("/tickets",{token:login.token});
-  assert.equal(ticketAfterTeamAccept.items.find(item=>item.id===ticket.id).assignee_id,workerOne.user.id,"lead acceptance assigns the ticket's primary executor");
+  assert.equal(ticketAfterTeamAccept.items.find(item=>item.id===teamTicket.id).assignee_id,workerOne.user.id,"lead acceptance assigns the ticket's primary executor");
   const workerTwoWorkload=await call("/team/workload",{token:workerTwo.token});
   assert.equal(workerTwoWorkload.items.find(item=>item.id===workerTwo.user.id).active,1,"accepted additional participant is included in individual active workload");
   await call("/tickets/"+teamTicket.id+"/participants/"+teamAssignment.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,expected:409,body:{decision:"accept"}});
