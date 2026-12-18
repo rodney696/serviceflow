@@ -692,6 +692,12 @@ try{
   const serviceFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
     name:"CI Service Desk",memberIds:[workerOne.user.id],managerId:workerOne.user.id
   }});
+  const serviceTeam=await call("/team/teams",{method:"POST",token:login.token,expected:201,body:{
+    name:"CI Default Service Team",memberIds:[workerOne.user.id,workerTwo.user.id]
+  }});
+  const serviceTeamOptions=await call("/services/teams",{token:login.token});
+  assert.ok(serviceTeamOptions.items.some(team=>team.id===serviceTeam.id),"service managers can select active teams for service defaults");
+  await call("/services/teams",{token:workerOne.token,expected:403});
   const serviceDirection=await call("/services/directions",{method:"POST",token:login.token,expected:201,body:{
     name:"IT Support",description:"Internal IT requests",color:"#2563eb",sortOrder:10
   }});
@@ -701,17 +707,24 @@ try{
   }});
   const serviceType=await call("/services/request-types",{method:"POST",token:login.token,expected:201,body:{
     directionId:serviceDirection.id,name:"Printer issue",description:"Printer setup or repair",
-    requiresObject:true,requiresLocation:true,defaultTeamId:null,folderIds:[serviceFolder.id],sortOrder:5
+    requiresObject:true,requiresLocation:true,defaultTeamId:serviceTeam.id,folderIds:[serviceFolder.id],sortOrder:5
   }});
   assert.equal(serviceType.requires_object,true,"request type can require an object");
   assert.equal(serviceType.requires_location,true,"request type can require a room or location");
   const serviceCatalog=await call("/services/catalog",{token:login.token});
   const listedDirection=serviceCatalog.items.find(item=>item.id===serviceDirection.id);
   assert.equal(listedDirection.request_types[0].name,"Printer issue","catalog returns request types under their direction");
+  assert.equal(listedDirection.request_types[0].defaultTeamId,serviceTeam.id,"catalog returns the configured default team");
   assert.deepEqual(listedDirection.request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"request type can be linked to an organization department");
   await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{description:"Updated without changing department links"}});
   const catalogAfterDescriptionEdit=await call("/services/catalog",{token:login.token});
-  assert.deepEqual(catalogAfterDescriptionEdit.items.find(item=>item.id===serviceDirection.id).request_types[0].folders.map(folder=>folder.id),[serviceFolder.id],"editing a request type without folderIds preserves its department links");
+  const catalogTypeAfterDescriptionEdit=catalogAfterDescriptionEdit.items.find(item=>item.id===serviceDirection.id).request_types[0];
+  assert.deepEqual(catalogTypeAfterDescriptionEdit.folders.map(folder=>folder.id),[serviceFolder.id],"editing a request type without folderIds preserves its department links");
+  assert.equal(catalogTypeAfterDescriptionEdit.defaultTeamId,serviceTeam.id,"editing a request type description preserves its default team");
+  const clearedDefaultTeam=await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{defaultTeamId:null}});
+  assert.equal(clearedDefaultTeam.default_team_id,null,"service manager can clear the default team explicitly");
+  await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,body:{defaultTeamId:serviceTeam.id}});
+  await call("/services/request-types/"+serviceType.id,{method:"PATCH",token:login.token,expected:400,body:{defaultTeamId:"00000000-0000-4000-8000-000000000000"}});
 
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
