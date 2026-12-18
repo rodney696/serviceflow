@@ -2921,11 +2921,11 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   border-color:var(--sf-border);
   background:var(--sf-surface);
   color:var(--sf-text);
-  box-shadow:var(--sf-shadow-sm);
+  box-shadow:var(--sf-shadow);
 }
 .team-card-description{color:var(--sf-muted)}
 .team-card-members span{
-  background:var(--sf-surface-muted);
+  background:var(--sf-muted-surface);
   color:var(--sf-text);
 }
 .team-settings-modal .team-settings-group{
@@ -2942,15 +2942,15 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
 .team-settings-modal .team-settings-fields>label{color:var(--sf-text)}
 .team-settings-modal .team-settings-fields textarea{
   border-color:var(--sf-border);
-  background:var(--sf-input);
+  background:var(--sf-raised);
   color:var(--sf-text);
 }
 .team-settings-button{
   background:var(--sf-accent)!important;
-  color:var(--sf-on-accent, #fff)!important;
+  color:var(--sf-accent-contrast)!important;
   box-shadow:none;
 }
-.team-settings-button:hover{background:var(--sf-accent-hover, var(--sf-accent))!important}
+.team-settings-button:hover{background:var(--sf-accent-hover)!important}
 .team-settings-actions .danger{border-color:var(--sf-border);color:var(--sf-danger)}
 @media(max-width:600px){
   .team-settings-modal{padding:14px}
