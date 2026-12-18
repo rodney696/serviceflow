@@ -711,7 +711,7 @@ function AuthenticatedApp(){
     try{
       const result=await request("/tickets/"+selectedTicket.id+"/team-assignment",token,{method:"POST",body:JSON.stringify(teamAssignmentDraft)});
       setTicketParticipants(result.items||[]);
-      setNotice(result.excluded?.length?"Бригада назначена. Часть сотрудников пропущена из-за отсутствия или недоступности.":"Бригада назначена. Каждый участник должен подтвердить участие.");
+      setNotice(result.leadReassigned?"Выбранный основной исполнитель недоступен. Основным назначен другой участник бригады.":result.excluded?.length?"Бригада назначена. Часть сотрудников пропущена из-за отсутствия или недоступности.":"Бригада назначена. Каждый участник должен подтвердить участие.");
       await loadData(token);
       const refreshed=await request("/tickets",token);
       const latest=(refreshed.items||[]).find((item:Ticket)=>item.id===selectedTicket.id);
