@@ -185,9 +185,10 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
      LEFT JOIN users to_user ON to_user.id=NULLIF(a.details->>'toAssigneeId','')::uuid
      LEFT JOIN users claimed_user ON claimed_user.id=NULLIF(a.details->>'assigneeId','')::uuid
      WHERE a.organization_id=$1 AND a.entity_type='ticket' AND a.entity_id=$2
-       AND a.action IN ('ticket.created','ticket.created_public','ticket.claimed','ticket.assignee_changed','ticket.transferred','ticket.updated')
+       AND a.action IN ('ticket.created','ticket.created_public','ticket.claimed','ticket.assignee_changed','ticket.transferred','ticket.updated','ticket.team_assigned','ticket.participant_accepted','ticket.participant_declined')
        AND (
          $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
+         OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=$4 AND ta.assignment_status IN ('pending','accepted'))
          OR (t.status='new' AND t.assignee_id IS NULL AND (
            t.department_folder_id IS NULL
            OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$4)
@@ -663,8 +664,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       [req.user.organization_id, teamMembers, ticket.object_id, ticket.planned_at, ticket.department_folder_id]
     );
     const eligibleById = new Map(eligible.rows.map(row => [row.user_id,row]));
-    const excluded = teamMembers.map(id => eligibleById.get(id)).filter(row => !row || row.absent || (row.availability_status === "unavailable") ||
-      (row.availability_status === "busy" && row.available_until && new Date(row.available_until) <= new Date()))
+    const excluded = teamMembers.map(id => eligibleById.get(id)).filter(row => !row || row.absent || (row.availability_status === "unavailable"))
       .map(row => ({ userId: row?.user_id || null, fullName: row?.full_name || "Сотрудник", reason: row?.absent ? "absence" : row?.availability_status === "unavailable" ? "unavailable" : "not_available" }));
     const eligibleIds = teamMembers.filter(id => eligibleById.has(id) && !excluded.some(item => item.userId === id));
     if (!eligibleIds.includes(parsed.data.leadUserId)) {
