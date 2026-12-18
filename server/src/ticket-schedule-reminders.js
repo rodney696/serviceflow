@@ -10,14 +10,16 @@ const SWEEP_SQL = `
         SELECT 1 FROM ticket_planned_visit_alerts a
         WHERE a.ticket_id=t.id AND a.planned_at=t.planned_at
       )
+      -- Do not claim the reminder until at least one eligible recipient exists.
+      -- Otherwise a reminder could be permanently consumed while nobody can receive it.
       AND EXISTS (
         SELECT 1 FROM memberships m
         WHERE m.organization_id=t.organization_id AND m.is_active=true
           AND (
             m.role='admin'
             OR (
-              COALESCE((m.permissions->>'tickets.view')::boolean,false)
-              AND COALESCE((m.permissions->>'tickets.view_all')::boolean,false)
+              COALESCE(m.permissions->'tickets.view' = 'true'::jsonb,false)
+              AND COALESCE(m.permissions->'tickets.view_all' = 'true'::jsonb,false)
             )
           )
       )
@@ -43,8 +45,8 @@ const SWEEP_SQL = `
     AND (
       m.role='admin'
       OR (
-        COALESCE((m.permissions->>'tickets.view')::boolean,false)
-        AND COALESCE((m.permissions->>'tickets.view_all')::boolean,false)
+        COALESCE(m.permissions->'tickets.view' = 'true'::jsonb,false)
+        AND COALESCE(m.permissions->'tickets.view_all' = 'true'::jsonb,false)
       )
     )
   RETURNING id
