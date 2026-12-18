@@ -277,12 +277,12 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const inserted=await client.query(
       `INSERT INTO tickets(organization_id,object_id,title,description,status,priority,created_by,
         requester_name,requester_phone,responsible_name,responsible_phone,source,occurred_on,
-        reported_priority,priority_review_status,service_request_type_id,department_folder_id,location_text)
-       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12,$13,$14,$15)
+        reported_priority,priority_review_status,service_request_type_id,department_folder_id,location_text,default_team_id)
+       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12,$13,$14,$15,$16)
        RETURNING id,number,created_at`,
       [object.organization_id,object.id,title,parsed.data.description,internalPriority,
        parsed.data.requesterName,parsed.data.requesterPhone,contact.full_name||null,contact.phone||null,
-       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus,routing.requestTypeId,routing.folderId,parsed.data.locationText]
+       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus,routing.requestTypeId,routing.folderId,parsed.data.locationText,routing.defaultTeamId]
     );
     const ticket=inserted.rows[0];
     await client.query(
@@ -608,7 +608,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
-      t.service_request_type_id,t.department_folder_id,t.location_text,
+      t.service_request_type_id,t.department_folder_id,t.location_text,t.default_team_id,
       o.name AS object_name,u.full_name AS assignee_name,
       srt.name AS service_request_type_name,sd.name AS service_direction_name,department.name AS department_folder_name
      FROM tickets t LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
@@ -637,12 +637,14 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
 async function resolveTicketRouting(db, organizationId, requestTypeId, folderId, allowUnrouted = false) {
   if (!requestTypeId) {
     if (folderId) return { error: "Сначала выберите вид обращения" };
-    return { requestTypeId: null, folderId: null };
+    return { requestTypeId: null, folderId: null, defaultTeamId: null };
   }
   const type = await db.query(
-    `SELECT id,requires_object,requires_location FROM service_request_types
-     WHERE id=$1 AND organization_id=$2 AND is_active=true
-       AND EXISTS (SELECT 1 FROM service_directions d WHERE d.id=direction_id AND d.organization_id=$2 AND d.is_active=true)`,
+    `SELECT t.id,t.requires_object,t.requires_location,team.id AS default_team_id
+     FROM service_request_types t
+     LEFT JOIN staff_teams team ON team.id=t.default_team_id AND team.organization_id=t.organization_id AND team.is_active=true
+     WHERE t.id=$1 AND t.organization_id=$2 AND t.is_active=true
+       AND EXISTS (SELECT 1 FROM service_directions d WHERE d.id=t.direction_id AND d.organization_id=$2 AND d.is_active=true)`,
     [requestTypeId, organizationId]
   );
   if (!type.rowCount) return { error: "Вид обращения не найден или находится в архиве" };
@@ -656,14 +658,14 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId,
     const configured = await db.query("SELECT 1 FROM service_request_type_folders WHERE organization_id=$1 AND request_type_id=$2 LIMIT 1", [organizationId, requestTypeId]);
     if (configured.rowCount) return { error: "Все подразделения для этого вида обращения архивированы. Обновите настройки каталога услуг." };
     if (folderId) return { error: "Для этого вида обращения подразделение не настроено" };
-    return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
+    return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location, defaultTeamId: type.rows[0].default_team_id };
   }
   if (folderId) {
     if (!allowed.rows.some(row => row.id === folderId)) return { error: "Выбранное подразделение не выполняет этот вид обращения" };
-    return { requestTypeId, folderId, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
+    return { requestTypeId, folderId, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location, defaultTeamId: type.rows[0].default_team_id };
   }
-  if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
-  if (allowUnrouted) return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location };
+  if (allowed.rowCount === 1) return { requestTypeId, folderId: allowed.rows[0].id, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location, defaultTeamId: type.rows[0].default_team_id };
+  if (allowUnrouted) return { requestTypeId, folderId: null, requiresObject: type.rows[0].requires_object, requiresLocation: type.rows[0].requires_location, defaultTeamId: type.rows[0].default_team_id };
   return { error: "Выберите подразделение, которое будет выполнять заявку" };
 }
 
@@ -726,10 +728,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
       if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
-      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
-      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText]
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id`,
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText,routing.defaultTeamId]
     );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.created','ticket',$3,$4)",
       [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:v.locationText||""})]);
@@ -1888,10 +1890,11 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
        service_request_type_id=CASE WHEN $14::boolean THEN $15::uuid ELSE service_request_type_id END,
        department_folder_id=CASE WHEN $16::boolean THEN $17::uuid ELSE department_folder_id END,
        location_text=CASE WHEN $18::boolean THEN COALESCE($19,'') ELSE location_text END,
+       default_team_id=$20::uuid,
        updated_at=now()
-       WHERE id=$20 AND organization_id=$21
-       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text`,
-      [v.title,v.description||"",effectiveObjectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,req.params.id,req.user.organization_id]
+       WHERE id=$21 AND organization_id=$22
+       RETURNING id,number,title,description,status,priority,object_id,planned_at,deadline_at,created_at,assignee_id,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id`,
+      [v.title,v.description||"",effectiveObjectId||null,v.priority,v.plannedAt!==undefined,v.plannedAt??null,v.deadlineAt!==undefined,v.deadlineAt??null,v.requesterName??null,v.requesterPhone??null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,v.serviceRequestTypeId!==undefined,v.serviceRequestTypeId??null,v.departmentFolderId!==undefined,v.departmentFolderId??null,v.locationText!==undefined,v.locationText??null,routing.defaultTeamId,req.params.id,req.user.organization_id]
     );
     if(!result.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Заявка не найдена"});}
     if(routing.folderId&&routing.folderId!==priorityState.rows[0].department_folder_id){
