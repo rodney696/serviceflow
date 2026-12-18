@@ -827,7 +827,12 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
          WHERE organization_id=$1 AND ticket_id=$2 AND is_lead=true AND assignment_status='accepted' LIMIT 1`,
         [req.user.organization_id, req.params.id]
       );
-      if (row.is_lead || !currentLead.rowCount) {
+      const pendingDesignatedLead = !row.is_lead && !currentLead.rowCount ? await client.query(
+        `SELECT 1 FROM ticket_assignees
+         WHERE organization_id=$1 AND ticket_id=$2 AND id<>$3 AND is_lead=true AND assignment_status='pending' LIMIT 1`,
+        [req.user.organization_id, req.params.id, req.params.participantId]
+      ) : null;
+      if (row.is_lead || (!currentLead.rowCount && !pendingDesignatedLead?.rowCount)) {
         await client.query("UPDATE ticket_assignees SET is_lead=false,updated_at=now() WHERE organization_id=$1 AND ticket_id=$2 AND is_lead=true AND id<>$3",[req.user.organization_id,req.params.id,req.params.participantId]);
         await client.query("UPDATE ticket_assignees SET is_lead=true,updated_at=now() WHERE id=$1",[req.params.participantId]);
         await client.query(
