@@ -2957,3 +2957,50 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   .team-settings-actions button{min-width:0}
 }
 
+/* Calendar surfaces use the shared theme tokens in both appearance modes. */
+.calendar-absence-agenda{border-color:var(--sf-border)}
+.calendar-absence-agenda>.panel-title,
+.calendar-group h3,
+.calendar-day-details h3,
+.calendar-agenda>h3{color:var(--sf-text-2)}
+.calendar-absence-row,
+.calendar-event,
+.calendar-month-grid,
+.calendar-week-scroll,
+.calendar-ticket-list{
+  border-color:var(--sf-border);
+  background:var(--sf-surface);
+  color:var(--sf-text);
+}
+.calendar-absence-period b,
+.calendar-absence-person b,
+.calendar-event-main>b,
+.calendar-event-main>span,
+.calendar-day{color:var(--sf-text)}
+.calendar-absence-period small,
+.calendar-absence-person small,
+.calendar-event-date small,
+.calendar-event-main>small,
+.calendar-event-status,
+.calendar-caption{color:var(--sf-muted)}
+.calendar-event-date,
+.calendar-weekdays,
+.calendar-view-switch{background:var(--sf-muted-surface);border-color:var(--sf-border)}
+.calendar-weekdays{border-bottom-color:var(--sf-border)}
+.calendar-weekdays span{color:var(--sf-muted)}
+.calendar-day{background:var(--sf-surface);border-color:var(--sf-border)}
+.calendar-day.is-muted{background:var(--sf-bg);color:var(--sf-muted)}
+.calendar-day.is-selected{background:var(--sf-accent-soft);box-shadow:inset 0 0 0 1px var(--sf-accent)}
+.calendar-day.is-today .calendar-day-number{background:var(--sf-accent);color:var(--sf-accent-contrast)}
+.calendar-nav-button,
+.calendar-today-button,
+.calendar-view-switch button{background:var(--sf-surface);border-color:var(--sf-border);color:var(--sf-text-2)}
+.calendar-view-switch button.active{background:var(--sf-raised);color:var(--sf-accent);box-shadow:var(--sf-shadow)}
+.calendar-event:hover{border-color:var(--sf-border-strong);background:var(--sf-muted-surface)}
+.calendar-event.is-late{border-color:var(--sf-danger);background:var(--sf-danger-soft)}
+.calendar-event.is-late .calendar-event-date{background:var(--sf-danger-soft)}
+.calendar-event.is-late .calendar-event-date b,
+.calendar-event.is-late .calendar-event-main>b{color:var(--sf-danger)}
+.calendar-week-scroll:focus-visible,
+.calendar-month-grid:focus-visible{outline-color:var(--sf-accent)}
+.calendar-absence-row .status.gray{background:var(--sf-muted-surface);color:var(--sf-text-2)}
