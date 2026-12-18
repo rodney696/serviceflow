@@ -65,6 +65,18 @@ function TeamSettingsDialog({ team, employees, token, onClose, onSaved }: {
     }
   }
 
+  async function restore() {
+    if (!team || !window.confirm("Восстановить бригаду «" + team.name + "»? Состав можно будет заново настроить.")) return;
+    setBusy(true); setError("");
+    try {
+      await api(token, "/team/teams/" + team.id, { method: "PATCH", body: JSON.stringify({ isActive: true }) });
+      onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось восстановить бригаду");
+      setBusy(false);
+    }
+  }
+
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <section className="modal team-settings-modal" role="dialog" aria-modal="true" aria-labelledby="team-settings-title">
       <div className="modal-head">
@@ -98,6 +110,7 @@ function TeamSettingsDialog({ team, employees, token, onClose, onSaved }: {
       {error && <p className="form-error">{error}</p>}
       <div className="team-settings-actions">
         {team?.is_active && <button type="button" className="claim-button danger" disabled={busy} onClick={archive}>В архив</button>}
+        {team && !team.is_active && <button type="button" className="claim-button" disabled={busy} onClick={restore}>Восстановить</button>}
         <span />
         <button type="button" className="claim-button" disabled={busy} onClick={onClose}>Отмена</button>
         <button type="button" className="primary-action compact" disabled={busy || name.trim().length < 2} onClick={() => void save()}>{busy ? "Сохранение…" : team ? "Сохранить" : "Создать бригаду"}</button>
@@ -108,6 +121,7 @@ function TeamSettingsDialog({ team, employees, token, onClose, onSaved }: {
 
 export default function StaffTeamsPanel({ token, employees, canView, canManage }: Props) {
   const [teams, setTeams] = useState<Team[]>([]);
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingTeam, setEditingTeam] = useState<Team | null | undefined>(undefined);
@@ -115,14 +129,14 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
   async function load() {
     setLoading(true); setError("");
     try {
-      const result = await api<{ items: Team[] }>(token, "/team/teams");
+      const result = await api<{ items: Team[] }>(token, "/team/teams" + (includeArchived ? "?includeInactive=1" : ""));
       setTeams(result.items);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось загрузить бригады");
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { if (canView) void load(); }, [token, canView]);
+  useEffect(() => { if (canView) void load(); }, [token, canView, includeArchived]);
 
   if (!canView) return null;
   const closeAndReload = () => { setEditingTeam(undefined); void load(); };
@@ -131,6 +145,7 @@ export default function StaffTeamsPanel({ token, employees, canView, canManage }
     <div className="panel-head">
       <div className="panel-title"><h2>Бригады</h2></div>
       <div className="team-panel-actions">
+        {canManage && <label className="team-archive-toggle"><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} />Показывать архив</label>}
         {canManage && <button type="button" className="primary-action compact" onClick={() => setEditingTeam(null)}>Создать бригаду</button>}
       </div>
     </div>
