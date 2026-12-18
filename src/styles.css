@@ -3171,3 +3171,61 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   .app-shell.sidebar-collapsed .sidebar-bottom{padding:10px 4px}
   .app-shell.sidebar-collapsed .sidebar-collapse-toggle{margin:12px auto 0}
 }
+
+/* Keep the dedicated phone workspace readable in the dark theme. */
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-topbar{
+  background:color-mix(in srgb,var(--sf-surface) 96%,transparent);
+  border-color:var(--sf-border);
+  box-shadow:0 3px 14px rgba(0,0,0,.2);
+}
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-menu,
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-icon{
+  background:var(--sf-raised);
+  border-color:var(--sf-border);
+  color:var(--sf-text-2);
+}
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-icon.notification-button i{
+  border-color:var(--sf-surface);
+}
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-heading b,
+:root[data-theme="dark"] .mobile-workspace-head h2,
+:root[data-theme="dark"] .mobile-section-head h3,
+:root[data-theme="dark"] .mobile-shortcuts b,
+:root[data-theme="dark"] .mobile-ticket-open b{
+  color:var(--sf-text);
+}
+:root[data-theme="dark"] .mobile-app-mode .mobile-app-heading span,
+:root[data-theme="dark"] .mobile-workspace-head p,
+:root[data-theme="dark"] .mobile-section-head button,
+:root[data-theme="dark"] .mobile-ticket-open>span:not(.mobile-ticket-meta),
+:root[data-theme="dark"] .mobile-ticket-open small,
+:root[data-theme="dark"] .mobile-ticket-meta,
+:root[data-theme="dark"] .mobile-shortcuts>button,
+:root[data-theme="dark"] .mobile-shortcuts small,
+:root[data-theme="dark"] .mobile-quick-stats span{
+  color:var(--sf-muted);
+}
+:root[data-theme="dark"] .mobile-quick-stats button,
+:root[data-theme="dark"] .mobile-ticket-card,
+:root[data-theme="dark"] .mobile-shortcuts>button{
+  background:var(--sf-surface);
+  border-color:var(--sf-border);
+  box-shadow:var(--sf-shadow);
+}
+:root[data-theme="dark"] .mobile-quick-stats b{
+  color:var(--sf-text);
+}
+@media(max-width:700px){
+  :root[data-theme="dark"] .mobile-bottom-nav{
+    background:color-mix(in srgb,var(--sf-surface) 96%,transparent);
+    border-color:var(--sf-border);
+    box-shadow:0 -5px 22px rgba(0,0,0,.24);
+  }
+  :root[data-theme="dark"] .mobile-bottom-nav button{
+    color:var(--sf-muted);
+  }
+  :root[data-theme="dark"] .mobile-bottom-nav button.active{
+    background:var(--sf-accent-soft);
+    color:var(--sf-accent);
+  }
+}
