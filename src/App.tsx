@@ -627,10 +627,19 @@ function AuthenticatedApp(){
     e.preventDefault();if(!selectedTicket)return;
     try{
       await request("/tickets/"+selectedTicket.id+"/reports",token,{method:"POST",body:JSON.stringify(reportForm)});
-      const nextStatus=["fixed_onsite","resolved_remotely","self_resolved"].includes(reportForm.resolutionType)?"completed":"in_progress";
-      if(selectedTicket.assignee_id===user?.id) await request("/tickets/"+selectedTicket.id+"/employee-status",token,{method:"PATCH",body:JSON.stringify({status:nextStatus})});
+      const isLead=selectedTicket.assignee_id===user?.id;
+      const isAcceptedParticipant=ticketParticipants.some(person=>person.user_id===user?.id&&person.assignment_status==="accepted");
+      const resolved=["fixed_onsite","resolved_remotely","self_resolved"].includes(reportForm.resolutionType);
+      let nextStatus=selectedTicket.status;
+      if(isLead){
+        nextStatus=resolved?"completed":"in_progress";
+        await request("/tickets/"+selectedTicket.id+"/employee-status",token,{method:"PATCH",body:JSON.stringify({status:nextStatus})});
+      }else if(isAcceptedParticipant&&selectedTicket.status==="accepted"){
+        nextStatus="in_progress";
+        await request("/tickets/"+selectedTicket.id+"/employee-status",token,{method:"PATCH",body:JSON.stringify({status:nextStatus})});
+      }
       setReportForm({findings:"",workDone:"",remainingWork:"",nextSteps:"",resolutionType:"fixed_onsite"});
-      setNotice("Отчёт по заявке сохранён");await openTicket({...selectedTicket,status:nextStatus});await loadData(token);
+      setNotice(!isLead&&resolved?"Отчёт сохранён. Основной исполнитель может завершить заявку.":"Отчёт по заявке сохранён");await openTicket({...selectedTicket,status:nextStatus});await loadData(token);
     }catch(err){setNotice(err instanceof Error?err.message:"Не удалось отправить отчёт");}
   }
   async function saveTicketSchedule(e:FormEvent){
@@ -1160,7 +1169,7 @@ function AuthenticatedApp(){
       <details className="employee-settings-group"><summary>Завершение работы</summary><p>Закрытие доступа не удаляет заявки, отчёты и историю действий сотрудника.</p>{selectedEmployee.id!==user.id&&(user.role==="admin"||user.permissions?.["users.manage"])&&<button type="button" className="secondary-action danger" onClick={()=>{if(window.confirm(selectedEmployee.is_active?"Завершить работу сотрудника и закрыть ему доступ? История сохранится.":"Восстановить доступ сотруднику?")){void toggleEmployeeActive(selectedEmployee).then(()=>setSelectedEmployee(null));}}}>{selectedEmployee.is_active?"Уволить / закрыть доступ":"Восстановить доступ"}</button>}</details>
     </div></div>}{selectedTicket&&<div className="modal-backdrop" onClick={()=>setSelectedTicket(null)}><div className="modal ticket-detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title-ticket-detail" tabIndex={-1} onClick={e=>e.stopPropagation()}>
       <div className="modal-head"><div><h2 id="modal-title-ticket-detail">Заявка #{selectedTicket.number}</h2><p>{selectedTicket.object_name||"Объект не указан"}</p></div><button type="button" aria-label="Закрыть окно" onClick={()=>setSelectedTicket(null)}><X/></button></div>
-      {(user.role==="admin"||user.permissions?.["tickets.edit"]||(selectedTicket.assignee_id===user.id&&user.permissions?.["tickets.comment"]))&&<form className="ticket-schedule-form" onSubmit={saveTicketSchedule}>
+      {(user.role==="admin"||user.permissions?.["tickets.edit"]||((selectedTicket.assignee_id===user.id||ticketParticipants.some(person=>person.user_id===user.id&&person.assignment_status==="accepted"))&&user.permissions?.["tickets.comment"]))&&<form className="ticket-schedule-form" onSubmit={saveTicketSchedule}>
          <h3>Планирование</h3>
          <div className="form-two"><label>Плановый выезд<input type="datetime-local" value={scheduleDraft.plannedAt} onChange={e=>setScheduleDraft({...scheduleDraft,plannedAt:e.target.value})}/></label>
          {(user.role==="admin"||user.permissions?.["tickets.edit"])&&<label>Срок выполнения<input type="datetime-local" value={scheduleDraft.deadlineAt} onChange={e=>setScheduleDraft({...scheduleDraft,deadlineAt:e.target.value})}/></label>}</div>
@@ -1175,14 +1184,14 @@ function AuthenticatedApp(){
       {selectedTicket.non_completion_reason&&<p className="ticket-noncompletion-reason"><b>Причина невыполнения:</b> {selectedTicket.non_completion_reason}</p>}
       {(user.role==="admin"||user.permissions?.["tickets.edit"])&&!["completed","cancelled"].includes(selectedTicket.status)&&<section className="ticket-assignment ticket-cancel-section"><h3>Закрыть без выполнения</h3><label>Причина невыполнения<input value={cancellationReason} onChange={e=>setCancellationReason(e.target.value)} maxLength={1000} placeholder="Например, заказчик отказался от работ"/></label><button className="secondary-action" type="button" disabled={cancellationReason.trim().length<2} onClick={cancelTicket}>Отменить заявку с указанием причины</button></section>}
       {selectedTicket.assignee_id===user.id&&user.permissions?.["tickets.transfer"]&&<section className="ticket-assignment"><h3>Передать заявку коллеге</h3><label>Коллега<select value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}><option value="">Выберите сотрудника</option>{transferTargets.map(person=><option key={person.id} value={person.id}>{person.full_name}</option>)}</select></label><label>Комментарий (необязательно)<input value={transferMessage} onChange={e=>setTransferMessage(e.target.value)} placeholder="Например, коллега ближе к объекту"/></label><button className="secondary-action" type="button" disabled={!transferTarget} onClick={sendTicketTransfer}>Предложить передачу</button><small>Заявка останется за вами, пока коллега не примет предложение.</small></section>}
-      {selectedTicket.assignee_id===user.id&&<div className="ticket-work-actions">
+      {(selectedTicket.assignee_id===user.id||ticketParticipants.some(person=>person.user_id===user.id&&person.assignment_status==="accepted"))&&<div className="ticket-work-actions">
         {["accepted","waiting_equipment"].includes(selectedTicket.status)&&<button className="primary-action" onClick={()=>changeTicketWorkStatus("in_progress")}>Начать работу</button>}
         
         
       </div>}
       {modules.feedback&&(user.role==="admin"||user.permissions?.["tickets.comment"])&&<section className="ticket-comments"><h3>Обратная связь по заявке</h3>{ticketComments.map(comment=><article key={comment.id}><b>{comment.author_name||"Сотрудник"}</b><small>{new Date(comment.created_at).toLocaleString("ru-RU")}</small><p>{comment.body}</p></article>)}{ticketComments.length===0&&<EmptyState text="Комментариев пока нет."/>}<form onSubmit={submitTicketComment}><textarea value={ticketComment} onChange={e=>setTicketComment(e.target.value)} placeholder="Сообщение, уточнение или вопрос по заявке"/><button className="secondary-action" type="submit" disabled={!ticketComment.trim()}>Отправить комментарий</button></form></section>}
       <div className="ticket-reports"><h3>Отчёты о выполненных работах</h3>{ticketReports.map(r=><article key={r.id}><b>{r.author_name}</b><small>{new Date(r.created_at).toLocaleString("ru-RU")}</small>{r.findings&&<p><strong>Обнаружено:</strong> {r.findings}</p>}<p><strong>Выполнено:</strong> {r.work_done}</p>{r.remaining_work&&<p><strong>Осталось:</strong> {r.remaining_work}</p>}{r.next_steps&&<p><strong>Дальнейшие действия:</strong> {r.next_steps}</p>}</article>)}{ticketReports.length===0&&<EmptyState text="Отчётов пока нет."/>}</div>
-      {selectedTicket.assignee_id===user.id&&["accepted","in_progress","waiting_equipment"].includes(selectedTicket.status)&&<form className="ticket-report-form" onSubmit={submitTicketReport}><h3>Добавить отчёт</h3>
+      {(selectedTicket.assignee_id===user.id||ticketParticipants.some(person=>person.user_id===user.id&&person.assignment_status==="accepted"))&&["accepted","in_progress","waiting_equipment"].includes(selectedTicket.status)&&<form className="ticket-report-form" onSubmit={submitTicketReport}><h3>Добавить отчёт</h3>
         <label>Что обнаружено<textarea value={reportForm.findings} onChange={e=>setReportForm({...reportForm,findings:e.target.value})}/></label>
         <label>Какие работы выполнены<textarea required minLength={2} value={reportForm.workDone} onChange={e=>setReportForm({...reportForm,workDone:e.target.value})}/></label>
         <label>Что осталось сделать<textarea value={reportForm.remainingWork} onChange={e=>setReportForm({...reportForm,remainingWork:e.target.value})}/></label>
