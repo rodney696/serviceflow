@@ -6,6 +6,35 @@ import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
 
 const router = Router();
 
+async function canReadCollaborativeTicket(db, req, ticketId) {
+  const result = await db.query(
+    `SELECT t.id,t.status,t.assignee_id,t.created_by,t.object_id,t.planned_at,t.department_folder_id,
+       (
+         $3::boolean OR t.assignee_id=$2 OR t.created_by=$2
+         OR EXISTS (SELECT 1 FROM ticket_assignees ta
+                    WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id
+                      AND ta.user_id=$2 AND ta.assignment_status IN ('pending','accepted'))
+         OR EXISTS (SELECT 1 FROM organization_folder_members fm
+                    WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2)
+         OR EXISTS (SELECT 1 FROM organization_folders folder
+                    WHERE folder.organization_id=t.organization_id AND folder.id=t.department_folder_id AND folder.manager_id=$2)
+         OR (t.status='new' AND t.assignee_id IS NULL AND
+             (t.department_folder_id IS NULL OR EXISTS (
+               SELECT 1 FROM organization_folder_members fm
+               WHERE fm.organization_id=t.organization_id AND fm.folder_id=t.department_folder_id AND fm.user_id=$2
+             )))
+       ) AS can_read,
+       ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id)) AS object_allowed
+     FROM tickets t
+     WHERE t.id=$5 AND t.organization_id=$1`,
+    [req.user.organization_id, req.user.id,
+      req.user.role === "admin" || (req.user.permissions?.["tickets.view"] === true && req.user.permissions?.["tickets.view_all"] === true),
+      req.user.role, ticketId]
+  );
+  if (!result.rowCount || !result.rows[0].can_read || !result.rows[0].object_allowed) return null;
+  return result.rows[0];
+}
+
 async function notifyAbsenceScheduleConflicts(client,{organizationId,userId,startsOn,endsOn,absenceId}){
   const result=await client.query(
     `SELECT count(*)::int AS count,
@@ -552,6 +581,209 @@ router.post("/team/absences/:id/cancel", requireAuth, async (req, res) => {
     res.json({cancelled:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
   finally{client.release();}
+});
+
+
+router.get("/tickets/:id/participants", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const ticket = await canReadCollaborativeTicket(pool, req, req.params.id);
+  if (!ticket) return res.status(404).json({ error: "Заявка не найдена или недоступна" });
+  const result = await query(
+    `SELECT ta.id,ta.user_id,ta.assignment_status,ta.is_lead,ta.assignment_source,
+       ta.team_id,ta.team_name_snapshot,ta.created_at,ta.responded_at,
+       u.full_name,assigner.full_name AS assigned_by_name
+     FROM ticket_assignees ta
+     JOIN users u ON u.id=ta.user_id
+     LEFT JOIN users assigner ON assigner.id=ta.assigned_by
+     WHERE ta.organization_id=$1 AND ta.ticket_id=$2
+     ORDER BY ta.is_lead DESC,ta.created_at,u.full_name`,
+    [req.user.organization_id, req.params.id]
+  );
+  res.json({ items: result.rows });
+});
+
+router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tickets.assign"), async (req, res) => {
+  const parsed = z.object({
+    teamId: z.string().uuid(),
+    leadUserId: z.string().uuid()
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите бригаду и основного исполнителя" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const ticketResult = await client.query(
+      `SELECT id,number,title,status,assignee_id,object_id,planned_at,department_folder_id
+       FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE`,
+      [req.params.id, req.user.organization_id]
+    );
+    if (!ticketResult.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Заявка не найдена" });
+    }
+    const ticket = ticketResult.rows[0];
+    if (["completed","cancelled","in_progress","waiting_equipment"].includes(ticket.status)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Состав бригады можно назначить до начала выполнения заявки" });
+    }
+    const team = await client.query(
+      `SELECT t.id,t.name,tm.user_id
+       FROM staff_teams t
+       JOIN staff_team_members tm ON tm.team_id=t.id AND tm.organization_id=t.organization_id AND tm.removed_at IS NULL
+       JOIN memberships m ON m.organization_id=tm.organization_id AND m.user_id=tm.user_id AND m.is_active=true
+       JOIN users u ON u.id=tm.user_id AND u.is_active=true
+       WHERE t.id=$1 AND t.organization_id=$2 AND t.is_active=true
+       ORDER BY tm.added_at,u.full_name`,
+      [parsed.data.teamId, req.user.organization_id]
+    );
+    if (!team.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Активная бригада с участниками не найдена" });
+    }
+    const teamMembers = [...new Set(team.rows.map(row => row.user_id))];
+    if (!teamMembers.includes(parsed.data.leadUserId)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Основной исполнитель должен входить в выбранную бригаду" });
+    }
+    const eligible = await client.query(
+      `SELECT m.user_id,u.full_name,
+         EXISTS (
+           SELECT 1 FROM staff_absences a
+           WHERE a.organization_id=m.organization_id AND a.user_id=m.user_id AND a.status='approved'
+             AND COALESCE($4::date,CURRENT_DATE) BETWEEN a.starts_on AND a.ends_on
+         ) AS absent,
+         COALESCE(sa.status,'available') AS availability_status,
+         sa.available_until
+       FROM memberships m JOIN users u ON u.id=m.user_id
+       LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=m.user_id
+       WHERE m.organization_id=$1 AND m.user_id=ANY($2::uuid[]) AND m.is_active=true AND u.is_active=true
+         AND (m.role='admin' OR m.permissions @> '{"tickets.view":true}'::jsonb)
+         AND serviceflow_can_access_object($1,m.user_id,$3)
+         AND ($5::uuid IS NULL OR m.role='admin'
+           OR EXISTS (SELECT 1 FROM organization_folder_members fm WHERE fm.organization_id=$1 AND fm.folder_id=$5 AND fm.user_id=m.user_id)
+           OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=$1 AND f.id=$5 AND f.manager_id=m.user_id))`,
+      [req.user.organization_id, teamMembers, ticket.object_id, ticket.planned_at, ticket.department_folder_id]
+    );
+    const eligibleById = new Map(eligible.rows.map(row => [row.user_id,row]));
+    const excluded = teamMembers.map(id => eligibleById.get(id)).filter(row => !row || row.absent || (row.availability_status === "unavailable") ||
+      (row.availability_status === "busy" && row.available_until && new Date(row.available_until) <= new Date()))
+      .map(row => ({ userId: row?.user_id || null, fullName: row?.full_name || "Сотрудник", reason: row?.absent ? "absence" : row?.availability_status === "unavailable" ? "unavailable" : "not_available" }));
+    const eligibleIds = teamMembers.filter(id => eligibleById.has(id) && !excluded.some(item => item.userId === id));
+    if (!eligibleIds.includes(parsed.data.leadUserId)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Основной исполнитель недоступен на дату планового выезда", excluded });
+    }
+    if (eligibleIds.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "В бригаде сейчас нет доступных участников", excluded });
+    }
+    await client.query(
+      `UPDATE ticket_assignees SET assignment_status='removed',removed_at=now(),updated_at=now()
+       WHERE organization_id=$1 AND ticket_id=$2 AND assignment_status IN ('pending','accepted')`,
+      [req.user.organization_id, req.params.id]
+    );
+    await client.query(
+      `UPDATE tickets SET assignee_id=NULL,status=CASE WHEN status='accepted' THEN 'new' ELSE status END,updated_at=now()
+       WHERE id=$1 AND organization_id=$2`,
+      [req.params.id, req.user.organization_id]
+    );
+    await client.query(
+      `INSERT INTO ticket_assignees
+       (organization_id,ticket_id,user_id,team_id,team_name_snapshot,assignment_source,assignment_status,is_lead,assigned_by)
+       SELECT $1,$2,member_id,$3,$4,'team','pending',member_id=$5,$6
+       FROM unnest($7::uuid[]) AS member_id`,
+      [req.user.organization_id, req.params.id, parsed.data.teamId, team.rows[0].name, parsed.data.leadUserId, req.user.id, eligibleIds]
+    );
+    await client.query(
+      `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
+       VALUES($1,$2,'ticket.team_assigned','ticket',$3,$4)`,
+      [req.user.organization_id, req.user.id, req.params.id,
+       JSON.stringify({ teamId: parsed.data.teamId, teamName: team.rows[0].name, leadUserId: parsed.data.leadUserId, participantIds: eligibleIds, excluded })]
+    );
+    await client.query(
+      `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+       SELECT $1,member_id,'Вас добавили в бригаду по заявке',$2,'ticket',$3,'tickets'
+       FROM unnest($4::uuid[]) AS member_id`,
+      [req.user.organization_id, `Заявка #${ticket.number}: ${ticket.title}. Подтвердите участие.`, req.params.id, eligibleIds]
+    );
+    const participants = await client.query(
+      `SELECT ta.id,ta.user_id,ta.assignment_status,ta.is_lead,ta.team_name_snapshot,u.full_name
+       FROM ticket_assignees ta JOIN users u ON u.id=ta.user_id
+       WHERE ta.organization_id=$1 AND ta.ticket_id=$2
+       ORDER BY ta.is_lead DESC,u.full_name`,
+      [req.user.organization_id, req.params.id]
+    );
+    await client.query("COMMIT");
+    res.status(201).json({ items: participants.rows, excluded });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+});
+
+router.post("/tickets/:id/participants/:participantId/respond", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+  const parsed = z.object({ decision: z.enum(["accept","decline"]) }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите принять или отклонить участие" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const participant = await client.query(
+      `SELECT ta.*,t.status AS ticket_status,t.assignee_id,t.number,t.title
+       FROM ticket_assignees ta JOIN tickets t ON t.id=ta.ticket_id AND t.organization_id=ta.organization_id
+       WHERE ta.id=$1 AND ta.ticket_id=$2 AND ta.organization_id=$3 AND ta.user_id=$4
+       FOR UPDATE OF ta,t`,
+      [req.params.participantId, req.params.id, req.user.organization_id, req.user.id]
+    );
+    if (!participant.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Ваше приглашение к заявке не найдено" });
+    }
+    const row = participant.rows[0];
+    if (row.assignment_status !== "pending") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "На это приглашение уже дан ответ" });
+    }
+    if (["completed","cancelled"].includes(row.ticket_status)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Заявка уже завершена или отменена" });
+    }
+    if (parsed.data.decision === "accept" && row.is_lead && row.assignee_id && row.assignee_id !== req.user.id) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Основной исполнитель уже назначен. Обновите заявку." });
+    }
+    const updated = await client.query(
+      `UPDATE ticket_assignees SET assignment_status=$1,responded_at=now(),updated_at=now()
+       WHERE id=$2 RETURNING id,user_id,assignment_status,is_lead`,
+      [parsed.data.decision === "accept" ? "accepted" : "declined", req.params.participantId]
+    );
+    if (parsed.data.decision === "accept" && row.is_lead) {
+      await client.query(
+        `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
+         WHERE id=$2 AND organization_id=$3 AND (assignee_id IS NULL OR assignee_id=$1)`,
+        [req.user.id, req.params.id, req.user.organization_id]
+      );
+    }
+    await client.query(
+      `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
+       VALUES($1,$2,$3,'ticket',$4,$5)`,
+      [req.user.organization_id, req.user.id,
+       parsed.data.decision === "accept" ? "ticket.participant_accepted" : "ticket.participant_declined",
+       req.params.id, JSON.stringify({ participantId: req.params.participantId, isLead: row.is_lead })]
+    );
+    if (row.assigned_by && row.assigned_by !== req.user.id) {
+      await client.query(
+        `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
+         VALUES($1,$2,$3,$4,'ticket',$5,'tickets')`,
+        [req.user.organization_id, row.assigned_by,
+         parsed.data.decision === "accept" ? "Сотрудник подтвердил участие" : "Сотрудник отказался от заявки",
+         `${req.user.full_name}: заявка #${row.number} — ${parsed.data.decision === "accept" ? "участие подтверждено" : "участие отклонено"}.`,
+         req.params.id]
+      );
+    }
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
 });
 
 export default router;
