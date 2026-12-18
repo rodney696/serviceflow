@@ -771,6 +771,7 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
         [req.user.organization_id, req.params.id]
       );
       if (replacement.rowCount) {
+        await client.query("UPDATE ticket_assignees SET is_lead=false,updated_at=now() WHERE organization_id=$1 AND ticket_id=$2 AND is_lead=true AND id<>$3",[req.user.organization_id,req.params.id,replacement.rows[0].id]);
         await client.query("UPDATE ticket_assignees SET is_lead=true,updated_at=now() WHERE id=$1",[replacement.rows[0].id]);
         await client.query(
           `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
@@ -785,6 +786,7 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
         [req.user.organization_id, req.params.id]
       );
       if (row.is_lead || !currentLead.rowCount) {
+        await client.query("UPDATE ticket_assignees SET is_lead=false,updated_at=now() WHERE organization_id=$1 AND ticket_id=$2 AND is_lead=true AND id<>$3",[req.user.organization_id,req.params.id,req.params.participantId]);
         await client.query("UPDATE ticket_assignees SET is_lead=true,updated_at=now() WHERE id=$1",[req.params.participantId]);
         await client.query(
           `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
