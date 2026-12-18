@@ -762,6 +762,19 @@ try{
   await call("/tickets/"+teamTicket.id+"/team-assignment",{method:"POST",token:workerOne.token,expected:403,body:{
     teamId:serviceTeam.id,leadUserId:workerOne.user.id
   }});
+  const temporaryTeamTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI temporary team ticket",description:"Verify temporary team assignment",
+    objectId:object.id,priority:"normal",requesterName:"CI Dispatcher",requesterPhone:"+37120000000",
+    serviceRequestTypeId:teamRequestType.id
+  }});
+  const temporaryTeamAssignment=await call("/tickets/"+temporaryTeamTicket.id+"/team-assignment",{method:"POST",token:login.token,expected:201,body:{
+    teamName:"CI Temporary Crew",memberIds:[workerOne.user.id,workerTwo.user.id],leadUserId:workerOne.user.id
+  }});
+  assert.equal(temporaryTeamAssignment.items.length,2,"temporary team assignment includes selected active employees");
+  assert.ok(temporaryTeamAssignment.items.every(item=>item.team_id===null&&item.team_name_snapshot==="CI Temporary Crew"),"temporary team name is snapshotted without creating a permanent team");
+  await call("/tickets/"+temporaryTeamTicket.id+"/team-assignment",{method:"POST",token:login.token,expected:400,body:{
+    teamName:"CI Invalid Crew",memberIds:[workerOne.user.id,workerOne.user.id],leadUserId:workerOne.user.id
+  }});
   await call("/team/availability",{method:"POST",token:login.token,body:{
     targetUserId:workerOne.user.id,status:"unavailable",reason:"CI availability exclusion test"
   }});
