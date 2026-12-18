@@ -142,7 +142,7 @@ router.get("/team/workload", requireAuth, async (req, res) => {
        updater.full_name AS availability_updated_by
      FROM memberships m
      JOIN users u ON u.id=m.user_id AND u.is_active=true
-     LEFT JOIN tickets t ON t.organization_id=m.organization_id AND t.assignee_id=u.id
+     LEFT JOIN tickets t ON t.organization_id=m.organization_id AND (t.assignee_id=u.id OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=u.id AND ta.assignment_status='accepted'))
        AND ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$5,t.object_id))
        AND ($7::boolean OR ($8::boolean AND u.id=$5))
      LEFT JOIN staff_availability sa ON sa.organization_id=m.organization_id AND sa.user_id=u.id
