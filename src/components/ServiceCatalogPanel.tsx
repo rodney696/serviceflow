@@ -13,6 +13,7 @@ type Direction = {
   id: string; name: string; description?: string; color?: string;
   sort_order?: number; is_active?: boolean; request_types: RequestType[];
 };
+type TeamOption = { id: string; name: string };
 type Props = { token: string; canManage: boolean };
 
 async function api<T>(token: string, path: string, options: RequestInit = {}): Promise<T> {
@@ -28,6 +29,7 @@ async function api<T>(token: string, path: string, options: RequestInit = {}): P
 export default function ServiceCatalogPanel({ token, canManage }: Props) {
   const [directions, setDirections] = useState<Direction[]>([]);
   const [folders, setFolders] = useState<FolderOption[]>([]);
+  const [teams, setTeams] = useState<TeamOption[]>([]);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -39,18 +41,21 @@ export default function ServiceCatalogPanel({ token, canManage }: Props) {
   const [description, setDescription] = useState("");
   const [requiresObject, setRequiresObject] = useState(false);
   const [requiresLocation, setRequiresLocation] = useState(false);
+  const [defaultTeamId, setDefaultTeamId] = useState("");
   const [folderIds, setFolderIds] = useState<string[]>([]);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const [catalog, folderResult] = await Promise.all([
+      const [catalog, folderResult, teamResult] = await Promise.all([
         api<{ items: Direction[] }>(token, "/services/catalog" + (includeInactive && canManage ? "?includeInactive=1" : "")),
-        api<{ items: FolderOption[] }>(token, "/organization/folders" + (includeInactive && canManage ? "?includeInactive=1" : ""))
+        api<{ items: FolderOption[] }>(token, "/organization/folders" + (includeInactive && canManage ? "?includeInactive=1" : "")),
+        canManage ? api<{ items: TeamOption[] }>(token, "/services/teams") : Promise.resolve({ items: [] })
       ]);
       setDirections(catalog.items || []);
       setFolders((folderResult.items || []).filter(folder => folder.isActive !== false));
+      setTeams(teamResult.items || []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось загрузить каталог");
     } finally {
@@ -62,7 +67,7 @@ export default function ServiceCatalogPanel({ token, canManage }: Props) {
 
   function closeEditor() {
     setEditor(null); setEditingId(null); setDirectionId(""); setName(""); setDescription("");
-    setRequiresObject(false); setRequiresLocation(false); setFolderIds([]);
+    setRequiresObject(false); setRequiresLocation(false); setDefaultTeamId(""); setFolderIds([]);
   }
 
   function openDirection(direction?: Direction) {
@@ -74,6 +79,7 @@ export default function ServiceCatalogPanel({ token, canManage }: Props) {
     setError(""); setEditor("type"); setEditingId(type?.id || null); setDirectionId(type?.directionId || parentId);
     setName(type?.name || ""); setDescription(type?.description || "");
     setRequiresObject(type?.requiresObject || false); setRequiresLocation(type?.requiresLocation || false);
+    setDefaultTeamId(type?.defaultTeamId || "");
     setFolderIds((type?.folders || []).filter(folder => folder.isActive).map(folder => folder.id));
   }
 
@@ -87,7 +93,7 @@ export default function ServiceCatalogPanel({ token, canManage }: Props) {
           method: editingId ? "PATCH" : "POST", body: JSON.stringify(body)
         });
       } else if (editor === "type") {
-        const body = { directionId, name, description, requiresObject, requiresLocation, folderIds };
+        const body = { directionId, name, description, requiresObject, requiresLocation, defaultTeamId: defaultTeamId || null, folderIds };
         await api(token, editingId ? "/services/request-types/" + editingId : "/services/request-types", {
           method: editingId ? "PATCH" : "POST", body: JSON.stringify(body)
         });
@@ -165,6 +171,7 @@ export default function ServiceCatalogPanel({ token, canManage }: Props) {
           <label><input type="checkbox" checked={requiresObject} onChange={event => setRequiresObject(event.target.checked)} /> Требуется выбрать объект</label>
           <label><input type="checkbox" checked={requiresLocation} onChange={event => setRequiresLocation(event.target.checked)} /> Требуется указать помещение или место</label>
         </div>
+        <label>Бригада по умолчанию<select value={defaultTeamId} onChange={event => setDefaultTeamId(event.target.value)}><option value="">Не назначена</option>{teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select><small>Можно изменить исполнителей при создании или назначении заявки.</small></label>
         <fieldset className="service-folder-picker"><legend>Какие подразделения выполняют эту услугу?</legend>
           {folders.map(folder => <label key={folder.id}><input type="checkbox" checked={folderIds.includes(folder.id)} onChange={event => setFolderIds(current => event.target.checked ? [...current, folder.id] : current.filter(id => id !== folder.id))} /> {folder.name}</label>)}
           {folders.length === 0 && <small>Сначала создайте подразделения в разделе «Структура».</small>}
