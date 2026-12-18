@@ -33,7 +33,7 @@ organizational departments.
 | 2 | Customers and objects | Customer groups, customer contacts, objects, object contacts, contracts and object history | 98% |
 | 3 | Requests and QR intake | Request lifecycle, public QR form, requester details, spam protection, contract-aware intake | 90% |
 | 4 | Employees and teams | Employee profiles, professions, teams/pairs, availability, absences and assignment | 77% |
-| 5 | Internal-work workspace | Departments, hierarchy, internal tasks, delegated responsibility and workspace isolation | Architecture 25%; implementation not re-estimated |
+| 5 | Internal-work workspace | Departments, hierarchy, internal tasks, delegated responsibility and workspace isolation | Architecture 25%; workspace data-model groundwork added; API isolation not implemented |
 | 6 | External-service workspace | Multiple service directions, service catalog, routing, customer/object/contract relations | Not re-estimated |
 | 7 | Desktop dispatcher experience | Main navigation, request desk, tables, calendar, dashboards and operational workflows | 40% |
 | 8 | Mobile experience | Dedicated compact workflows, Android/iOS layouts, PWA, touch targets and field use | 40% |
@@ -47,7 +47,7 @@ organizational departments.
 | 16 | Installation, updates and portability | Installer, self-hosted deployment, HTTPS, backup/restore, data transfer and upgrades | Not re-estimated |
 | 17 | Quality, security and release readiness | Automated tests, CI, dependency/security review, accessibility, real-device visual tests and release checklist | Not re-estimated |
 
-## Cross-cutting rules
+## Current implementation note — workspace data model\n\nMigration 063 adds an explicit nullable `tickets.workspace` discriminator. Existing single-mode organizations are backfilled from their configured operating mode. Existing hybrid tickets remain unclassified (`NULL`) because object/customer links are not a safe classifier. New hybrid ticket creation must require an explicit choice. This is database groundwork only: list, report, calendar and authorization scoping still need coordinated API integration and tests.\n\n## Cross-cutting rules
 
 - Keep internal and external work explicitly separated in database and API
   authorization; never rely on hiding UI elements for access control.
