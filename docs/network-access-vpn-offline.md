@@ -211,3 +211,30 @@ A user can be assigned more than one approved connection profile when needed, bu
 ### Legal and operational review
 
 Before shipping any protocol adapter, review applicable law and provider terms in the countries where the customer deploys it. ServiceFlow is a corporate work-management product; its network features are intended to secure access to the customer's own systems and must not be represented as a tool that defeats government or provider controls. Provide administrators with clear documentation of the network paths and the data that traverses them.
+
+
+## Implementation progress (candidate branch)
+
+This section tracks implementation separately from the architecture proposal. Percentages are estimates of completed scope, not test or release approval.
+
+| Stage | Scope | Progress |
+|---|---|---:|
+| 1 | Network, VPN, and offline architecture | 100% |
+| 2 | Technology catalog and provider-neutral adapter contract | 35% |
+| 3 | Operational WireGuard adapter and secure key lifecycle | 0% |
+| 4 | Authenticated API for gateways, device enrollment, status, and revocation | 0% |
+| 5 | Administrator UI for profiles and managed devices | 0% |
+| 6 | Installer, deployment modes, firewall validation, and recovery | 0% |
+| 7 | Additional VPN and proxy gateway adapters | 0% |
+| 8 | Mobile offline cache, sync queue, and conflict handling | 0% |
+
+### Work completed in stage 2
+
+- Added `server/src/network-providers.js` with a provider-neutral technology catalog and adapter registry.
+- Catalog entries distinguish Layer-3 VPN technologies from proxy transports.
+- Registry validates adapter identity, duplicate registration, and required lifecycle methods.
+- The registry reports whether a provider is operational; catalog presence alone is never represented as a working connection.
+- Added `server/scripts/network-providers.test.js` for category separation, defensive copies, unknown IDs, operational status, and adapter validation.
+- These files are committed on `release/visual-test-candidate`. The tests have been authored but have not yet been executed in a local or CI environment.
+- No VPN binary, daemon, client configuration, private key, firewall rule, public port, database migration, or production server setting has been added or changed.
+- The first operational adapter remains WireGuard, pending a separate security and deployment implementation.
