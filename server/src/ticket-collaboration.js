@@ -700,7 +700,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
     );
     await client.query(
       `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
-       SELECT $1,member_id,'Вас добавили в бригаду по заявке',$2,'ticket',$3,'tickets'
+       SELECT $1,member_id,'Вас добавили в бригаду по заявке',$2,'ticket',$3,'ticket_assigned'
        FROM unnest($4::uuid[]) AS member_id`,
       [req.user.organization_id, `Заявка #${ticket.number}: ${ticket.title}. Подтвердите участие.`, req.params.id, eligibleIds]
     );
@@ -771,7 +771,7 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
     if (row.assigned_by && row.assigned_by !== req.user.id) {
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
-         VALUES($1,$2,$3,$4,'ticket',$5,'tickets')`,
+         VALUES($1,$2,$3,$4,'ticket',$5,'ticket_status')`,
         [req.user.organization_id, row.assigned_by,
          parsed.data.decision === "accept" ? "Сотрудник подтвердил участие" : "Сотрудник отказался от заявки",
          `${req.user.full_name}: заявка #${row.number} — ${parsed.data.decision === "accept" ? "участие подтверждено" : "участие отклонено"}.`,
