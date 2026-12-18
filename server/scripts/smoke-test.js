@@ -630,6 +630,11 @@ try{
   assert.equal(activeTeams.items.some(team=>team.id===createdTeam.id),false,"archived teams are hidden from the active list");
   const archivedTeams=await call("/team/teams?includeInactive=1",{token:login.token});
   assert.equal(archivedTeams.items.find(team=>team.id===createdTeam.id)?.is_active,false,"admin can inspect archived teams without deleting their history");
+  const restoredTeam=await call("/team/teams/"+createdTeam.id,{method:"PATCH",token:login.token,body:{isActive:true}});
+  assert.equal(restoredTeam.is_active,true,"admin can restore an archived team");
+  assert.equal(restoredTeam.members.length,0,"restored teams require an explicit review of their current membership");
+  const restoredTeams=await call("/team/teams",{token:login.token});
+  assert.ok(restoredTeams.items.some(team=>team.id===createdTeam.id),"restored team returns to the active team list");
 
   const rootFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
     name:"CI Operations",description:"Top-level organization folder",memberIds:[workerOne.user.id],managerId:workerOne.user.id
