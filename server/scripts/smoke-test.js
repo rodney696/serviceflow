@@ -356,7 +356,7 @@ try{
   const objectCommentActivity=await call("/objects/"+object.id+"/activity",{token:login.token});
   assert.ok(objectCommentActivity.items.some(item=>item.action==="object.comment"&&item.body==="Object comment smoke test"),"object comments appear in the object activity timeline");
 
-  const availabilityManagerInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"availability-manager@example.invalid",fullName:"Availability Manager",role:"manager"}});
+  const availabilityManagerInvite=await call("/users/invitations",{method:"POST",token:login.token,expected:201,body:{email:"availability-manager@example.invalid",fullName:"Availability Manager",profession:"Инженер",role:"manager"}});
   const availabilityManagerToken=new URL("http://serviceflow.local"+availabilityManagerInvite.invitePath).searchParams.get("token");
   const availabilityManagerAccepted=await call("/users/accept-invitation",{method:"POST",expected:201,body:{token:availabilityManagerToken,login:"availabilitymanager",password:"x"}});
   const availabilityManager=await call("/auth/me",{token:availabilityManagerAccepted.token});
@@ -364,6 +364,11 @@ try{
   assert.equal(availabilityManager.permissions["tickets.report_any"],true,"manager receives permission to report on colleague tickets by default");
   assert.equal(availabilityManager.permissions["procurement.view_all"],true,"manager receives team procurement visibility by default");
   assert.equal(availabilityManager.permissions["tickets.view_all"],true,"manager receives team-wide ticket visibility by default");
+  const invitedManagerProfile=(await call("/users",{token:login.token})).items.find(item=>item.id===availabilityManager.id);
+  assert.equal(invitedManagerProfile.profession,"Инженер","profession is saved from invitation and attached to organization membership");
+  await call("/users/"+availabilityManager.id+"/profile",{method:"PATCH",token:login.token,body:{fullName:"Availability Manager",profession:"Инженер по эксплуатации"}});
+  const updatedManagerProfile=(await call("/users",{token:login.token})).items.find(item=>item.id===availabilityManager.id);
+  assert.equal(updatedManagerProfile.profession,"Инженер по эксплуатации","profession can be updated in employee profile");
   await call("/team/availability",{method:"POST",token:availabilityManagerAccepted.token,body:{targetUserId:initialized.user.id,status:"busy",reason:"Работа на другом объекте",objectId:object.id,availableUntil:new Date(Date.now()+60*60*1000).toISOString()}});
   const workloadWithAvailability=await call("/team/workload",{token:login.token});
   const adminWorkload=workloadWithAvailability.items.find(person=>person.id===initialized.user.id);
