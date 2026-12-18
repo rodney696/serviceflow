@@ -639,7 +639,7 @@ try{
   const childFolder=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{
     name:"CI IT",parentId:rootFolder.id,memberIds:[workerOne.user.id],managerId:workerOne.user.id
   }});
-  assert.equal(childFolder.parent_id,rootFolder.id,"organization folders support nesting");
+  assert.equal(childFolder.parentId,rootFolder.id,"organization folders support nesting");
   await call("/organization/folders/"+rootFolder.id,{method:"PATCH",token:login.token,expected:400,body:{parentId:childFolder.id}});
   await call("/organization/folders/"+childFolder.id,{method:"PATCH",token:login.token,expected:400,body:{parentId:childFolder.id}});
   const cycleFolderA=await call("/organization/folders",{method:"POST",token:login.token,expected:201,body:{name:"CI Cycle A"}});
