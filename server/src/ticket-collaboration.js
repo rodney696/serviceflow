@@ -611,6 +611,11 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const visibleTicket = await canReadCollaborativeTicket(client, req, req.params.id);
+    if (!visibleTicket) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Заявка не найдена или недоступна" });
+    }
     const ticketResult = await client.query(
       `SELECT id,number,title,status,assignee_id,object_id,planned_at,department_folder_id
        FROM tickets WHERE id=$1 AND organization_id=$2 FOR UPDATE`,
@@ -667,14 +672,12 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
     const excluded = teamMembers.map(id => eligibleById.get(id)).filter(row => !row || row.absent || (row.availability_status === "unavailable"))
       .map(row => ({ userId: row?.user_id || null, fullName: row?.full_name || "Сотрудник", reason: row?.absent ? "absence" : row?.availability_status === "unavailable" ? "unavailable" : "not_available" }));
     const eligibleIds = teamMembers.filter(id => eligibleById.has(id) && !excluded.some(item => item.userId === id));
-    if (!eligibleIds.includes(parsed.data.leadUserId)) {
-      await client.query("ROLLBACK");
-      return res.status(409).json({ error: "Основной исполнитель недоступен на дату планового выезда", excluded });
-    }
     if (eligibleIds.length === 0) {
       await client.query("ROLLBACK");
       return res.status(409).json({ error: "В бригаде сейчас нет доступных участников", excluded });
     }
+    const effectiveLeadUserId = eligibleIds.includes(parsed.data.leadUserId) ? parsed.data.leadUserId : eligibleIds[0];
+    const leadReassigned = effectiveLeadUserId !== parsed.data.leadUserId;
     await client.query(
       `UPDATE ticket_assignees SET assignment_status='removed',removed_at=now(),updated_at=now()
        WHERE organization_id=$1 AND ticket_id=$2 AND assignment_status IN ('pending','accepted')`,
@@ -696,7 +699,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
        VALUES($1,$2,'ticket.team_assigned','ticket',$3,$4)`,
       [req.user.organization_id, req.user.id, req.params.id,
-       JSON.stringify({ teamId: parsed.data.teamId, teamName: team.rows[0].name, leadUserId: parsed.data.leadUserId, participantIds: eligibleIds, excluded })]
+       JSON.stringify({ teamId: parsed.data.teamId, teamName: team.rows[0].name, leadUserId: effectiveLeadUserId, requestedLeadUserId: parsed.data.leadUserId, leadReassigned, participantIds: eligibleIds, excluded })]
     );
     await client.query(
       `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id,category)
@@ -712,7 +715,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
       [req.user.organization_id, req.params.id]
     );
     await client.query("COMMIT");
-    res.status(201).json({ items: participants.rows, excluded });
+    res.status(201).json({ items: participants.rows, excluded, leadReassigned, leadUserId: effectiveLeadUserId });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -725,6 +728,11 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const visibleTicket = await canReadCollaborativeTicket(client, req, req.params.id);
+    if (!visibleTicket) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Заявка не найдена или недоступна" });
+    }
     const participant = await client.query(
       `SELECT ta.*,t.status AS ticket_status,t.assignee_id,t.number,t.title
        FROM ticket_assignees ta JOIN tickets t ON t.id=ta.ticket_id AND t.organization_id=ta.organization_id
@@ -750,16 +758,40 @@ router.post("/tickets/:id/participants/:participantId/respond", requireAuth, req
       return res.status(409).json({ error: "Основной исполнитель уже назначен. Обновите заявку." });
     }
     const updated = await client.query(
-      `UPDATE ticket_assignees SET assignment_status=$1,responded_at=now(),updated_at=now()
+      `UPDATE ticket_assignees SET assignment_status=$1,responded_at=now(),updated_at=now(),
+         is_lead=CASE WHEN $1='declined' AND is_lead THEN false ELSE is_lead END
        WHERE id=$2 RETURNING id,user_id,assignment_status,is_lead`,
       [parsed.data.decision === "accept" ? "accepted" : "declined", req.params.participantId]
     );
-    if (parsed.data.decision === "accept" && row.is_lead) {
-      await client.query(
-        `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
-         WHERE id=$2 AND organization_id=$3 AND (assignee_id IS NULL OR assignee_id=$1)`,
-        [req.user.id, req.params.id, req.user.organization_id]
+    if (parsed.data.decision === "decline" && row.is_lead) {
+      const replacement = await client.query(
+        `SELECT id,user_id FROM ticket_assignees
+         WHERE organization_id=$1 AND ticket_id=$2 AND assignment_status='accepted'
+         ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+        [req.user.organization_id, req.params.id]
       );
+      if (replacement.rowCount) {
+        await client.query("UPDATE ticket_assignees SET is_lead=true,updated_at=now() WHERE id=$1",[replacement.rows[0].id]);
+        await client.query(
+          `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
+           WHERE id=$2 AND organization_id=$3 AND assignee_id IS NULL`,
+          [replacement.rows[0].user_id, req.params.id, req.user.organization_id]
+        );
+      }
+    } else if (parsed.data.decision === "accept" && (row.is_lead || !row.assignee_id)) {
+      const currentLead = await client.query(
+        `SELECT 1 FROM ticket_assignees
+         WHERE organization_id=$1 AND ticket_id=$2 AND is_lead=true AND assignment_status='accepted' LIMIT 1`,
+        [req.user.organization_id, req.params.id]
+      );
+      if (row.is_lead || !currentLead.rowCount) {
+        await client.query("UPDATE ticket_assignees SET is_lead=true,updated_at=now() WHERE id=$1",[req.params.participantId]);
+        await client.query(
+          `UPDATE tickets SET assignee_id=$1,status=CASE WHEN status='new' THEN 'accepted' ELSE status END,updated_at=now()
+           WHERE id=$2 AND organization_id=$3 AND (assignee_id IS NULL OR assignee_id=$1)`,
+          [req.user.id, req.params.id, req.user.organization_id]
+        );
+      }
     }
     await client.query(
       `INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details)
