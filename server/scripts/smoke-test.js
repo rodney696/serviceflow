@@ -782,6 +782,20 @@ try{
   const ticketWithNewLead=await call("/tickets",{token:login.token});
   assert.equal(ticketWithNewLead.items.find(item=>item.id===ticketWithUnavailableMember.id).assignee_id,workerTwo.user.id,"remaining team member can accept and lead the work");
   await call("/team/availability",{method:"POST",token:login.token,body:{targetUserId:workerOne.user.id,status:"available"}});
+  const ticketAfterLeadDecline=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI team lead decline ticket",description:"Another member should continue after the lead declines",
+    objectId:object.id,priority:"normal",requesterName:"CI Dispatcher",requesterPhone:"+37120000000",
+    serviceRequestTypeId:teamRequestType.id
+  }});
+  const assignmentAfterLeadDecline=await call("/tickets/"+ticketAfterLeadDecline.id+"/team-assignment",{method:"POST",token:login.token,expected:201,body:{
+    teamId:serviceTeam.id,leadUserId:workerOne.user.id
+  }});
+  await call("/tickets/"+ticketAfterLeadDecline.id+"/participants/"+assignmentAfterLeadDecline.items.find(item=>item.user_id===workerOne.user.id).id+"/respond",{method:"POST",token:workerOne.token,body:{decision:"decline"}});
+  await call("/tickets/"+ticketAfterLeadDecline.id+"/participants/"+assignmentAfterLeadDecline.items.find(item=>item.user_id===workerTwo.user.id).id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
+  const ticketAfterReplacementLead=await call("/tickets",{token:login.token});
+  assert.equal(ticketAfterReplacementLead.items.find(item=>item.id===ticketAfterLeadDecline.id).assignee_id,workerTwo.user.id,"another participant can take over when the selected lead declines");
+  const participantsAfterReplacement=await call("/tickets/"+ticketAfterLeadDecline.id+"/participants",{token:login.token});
+  assert.equal(participantsAfterReplacement.items.find(item=>item.user_id===workerTwo.user.id).is_lead,true,"the accepting colleague is promoted to lead after the original lead declines");
 
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
