@@ -2237,7 +2237,7 @@ app.post("/api/users", requireAuth, requirePermission("users.invite"), async (re
 });
 
 app.patch("/api/users/:id/profile",requireAuth,requirePermission("users.manage"),async(req,res)=>{
-  const parsed=z.object({fullName:z.string().trim().min(2).max(120)}).safeParse(req.body);
+  const parsed=z.object({fullName:z.string().trim().min(2).max(120),profession:z.string().trim().max(100).optional().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректное ФИО"});
   const client=await pool.connect();
   try{
@@ -2246,8 +2246,10 @@ app.patch("/api/users/:id/profile",requireAuth,requirePermission("users.manage")
     if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Сотрудник не найден"});}
     if(target.rows[0].role==="admin"&&req.user.role!=="admin"){await client.query("ROLLBACK");return res.status(403).json({error:"Изменять данные администратора может только администратор"});}
     const updated=await client.query("UPDATE users SET full_name=$1 WHERE id=$2 RETURNING id,username,full_name",[parsed.data.fullName,req.params.id]);
+    const profession=(parsed.data.profession||"").trim()||null;
+    await client.query("UPDATE memberships SET profession=$1 WHERE user_id=$2 AND organization_id=$3",[profession,req.params.id,req.user.organization_id]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.profile_updated','user',$3,$4)",
-      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({previousName:target.rows[0].full_name,fullName:updated.rows[0].full_name})]);
+      [req.user.organization_id,req.user.id,req.params.id,JSON.stringify({previousName:target.rows[0].full_name,fullName:updated.rows[0].full_name,profession})]);
     await client.query("COMMIT");
     res.json(updated.rows[0]);
   }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
@@ -2256,7 +2258,7 @@ app.patch("/api/users/:id/profile",requireAuth,requirePermission("users.manage")
 
 app.get("/api/users", requireAuth, requirePermission("users.view"), async (req,res) => {
   const result=await query(
-    `SELECT u.id,u.username,u.email,u.full_name,m.is_active,m.role,m.permissions,m.created_at
+    `SELECT u.id,u.username,u.email,u.full_name,m.profession,m.is_active,m.role,m.permissions,m.created_at
      FROM memberships m JOIN users u ON u.id=m.user_id
      WHERE m.organization_id=$1 ORDER BY u.full_name LIMIT 500`,
     [req.user.organization_id]
@@ -2453,7 +2455,7 @@ app.post("/api/auth/password-reset",passwordLimiter,async(req,res)=>{
 });
 
 app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"), async (req,res) => {
-  const parsed=z.object({fullName:z.string().trim().min(2).max(120),role:z.enum(["manager","dispatcher","employee"]).default("employee"),permissions:z.record(z.string(),z.boolean()).default({})}).safeParse(req.body);
+  const parsed=z.object({fullName:z.string().trim().min(2).max(120),profession:z.string().trim().max(100).optional().nullable(),role:z.enum(["manager","dispatcher","employee"]).default("employee"),permissions:z.record(z.string(),z.boolean()).default({})}).safeParse(req.body);
   if(!parsed.success||Object.keys(parsed.data?.permissions||{}).some(key=>!allowedPermissionKeys.has(key)))return res.status(400).json({error:"Проверьте данные приглашения"});
   const canManageRolePermissions=req.user.role==="admin"||req.user.permissions?.["users.manage_permissions"]===true;
   if(!canManageRolePermissions&&(parsed.data.role!=="employee"||Object.keys(parsed.data.permissions).length))return res.status(403).json({error:"Для приглашения руководителей или назначения индивидуальных прав требуется разрешение на управление правами"});
@@ -2463,9 +2465,9 @@ app.post("/api/users/invitations", requireAuth, requirePermission("users.invite"
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
-    const result=await client.query(`INSERT INTO invitations(organization_id,email,full_name,role,permissions,permissions_customized,token_hash,expires_at,created_by)
-      VALUES($1,NULL,$2,$3,$4,$5,$6,now()+interval '24 hours',$7) RETURNING id,full_name,role,expires_at`,
-      [req.user.organization_id,v.fullName,v.role,JSON.stringify(permissions),Object.keys(v.permissions).length>0,tokenHash,req.user.id]);
+    const result=await client.query(`INSERT INTO invitations(organization_id,email,full_name,profession,role,permissions,permissions_customized,token_hash,expires_at,created_by)
+      VALUES($1,NULL,$2,$3,$4,$5,$6,$7,now()+interval '24 hours',$8) RETURNING id,full_name,profession,role,expires_at`,
+      [req.user.organization_id,v.fullName,(v.profession||"").trim()||null,v.role,JSON.stringify(permissions),Object.keys(v.permissions).length>0,tokenHash,req.user.id]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.invitation_created','invitation',$3,$4)",
       [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({fullName:v.fullName,role:v.role})]);
     await client.query("COMMIT");
@@ -2488,9 +2490,9 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
     if(duplicate.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Такой логин уже занят. Выберите другой."});}
     const hash=await bcrypt.hash(parsed.data.password,12);
     const created=await client.query("INSERT INTO users(username,email,full_name,password_hash) VALUES($1,NULL,$2,$3) RETURNING id,username,email,full_name",[parsed.data.login,i.full_name,hash]);
-    const membership=await client.query(`INSERT INTO memberships(organization_id,user_id,role,permissions,permissions_customized) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=EXCLUDED.permissions_customized,is_active=true RETURNING organization_id,role,session_version`,
-      [i.organization_id,created.rows[0].id,i.role,JSON.stringify(i.permissions),i.permissions_customized===true]);
+    const membership=await client.query(`INSERT INTO memberships(organization_id,user_id,role,permissions,permissions_customized,profession) VALUES($1,$2,$3,$4,$5,$6)
+      ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,permissions=EXCLUDED.permissions,permissions_customized=EXCLUDED.permissions_customized,profession=EXCLUDED.profession,is_active=true RETURNING organization_id,role,session_version`,
+      [i.organization_id,created.rows[0].id,i.role,JSON.stringify(i.permissions),i.permissions_customized===true,i.profession||null]);
     await client.query("UPDATE invitations SET accepted_at=now() WHERE id=$1",[i.id]);
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'user.invitation_accepted','user',$3,$4)",
       [i.organization_id,created.rows[0].id,created.rows[0].id,JSON.stringify({invitationId:i.id,role:i.role})]);
