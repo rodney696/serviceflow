@@ -756,6 +756,24 @@ try{
   await call("/tickets/"+teamTicket.id+"/team-assignment",{method:"POST",token:workerOne.token,expected:403,body:{
     teamId:serviceTeam.id,leadUserId:workerOne.user.id
   }});
+  await call("/team/availability",{method:"POST",token:login.token,body:{
+    targetUserId:workerOne.user.id,status:"unavailable",reason:"CI availability exclusion test"
+  }});
+  const ticketWithUnavailableMember=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{
+    title:"CI partial team availability ticket",description:"One team member is unavailable",
+    objectId:object.id,priority:"normal",requesterName:"CI Dispatcher",requesterPhone:"+37120000000",
+    serviceRequestTypeId:teamRequestType.id
+  }});
+  const partialTeamAssignment=await call("/tickets/"+ticketWithUnavailableMember.id+"/team-assignment",{method:"POST",token:login.token,expected:201,body:{
+    teamId:serviceTeam.id,leadUserId:workerOne.user.id
+  }});
+  assert.equal(partialTeamAssignment.items.length,1,"an unavailable employee is excluded without blocking the rest of the team");
+  assert.equal(partialTeamAssignment.items[0].user_id,workerTwo.user.id,"the available colleague remains assigned");
+  assert.equal(partialTeamAssignment.leadReassigned,true,"the available colleague becomes lead when the requested lead is unavailable");
+  await call("/tickets/"+ticketWithUnavailableMember.id+"/participants/"+partialTeamAssignment.items[0].id+"/respond",{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
+  const ticketWithNewLead=await call("/tickets",{token:login.token});
+  assert.equal(ticketWithNewLead.items.find(item=>item.id===ticketWithUnavailableMember.id).assignee_id,workerTwo.user.id,"remaining team member can accept and lead the work");
+  await call("/team/availability",{method:"POST",token:login.token,body:{targetUserId:workerOne.user.id,status:"available"}});
 
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
