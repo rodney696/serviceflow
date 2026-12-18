@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type ChangeEvent, type KeyboardEvent } from "react";
 
 export type AutocompleteOption = { label: string; value: string; detail?: string };
 
@@ -21,6 +21,7 @@ export function Autocomplete({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const listId = useId();
   const normalized = value.trim().toLocaleLowerCase("ru-RU");
   const matches = useMemo(() => {
     if (!normalized) return options.slice(0, 7);
@@ -67,6 +68,8 @@ export function Autocomplete({
     role: "combobox" as const,
     "aria-autocomplete": "list" as const,
     "aria-expanded": open && matches.length > 0,
+    "aria-controls": open && matches.length > 0 ? listId : undefined,
+    "aria-activedescendant": open && matches[active] ? `${listId}-option-${active}` : undefined,
     onFocus: () => setOpen(true),
     onBlur: () => setOpen(false),
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -79,9 +82,10 @@ export function Autocomplete({
 
   return <div className="sf-autocomplete">
     {multiline ? <textarea {...shared} rows={rows}/> : <input {...shared}/>}
-    {open && matches.length > 0 && <div className="sf-autocomplete-list" role="listbox">
+    {open && matches.length > 0 && <div id={listId} className="sf-autocomplete-list" role="listbox">
       {matches.map((option, index) => <button
         type="button"
+        id={`${listId}-option-${index}`}
         role="option"
         aria-selected={index === active}
         className={index === active ? "sf-autocomplete-option is-active" : "sf-autocomplete-option"}
