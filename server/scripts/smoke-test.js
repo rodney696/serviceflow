@@ -925,10 +925,11 @@ try{
   }});
   await call(`/tickets/${conflictTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
   await call(`/tickets/${conflictTicket.id}/assignee`,{method:"PATCH",token:login.token,body:{assigneeId:workerTwo.user.id}});
+  await call(`/tickets/${ticketAfterLeadDecline.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:conflictingVisitAt,deadlineAt:null}});
   const createdFutureAbsence=await call("/team/absences",{method:"POST",token:availabilityManagerAccepted.token,expected:201,body:{
     targetUserId:workerTwo.user.id,type:"vacation",startsOn:futureAbsenceStart,endsOn:futureAbsenceEnd,note:"Future scheduled absence"
   }});
-  assert.equal(createdFutureAbsence.scheduleConflicts,1,"registering an absence warns about an already planned assigned visit");
+  assert.equal(createdFutureAbsence.scheduleConflicts,2,"registering an absence warns about both directly assigned and accepted team-participant visits");
   const managerAbsenceNotifications=await call("/notifications",{token:availabilityManagerAccepted.token});
   assert.ok(managerAbsenceNotifications.items.some(item=>item.entity_type==="staff_absence"&&item.title==="Плановые выезды пересекаются с отсутствием"),"manager is notified about scheduled visits overlapping a new absence");
   const upcomingAbsenceWorkload=await call("/team/workload",{token:login.token});
