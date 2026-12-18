@@ -3004,3 +3004,48 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
 .calendar-week-scroll:focus-visible,
 .calendar-month-grid:focus-visible{outline-color:var(--sf-accent)}
 .calendar-absence-row .status.gray{background:var(--sf-muted-surface);color:var(--sf-text-2)}
+
+/* Dialogs, notices and contract states remain legible in dark mode. */
+.notice-banner{
+  border-color:var(--sf-border);
+  background:var(--sf-info-soft);
+  color:var(--sf-text);
+}
+.modal .modal-hint,
+.modal-head p,
+.modal small{color:var(--sf-muted)}
+.modal .secondary-action{
+  border-color:var(--sf-border);
+  background:var(--sf-raised);
+  color:var(--sf-text-2);
+}
+.modal .secondary-action:hover{background:var(--sf-muted-surface)}
+.contract-status{background:var(--sf-muted-surface);color:var(--sf-text-2)}
+.contract-status.status-active{background:var(--sf-success-soft);color:var(--sf-success)}
+.contract-status.status-ending,
+.contract-status.status-purge_due{background:var(--sf-warning-soft);color:var(--sf-warning)}
+.contract-status.status-terminated,
+.contract-status.status-ended{background:var(--sf-danger-soft);color:var(--sf-danger)}
+.contract-card-heading>div span,
+.contract-card p,
+.contract-card small,
+.contract-dates,
+.purge-impact-grid small{color:var(--sf-muted)}
+.purge-impact-grid>div{border-color:var(--sf-border);background:var(--sf-raised)}
+.danger-action{color:var(--sf-danger)!important;border-color:var(--sf-border-strong)!important}
+.mobile-app-mode .mobile-app-topbar{
+  background:color-mix(in srgb,var(--sf-surface) 96%,transparent);
+  border-bottom-color:var(--sf-border);
+  box-shadow:var(--sf-shadow);
+}
+.mobile-app-menu,.mobile-app-icon{color:var(--sf-text-2)}
+.mobile-app-heading b{color:var(--sf-text)}
+.mobile-app-heading span{color:var(--sf-muted)}
+:root[data-theme="dark"] .auth-shell{
+  background:radial-gradient(circle at 15% 15%,#173b3d 0,transparent 35%),radial-gradient(circle at 90% 85%,#26303e 0,transparent 32%),var(--sf-bg);
+}
+:root[data-theme="dark"] .auth-card{
+  background:var(--sf-surface);border-color:var(--sf-border);color:var(--sf-text);box-shadow:var(--sf-shadow-lg)
+}
+:root[data-theme="dark"] .auth-card label{color:var(--sf-text-2)}
+:root[data-theme="dark"] .auth-foot{color:var(--sf-muted)}
