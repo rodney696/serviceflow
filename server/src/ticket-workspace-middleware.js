@@ -35,6 +35,29 @@ export function createTicketWorkspaceMiddleware({ query }) {
       return res.status(status).json({ error: scope.error });
     }
 
+    const ticketId = req.params?.id;
+    const scopedPath = /(?:^|\\/)tickets\\/[^/]+(?:\\/|$)/.test(req.path || "");
+    if (ticketId && scopedPath) {
+      const ticket = await query(
+        "SELECT id FROM tickets WHERE id=$1 AND organization_id=$2 AND workspace=$3",
+        [ticketId, req.user.organization_id, scope.workspace]
+      );
+      if (!ticket.rowCount) {
+        return res.status(404).json({ error: "Заявка не найдена" });
+      }
+    }
+
+    const queriedTicketId = req.query?.ticketId;
+    if (queriedTicketId && (req.path || "").includes("/team/transfer-targets")) {
+      const ticket = await query(
+        "SELECT id FROM tickets WHERE id=$1 AND organization_id=$2 AND workspace=$3",
+        [queriedTicketId, req.user.organization_id, scope.workspace]
+      );
+      if (!ticket.rowCount) {
+        return res.status(404).json({ error: "Заявка не найдена" });
+      }
+    }
+
     req.ticketWorkspace = scope.workspace;
     return next();
   };
