@@ -58,6 +58,21 @@ export function createTicketWorkspaceMiddleware({ query }) {
       }
     }
 
+    const procurementId = req.params?.id;
+    const procurementPath = /(?:^|\\/)procurement\\/[^/]+(?:\\/|$)/.test(req.path || "");
+    if (procurementId && procurementPath) {
+      const request = await query(
+        `SELECT p.id FROM procurement_requests p
+         LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
+         WHERE p.id=$1 AND p.organization_id=$2
+           AND (p.ticket_id IS NULL OR t.workspace=$3)`,
+        [procurementId, req.user.organization_id, scope.workspace]
+      );
+      if (!request.rowCount) {
+        return res.status(404).json({ error: "Запрос на оборудование не найден" });
+      }
+    }
+
     req.ticketWorkspace = scope.workspace;
     return next();
   };
