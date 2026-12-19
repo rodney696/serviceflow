@@ -30,14 +30,14 @@ jobs:
         with:
           node-version: 22
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
       - name: Build frontend
         run: npm run build
       - name: Install API dependencies
         working-directory: server
-        run: npm install --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
+        run: npm ci --omit=dev --no-audit --no-fund --cache /tmp/serviceflow-api-npm-cache
       - name: Audit API production dependencies
         working-directory: server
         run: npm audit --omit=dev --audit-level=high
@@ -60,11 +60,12 @@ jobs:
           SETUP_TOKEN: serviceflow-ci-one-time-setup-token-long-enough
           SMOKE_PORT: 3199
         run: node scripts/smoke-test.js
-      - name: Test self-host installer and backup safety
+      - name: Test self-host installer, release updater and backup safety
         run: |
-          bash -n install.sh scripts/test-installer.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
+          bash -n install.sh update.sh scripts/test-installer.sh scripts/test-update.sh scripts/backup.sh scripts/restore.sh scripts/test-backup.sh
           sudo bash scripts/test-installer.sh
           bash scripts/test-backup.sh
+          bash scripts/test-update.sh
       - name: Test real PostgreSQL and uploads backup roundtrip
         env:
           PGPASSWORD: serviceflow-ci-password

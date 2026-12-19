@@ -5,9 +5,10 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom"
+mkdir -p "$TMP/fakebin" "$TMP/fresh" "$TMP/template" "$TMP/custom" "$TMP/demo"
 cat > "$TMP/fakebin/docker" <<'MOCK'
 #!/usr/bin/env bash
+echo "$*" >> "$MOCK_DOCKER_LOG"
 if [[ "$1" == "compose" ]]; then
   case " $* " in
     *" version "*) exit 0 ;;
@@ -19,6 +20,23 @@ echo "Unexpected docker command: $*" >&2
 exit 1
 MOCK
 chmod +x "$TMP/fakebin/docker"
+cat > "$TMP/fakebin/git" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+echo "$*" >> "$MOCK_GIT_LOG"
+[[ "$1" == "clone" ]] || exit 2
+target="${@: -1}"
+mkdir -p "$target/.git"
+cp "$TEST_SOURCE_ROOT/docker-compose.yml" "$target/docker-compose.yml"
+cp "$TEST_SOURCE_ROOT/docker-compose.demo.yml" "$target/docker-compose.demo.yml"
+cp "$TEST_SOURCE_ROOT/.env.example" "$target/.env.example"
+MOCK
+chmod +x "$TMP/fakebin/git"
+cat > "$TMP/fakebin/curl" <<'MOCK'
+#!/usr/bin/env bash
+echo '{"tag_name":"v1.0.0"}'
+MOCK
+chmod +x "$TMP/fakebin/curl"
 cat > "$TMP/fakebin/sed" <<'MOCK'
 #!/usr/bin/env bash
 for arg in "$@"; do
@@ -41,7 +59,9 @@ copy_installer() {
 
 run_installer() {
   local target="$1"
-  (cd "$target" && PATH="$TMP/fakebin:$PATH" bash ./install.sh >/dev/null)
+  shift
+  : > "$TMP/docker.log"
+  (cd "$target" && env MOCK_DOCKER_LOG="$TMP/docker.log" PATH="$TMP/fakebin:$PATH" "$@" bash ./install.sh >/dev/null)
 }
 
 assert_secret() {
@@ -55,6 +75,8 @@ assert_secret() {
 
 copy_installer "$TMP/fresh"
 run_installer "$TMP/fresh"
+grep -Fq "compose -f docker-compose.yml config --quiet" "$TMP/docker.log"
+! grep -Fq "docker-compose.demo.yml" "$TMP/docker.log"
 [[ "$(stat -c '%a' "$TMP/fresh/.env")" == "600" ]]
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32"; do
   assert_secret "$TMP/fresh/.env" "${pair%%:*}" "${pair##*:}"
@@ -69,6 +91,19 @@ run_installer "$TMP/template"
 for pair in "POSTGRES_PASSWORD:32" "JWT_SECRET:32" "SETUP_TOKEN:24"; do
   assert_secret "$TMP/template/.env" "${pair%%:*}" "${pair##*:}"
 done
+
+copy_installer "$TMP/demo"
+run_installer "$TMP/demo" SERVICEFLOW_DEMO=1
+grep -Fq "compose -f docker-compose.yml -f docker-compose.demo.yml config --quiet" "$TMP/docker.log"
+
+mkdir -p "$TMP/bootstrap" "$TMP/release-install"
+(
+  cd "$TMP/bootstrap"
+  TEST_SOURCE_ROOT="$ROOT" MOCK_GIT_LOG="$TMP/git.log" MOCK_DOCKER_LOG="$TMP/docker.log" SERVICEFLOW_INSTALL_DIR="$TMP/release-install" PATH="$TMP/fakebin:$PATH" bash < "$ROOT/install.sh" >/dev/null
+)
+grep -Fq "clone --depth 1 --branch v1.0.0 https://github.com/rodney696/serviceflow.git" "$TMP/git.log"
+grep -Fq "compose -f docker-compose.yml config --quiet" "$TMP/docker.log"
+! grep -Fq "docker-compose.demo.yml" "$TMP/docker.log"
 
 copy_installer "$TMP/custom"
 cat > "$TMP/custom/.env" <<'CUSTOM'
