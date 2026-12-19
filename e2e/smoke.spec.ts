@@ -234,6 +234,12 @@ test("первый запуск, вход, создание заявки, ком
   await page.getByRole("button", { name: "Контрагенты", exact: true }).click();
   const assignmentCustomer = page.locator(".customer-card").filter({ hasText: assignmentFixture.customerName });
   await expect(assignmentCustomer).toBeVisible();
+  // Object actions are intentionally inside the collapsed customer settings disclosure.
+  const assignmentCustomerSettings = assignmentCustomer.locator("details.customer-card-settings");
+  if (!(await assignmentCustomerSettings.evaluate(element => element.open))) {
+    await assignmentCustomerSettings.locator("summary").click();
+  }
+  await expect(assignmentCustomerSettings).toHaveJSProperty("open", true);
   await assignmentCustomer.getByRole("button", { name: "Открыть объект" }).click();
   const assignmentObjectDialog = page.getByRole("dialog");
   await expect(assignmentObjectDialog.getByRole("heading", { name: assignmentFixture.objectName })).toBeVisible();
