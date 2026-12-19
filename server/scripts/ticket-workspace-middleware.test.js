@@ -113,3 +113,28 @@ test("ticket detail requests continue only when the ticket belongs to the select
   assert.equal(req.ticketWorkspace, "internal");
   assert.equal(nextCalled, true);
 });
+
+test("procurement records linked to another workspace are not accessible", async () => {
+  const calls = [];
+  const middleware = createTicketWorkspaceMiddleware({
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes("organization_settings")) return { rowCount: 1, rows: [{ operating_mode: "hybrid" }] };
+      return { rowCount: 0, rows: [] };
+    }
+  });
+  const req = {
+    user: { organization_id: "org-1" },
+    headers: { "x-serviceflow-workspace": "external" },
+    params: { id: "purchase-1" },
+    path: "/api/procurement/purchase-1/confirm-received",
+    query: {},
+    get(name) { return this.headers[name.toLowerCase()]; }
+  };
+  const res = response();
+  await middleware(req, res, () => assert.fail("next must not be called for procurement linked to another workspace"));
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(res.body, { error: "Запрос на оборудование не найден" });
+  assert.match(calls[1].sql, /LEFT JOIN tickets/);
+  assert.deepEqual(calls[1].params, ["purchase-1", "org-1", "external"]);
+});
