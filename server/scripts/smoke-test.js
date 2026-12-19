@@ -24,6 +24,11 @@ child.stderr.on("data",chunk=>childOutput+=chunk);
 
 let invitationClientSequence=0;
 async function call(path,{method="GET",token,body,expected=200,headers={}}={}){
+  // Keep legacy smoke scenarios valid under the required requester identity fields.
+  // Individual tests can still override either value when exercising validation.
+  if(method==="POST"&&path==="/tickets"&&body){
+    body={requesterName:"CI Dispatcher",requesterPhone:"+37120000000",...body};
+  }
   const requestHeaders={
     ...(token?{Authorization:`Bearer ${token}`}:{}),
     ...(body?{"Content-Type":"application/json"}:{}),
