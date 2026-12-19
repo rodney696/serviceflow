@@ -845,6 +845,7 @@ try{
   const participantsAfterReplacement=await call("/tickets/"+ticketAfterLeadDecline.id+"/participants",{token:login.token});
   assert.equal(participantsAfterReplacement.items.find(item=>item.user_id===workerTwo.user.id).is_lead,true,"the accepting colleague is promoted to lead after the original lead declines");
 
+  await call("/settings/qr",{method:"PATCH",token:login.token,body:{enabled:true}});
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
   }});
