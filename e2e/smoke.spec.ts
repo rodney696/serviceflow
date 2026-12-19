@@ -145,7 +145,9 @@ test("первый запуск, вход, создание заявки, ком
   await dialog.getByLabel("Краткое описание", { exact: true }).fill(ticketTitle);
   await dialog.getByLabel("ФИО заявителя", { exact: true }).fill("E2E Заявитель");
   await dialog.getByLabel("Телефон заявителя", { exact: true }).fill("+7 900 123-45-67");
-  const descriptionField = dialog.getByLabel("Описание", { exact: true });
+  // The autocomplete list is rendered inside the label, so its options can
+  // become part of the computed accessible name. Locate the textarea structurally.
+  const descriptionField = dialog.locator("label").filter({ hasText: "Описание" }).locator("textarea");
   await descriptionField.fill("Требуется плановое");
   await expect(dialog.getByRole("listbox")).toBeVisible();
   await descriptionField.press("ArrowDown");
