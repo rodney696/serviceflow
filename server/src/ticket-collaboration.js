@@ -760,7 +760,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requireTicketWorkspace,
       );
     }
     const participants = await client.query(
-      `SELECT ta.id,ta.user_id,ta.assignment_status,ta.is_lead,ta.team_name_snapshot,u.full_name
+      `SELECT ta.id,ta.user_id,ta.assignment_status,ta.is_lead,ta.team_id,ta.team_name_snapshot,u.full_name
        FROM ticket_assignees ta JOIN users u ON u.id=ta.user_id
        WHERE ta.organization_id=$1 AND ta.ticket_id=$2
        ORDER BY ta.is_lead DESC,u.full_name`,
