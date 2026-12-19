@@ -23,8 +23,10 @@ import contractRouter, { startRetentionWorker, stopRetentionWorker } from "./con
 import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery.js";
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
 import { resolveDocumentStoragePath } from "./storage-paths.js";
+import { createTicketWorkspaceMiddleware } from "./ticket-workspace-middleware.js";
 
 const runtimeConfig = validateEnvironment();
+const requireTicketWorkspace = createTicketWorkspaceMiddleware({ query });
 
 const defaultRolePermissions = {
   employee: {"tickets.view":true,"tickets.view_all":false,"tickets.report_any":false,"objects.view":true,"objects.comment":true,"documents.view":true,"documents.upload":true,"tickets.comment":true,"tickets.claim":true,"tickets.transfer":true,"procurement.view":true,"procurement.view_all":false,"procurement.create":true,"maintenance.view":true,"maintenance.complete":true},
@@ -121,7 +123,7 @@ function hasTeamProcurementAccess(user){
 }
 async function requireTicketVisibility(req,res,next){
   const result=await query(
-    `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+    `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2 AND t.workspace=$6
      AND (
        $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
        OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=$4 AND ta.assignment_status IN ('pending','accepted'))
@@ -141,7 +143,7 @@ async function requireTicketVisibility(req,res,next){
      )
      AND ($3='admin' OR t.object_id IS NULL
        OR serviceflow_can_access_object($2,$4,t.object_id))`,
-    [req.params.id,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
+    [req.params.id,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user),req.ticketWorkspace]
   );
   if(!result.rowCount)return res.status(404).json({error:"Заявка не найдена"});
   next();
@@ -604,7 +606,7 @@ app.patch("/api/settings/modules",requireAuth,requirePermission("settings.manage
   }
 });
 
-app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (req,res) => {
+app.get("/api/tickets", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), async (req,res) => {
   const result=await query(
     `SELECT t.id,t.number,t.title,t.description,t.status,t.priority,t.non_completion_reason,t.object_id,t.planned_at,t.deadline_at,t.created_at,t.assignee_id,
       t.requester_name,t.requester_phone,t.responsible_contact_id,t.responsible_name,t.responsible_phone,t.source,t.occurred_on,t.reported_priority,t.priority_review_status,t.priority_reviewed_at,t.priority_review_reason,
@@ -616,7 +618,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      LEFT JOIN service_request_types srt ON srt.id=t.service_request_type_id AND srt.organization_id=t.organization_id
      LEFT JOIN service_directions sd ON sd.id=srt.direction_id AND sd.organization_id=t.organization_id
      LEFT JOIN organization_folders department ON department.id=t.department_folder_id AND department.organization_id=t.organization_id
-     WHERE t.organization_id=$1 AND (
+     WHERE t.organization_id=$1 AND t.workspace=$5 AND (
        $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
        OR EXISTS (SELECT 1 FROM ticket_assignees ta WHERE ta.organization_id=t.organization_id AND ta.ticket_id=t.id AND ta.user_id=$2 AND ta.assignment_status IN ('pending','accepted'))
        OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -629,7 +631,7 @@ app.get("/api/tickets", requireAuth, requirePermission("tickets.view"), async (r
      )
        AND ($3='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id))
      ORDER BY t.created_at DESC LIMIT 200`,
-    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user),req.ticketWorkspace]
   );
   res.json({items:result.rows});
 });
@@ -669,7 +671,7 @@ async function resolveTicketRouting(db, organizationId, requestTypeId, folderId,
   return { error: "Выберите подразделение, которое будет выполнять заявку" };
 }
 
-app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async (req,res) => {
+app.post("/api/tickets", requireAuth, requireTicketWorkspace, requirePermission("tickets.create"), async (req,res) => {
   const parsed=z.object({
     title:z.string().trim().min(2).max(180),
     description:z.string().max(10000).optional(),
@@ -728,10 +730,10 @@ app.post("/api/tickets", requireAuth, requirePermission("tickets.create"), async
       if(!responsible){const legacy=await client.query("SELECT contact_name AS full_name,contact_phone AS phone FROM objects WHERE organization_id=$1 AND id=$2",[req.user.organization_id,v.objectId]);responsible=legacy.rows[0]||null;}
     }
     const result=await client.query(
-      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+      `INSERT INTO tickets(organization_id,object_id,title,description,priority,planned_at,deadline_at,created_by,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id,workspace)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        RETURNING id,number,title,description,status,priority,planned_at,deadline_at,created_at,requester_name,requester_phone,responsible_contact_id,responsible_name,responsible_phone,service_request_type_id,department_folder_id,location_text,default_team_id`,
-      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText,routing.defaultTeamId]
+      [req.user.organization_id,v.objectId||null,v.title,v.description||"",v.priority||"normal",v.plannedAt||null,v.deadlineAt||null,req.user.id,v.requesterName||null,v.requesterPhone||null,responsible?.id||null,responsible?.full_name||null,responsible?.phone||null,routing.requestTypeId,routing.folderId,v.locationText,routing.defaultTeamId,req.ticketWorkspace]
     );
     await client.query("INSERT INTO activity_log(organization_id,actor_id,action,entity_type,entity_id,details) VALUES($1,$2,'ticket.created','ticket',$3,$4)",
       [req.user.organization_id,req.user.id,result.rows[0].id,JSON.stringify({serviceRequestTypeId:routing.requestTypeId,departmentFolderId:routing.folderId,locationText:v.locationText||""})]);
@@ -1276,14 +1278,14 @@ app.get("/api/objects/:id/documents",requireAuth,requireModule("documents"),requ
   res.json({items:result.rows});
 });
 
-app.get("/api/dashboard/analytics",requireAuth,requirePermission("tickets.view"),async(req,res)=>{
+app.get("/api/dashboard/analytics",requireAuth,requireTicketWorkspace,requirePermission("tickets.view"),async(req,res)=>{
   const parsed=z.object({days:z.coerce.number().int().refine(value=>[7,30,90].includes(value))}).safeParse(req.query);
   if(!parsed.success)return res.status(400).json({error:"Выберите период 7, 30 или 90 дней"});
   const result=await query(
     `WITH visible_tickets AS (
        SELECT t.id,t.status,t.created_at,t.deadline_at,t.assignee_id,t.object_id,t.organization_id
        FROM tickets t
-       WHERE t.organization_id=$1
+       WHERE t.organization_id=$1 AND t.workspace=$6
          AND (
            $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
            OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -1341,12 +1343,12 @@ app.get("/api/dashboard/analytics",requireAuth,requirePermission("tickets.view")
         ) top_objects) AS top_objects,
        (SELECT date_from::date FROM bounds) AS from_date,
        (SELECT date_to::date FROM bounds) AS to_date`,
-    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user),parsed.data.days]
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user),parsed.data.days,req.ticketWorkspace]
   );
   res.json(result.rows[0]);
 });
 
-app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
+app.get("/api/reports/summary",requireAuth,requireTicketWorkspace,requireModule("reports"),requirePermission("tickets.view"),async(req,res)=>{
   const parsed=z.object({
     from:z.string().refine(isValidDateInput).optional(),
     to:z.string().refine(isValidDateInput).optional()
@@ -1357,7 +1359,7 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
   if(from>to)return res.status(400).json({error:"Начало периода не может быть позже окончания"});
   const result=await query(
     `WITH created AS (
-       SELECT * FROM tickets WHERE organization_id=$1 AND created_at >= $2::date AND created_at < $3::date + interval '1 day'
+       SELECT * FROM tickets WHERE organization_id=$1 AND workspace=$7 AND created_at >= $2::date AND created_at < $3::date + interval '1 day'
          AND (
            $6::boolean OR assignee_id=$5 OR created_by=$5
            OR (status='new' AND assignee_id IS NULL AND (
@@ -1393,12 +1395,12 @@ app.get("/api/reports/summary",requireAuth,requireModule("reports"),requirePermi
        (SELECT COALESCE(jsonb_agg(jsonb_build_object('reason',reason,'count',amount) ORDER BY amount DESC),'[]'::jsonb)
         FROM (SELECT COALESCE(NULLIF(btrim(non_completion_reason),''),'Причина не указана') AS reason,count(*)::int AS amount
               FROM created WHERE status='cancelled' GROUP BY 1) reasons) AS non_completion_reasons`,
-    [req.user.organization_id,from,to,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
+    [req.user.organization_id,from,to,req.user.role,req.user.id,hasTeamTicketAccess(req.user),req.ticketWorkspace]
   );
   res.json({...result.rows[0],from,to});
 });
 
-app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
+app.get("/api/feedback",requireAuth,requireTicketWorkspace,requireModule("feedback"),async(req,res)=>{
   const canTickets=req.user.role==="admin"||req.user.permissions?.["tickets.view"]===true;
   const canObjects=req.user.role==="admin"||req.user.permissions?.["objects.view"]===true;
   if(!canTickets&&!canObjects)return res.status(403).json({error:"Недостаточно прав"});
@@ -1409,7 +1411,7 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
         ('Заявка #'||t.number||' · '||t.title) AS subject,o.name AS object_name
        FROM ticket_comments c JOIN tickets t ON t.id=c.ticket_id AND t.organization_id=c.organization_id
        LEFT JOIN objects o ON o.id=t.object_id AND o.organization_id=t.organization_id
-       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1
+       LEFT JOIN users u ON u.id=c.author_id WHERE c.organization_id=$1 AND t.workspace=$5
          AND (
            $4::boolean OR t.assignee_id=$2 OR t.created_by=$2
            OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -1422,7 +1424,7 @@ app.get("/api/feedback",requireAuth,requireModule("feedback"),async(req,res)=>{
          )
          AND ($3='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($1,$2,t.object_id))`,
-      [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user)]
+      [req.user.organization_id,req.user.id,req.user.role,hasTeamTicketAccess(req.user),req.ticketWorkspace]
     );
     items.push(...tickets.rows);
   }
@@ -1694,7 +1696,7 @@ app.put("/api/objects/:id/staff-assignments", requireAuth, requirePermission("ob
   finally{client.release();}
 });
 
-app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
+app.post("/api/tickets/:id/claim", requireAuth, requireTicketWorkspace, requirePermission("tickets.claim"), requireTicketVisibility, async (req,res) => {
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
@@ -1750,7 +1752,7 @@ app.post("/api/tickets/:id/claim", requireAuth, requirePermission("tickets.claim
   }
 });
 
-app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.assign"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/assignee", requireAuth, requireTicketWorkspace, requirePermission("tickets.assign"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({assigneeId:z.string().uuid().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректного исполнителя"});
   const client=await pool.connect();
@@ -1831,7 +1833,7 @@ app.patch("/api/tickets/:id/assignee", requireAuth, requirePermission("tickets.a
 });
 
 
-app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id", requireAuth, requireTicketWorkspace, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     title:z.string().trim().min(2).max(180),
     description:z.string().max(10000).optional(),
@@ -1925,7 +1927,7 @@ app.patch("/api/tickets/:id", requireAuth, requirePermission("tickets.edit"), re
   finally{client.release();}
 });
 
-app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/priority-review", requireAuth, requireTicketWorkspace, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     priority:z.enum(["low","normal","high","critical"]),
     reason:z.string().trim().min(2).max(1000)
@@ -1964,7 +1966,7 @@ app.patch("/api/tickets/:id/priority-review", requireAuth, requirePermission("ti
   finally{client.release();}
 });
 
-app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/status", requireAuth, requireTicketWorkspace, requirePermission("tickets.edit"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({
     status:z.enum(["new","accepted","in_progress","waiting_equipment","completed","cancelled"]),
     nonCompletionReason:z.string().trim().min(2).max(1000).optional()
@@ -2010,7 +2012,7 @@ app.patch("/api/tickets/:id/status", requireAuth, requirePermission("tickets.edi
   }
 });
 
-app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketWorkspace, requireTicketVisibility, async (req,res) => {
   const parsed=z.object({plannedAt:z.string().datetime().nullable(),deadlineAt:z.string().datetime().nullable()}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Укажите корректные дату и время"});
   const {plannedAt,deadlineAt}=parsed.data;
@@ -2062,7 +2064,7 @@ app.patch("/api/tickets/:id/schedule", requireAuth, requireTicketVisibility, asy
   finally{client.release();}
 });
 
-app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
+app.patch("/api/tickets/:id/employee-status", requireAuth, requireTicketWorkspace, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({status:z.enum(["in_progress","completed"])}).safeParse(req.body);
   if(!parsed.success) return res.status(400).json({error:"Недопустимый статус работы"});
   const client=await pool.connect();
@@ -2130,7 +2132,7 @@ app.patch("/api/tickets/:id/employee-status", requireAuth, requirePermission("ti
   }
 });
 
-app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
+app.get("/api/tickets/:id/reports", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
@@ -2142,7 +2144,7 @@ app.get("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.view
   res.json({items:result.rows});
 });
 
-app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
+app.post("/api/tickets/:id/reports", requireAuth, requireTicketWorkspace, requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({findings:z.string().max(5000).optional(),workDone:z.string().trim().min(2).max(10000),remainingWork:z.string().max(5000).optional(),nextSteps:z.string().max(5000).optional(),resolutionType:z.enum(["fixed_onsite","resolved_remotely","self_resolved","cancelled","not_resolved"])}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Заполните результат выполненных работ"});
   const v=parsed.data,client=await pool.connect();
@@ -2172,7 +2174,7 @@ app.post("/api/tickets/:id/reports", requireAuth, requirePermission("tickets.com
   finally{client.release();}
 });
 
-app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
+app.get("/api/tickets/:id/comments", requireAuth, requireTicketWorkspace, requireModule("feedback"), requirePermission("tickets.view"), requireTicketVisibility, async (req,res) => {
   const owns=await query("SELECT id FROM tickets WHERE id=$1 AND organization_id=$2",[req.params.id,req.user.organization_id]);
   if(!owns.rowCount) return res.status(404).json({error:"Заявка не найдена"});
   const result=await query(
@@ -2184,7 +2186,7 @@ app.get("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), req
   res.json({items:result.rows});
 });
 
-app.post("/api/tickets/:id/comments", requireAuth, requireModule("feedback"), requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
+app.post("/api/tickets/:id/comments", requireAuth, requireTicketWorkspace, requireModule("feedback"), requirePermission("tickets.comment"), requireTicketVisibility, async (req,res) => {
   const parsed=z.object({body:z.string().trim().min(1).max(10000)}).safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:"Комментарий не должен быть пустым"});
   const client=await pool.connect();
@@ -2799,7 +2801,7 @@ app.delete("/api/push/subscriptions/:id",requireAuth,async(req,res)=>{
   res.json({removed:true,id:req.params.id});
 });
 
-app.get("/api/notifications", requireAuth, async (req,res) => {
+app.get("/api/notifications", requireAuth, requireTicketWorkspace, async (req,res) => {
   const result=await query(
     `SELECT n.id,n.title,n.body,n.entity_type,n.entity_id,COALESCE(nr.read_at,n.read_at) AS read_at,n.created_at
      FROM notifications n LEFT JOIN notification_reads nr ON nr.notification_id=n.id AND nr.user_id=$2
@@ -2807,7 +2809,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
        AND (n.entity_type NOT IN ('object','ticket','maintenance_plan','procurement') OR n.entity_id IS NULL
          OR (n.entity_type='object' AND ($3='admin'
            OR serviceflow_can_access_object($1,$2,n.entity_id)))
-         OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1
+         OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$1 AND t.workspace=$7
            AND (
              $5::boolean OR t.assignee_id=$2 OR t.created_by=$2
              OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -2823,7 +2825,7 @@ app.get("/api/notifications", requireAuth, async (req,res) => {
          OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$1 AND ($4::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$2) AND ($3='admin' OR serviceflow_can_access_object($1,$2,mp.object_id))))
          OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$1 AND ($6::boolean OR pr.requested_by=$2) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $3='admin' OR serviceflow_can_access_object($1,$2,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))
      ORDER BY n.created_at DESC LIMIT 50`,
-    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user)]
+    [req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user),req.ticketWorkspace]
   );
   res.json({items:result.rows});
 });
