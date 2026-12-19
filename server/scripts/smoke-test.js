@@ -77,7 +77,7 @@ try{
   assert.equal(setupStatusBefore.initialized,false,"setup status is false before the first organization exists");
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
   await call("/setup/initialize",{method:"POST",expected:400,body:{login:"admin",password,setupToken,operatingMode:"unknown"}});
-  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken,operatingMode:"internal"}});
+  const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken,operatingMode:"service_provider"}});
   assert.ok(initialized.token);
   assert.equal(initialized.user.login,"admin");
   const setupStatusAfter=await call("/setup/status");
@@ -89,7 +89,7 @@ try{
   const login=await call("/auth/login",{method:"POST",body:{organizationSlug:slug,login:"admin",password}});
   assert.ok(login.token);
   const initialOrganizationSettings=await call("/settings",{token:login.token});
-  assert.equal(initialOrganizationSettings.operating_mode,"internal","first-run workflow selection is saved during organization creation");
+  assert.equal(initialOrganizationSettings.operating_mode,"service_provider","first-run workflow selection is saved during organization creation");
   const contactSettings=await call("/settings/contacts",{token:login.token});
   assert.deepEqual(contactSettings.contacts,{
     companyMobilePhone:"",
