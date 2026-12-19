@@ -1023,8 +1023,8 @@ try{
   await call(`/tickets/${transferTicket.id}/transfer-offers/${offer.id}/respond`,{method:"POST",token:workerTwo.token,expected:409,body:{decision:"accept"}});
   await call(`/tickets/${transferTicket.id}/schedule`,{method:"PATCH",token:login.token,body:{plannedAt:transferAfterAbsence,deadlineAt:null}});
   await call(`/tickets/${transferTicket.id}/transfer-offers/${offer.id}/respond`,{method:"POST",token:workerTwo.token,body:{decision:"accept"}});
-  const workerTwoTickets=await call("/tickets",{token:workerTwo.token});
-  assert.ok(workerTwoTickets.items.some(item=>item.id===transferTicket.id&&item.assignee_id===workerTwo.user.id),"accepted handoff changes the ticket assignee");
+  const handoffWorkerTwoTickets=await call("/tickets",{token:workerTwo.token});
+  assert.ok(handoffWorkerTwoTickets.items.some(item=>item.id===transferTicket.id&&item.assignee_id===workerTwo.user.id),"accepted handoff changes the ticket assignee");
   const transferHistory=await call(`/tickets/${transferTicket.id}/history`,{token:workerTwo.token});
   assert.ok(transferHistory.items.some(event=>event.action==="ticket.transferred"&&event.actor_name==="CI Worker Two"),"ticket history records the accepting employee");
   const staleOfferTicket=await call("/tickets",{method:"POST",token:login.token,expected:201,body:{title:"CI stale transfer offer",description:"Object access revocation must cancel pending offers",objectId:object.id,priority:"normal"}});
