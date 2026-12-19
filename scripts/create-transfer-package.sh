@@ -8,10 +8,11 @@ command -v docker >/dev/null 2>&1 || { echo "Docker не найден." >&2; exi
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не найден." >&2; exit 1; }
 
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
+[[ ! -L "$BACKUP_ROOT" ]] || { echo "Недопустимый каталог резервных копий: символическая ссылка." >&2; exit 1; }
 mkdir -p "$BACKUP_ROOT"
-chmod 700 "$BACKUP_ROOT"
 BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
-[[ "$BACKUP_ROOT" != "/" && ! -L "$BACKUP_ROOT" ]] || { echo "Недопустимый каталог резервных копий." >&2; exit 1; }
+[[ "$BACKUP_ROOT" != "/" ]] || { echo "Недопустимый каталог резервных копий." >&2; exit 1; }
+chmod 700 "$BACKUP_ROOT"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORK="$(mktemp -d "$BACKUP_ROOT/.transfer-$STAMP-XXXXXX")"
