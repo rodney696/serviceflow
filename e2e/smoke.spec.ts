@@ -204,7 +204,7 @@ test("первый запуск, вход, создание заявки, ком
   await employeePage.getByRole("button", { name: "Принять приглашение" }).click();
   await expect(employeePage.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
   // Object ownership is a separate, time-bounded assignment from ticket execution.
-  const assignmentFixture = await page.evaluate(async () => {
+  const assignmentFixture = await page.evaluate(async (expectedUsername) => {
     const token = sessionStorage.getItem("sf-token") || "";
     const headers = { "Content-Type": "application/json", Authorization: "Bearer " + token };
     const [meResponse, usersResponse] = await Promise.all([
@@ -214,7 +214,7 @@ test("первый запуск, вход, создание заявки, ком
     if (!meResponse.ok || !usersResponse.ok) throw new Error("Unable to load users for object assignment test");
     const me = await meResponse.json();
     const users = await usersResponse.json();
-    const employee = (users.items || []).find((user: any) => user.username === "${employeeLogin}");
+    const employee = (users.items || []).find((user: any) => user.username === expectedUsername);
     if (!employee) throw new Error("Invited employee was not found");
     const customerName = "E2E заказчик " + Date.now();
     const customerResponse = await fetch("/api/customers", {
@@ -229,7 +229,7 @@ test("первый запуск, вход, создание заявки, ком
     });
     if (!objectResponse.ok) throw new Error("Unable to create assignment test object: " + await objectResponse.text());
     return { customerName, objectName, adminName: me.fullName, employeeName: employee.full_name };
-  });
+  }, employeeLogin);
   await page.reload();
   await page.getByRole("button", { name: "Контрагенты", exact: true }).click();
   const assignmentCustomer = page.locator(".customer-card").filter({ hasText: assignmentFixture.customerName });
