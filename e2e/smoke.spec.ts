@@ -122,7 +122,11 @@ test("первый запуск, вход, создание заявки, ком
   }
   await expect(customerFolder).toHaveJSProperty("open", true);
   const folderSettings = customerFolder.locator("details.customer-folder-settings");
-  await folderSettings.locator("summary").click();
+  // The nested settings disclosure can remain open after the folder rename.
+  // Toggle it only when closed so the test is stable across both render paths.
+  if (!(await folderSettings.evaluate(element => element.open))) {
+    await folderSettings.locator("summary").click();
+  }
   await expect(folderSettings).toHaveJSProperty("open", true);
   const deleteFolderButton = folderSettings.locator(".customer-folder-settings-actions button.danger-action");
   await expect(deleteFolderButton).toBeVisible();
