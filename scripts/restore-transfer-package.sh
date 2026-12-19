@@ -32,10 +32,19 @@ awk 'substr($0,1,1)!="-" && substr($0,1,1)!="d" {bad=1} END {exit bad}' "$TMP/pa
 }
 tar -xzf "$PACKAGE" -C "$TMP"
 [[ -s "$TMP/source.tar" && -s "$TMP/transfer-manifest.txt" && -s "$TMP/TRANSFER-SHA256SUMS" &&
-   -s "$TMP/data-backup/database.dump" && -s "$TMP/data-backup/uploads.tar.gz" &&
    -s "$TMP/data-backup/backup-info.txt" && -s "$TMP/data-backup/SHA256SUMS" ]] || {
   echo "Пакет неполный." >&2; exit 1;
 }
+if [[ -s "$TMP/data-backup/database.dump.age" || -s "$TMP/data-backup/uploads.tar.gz.age" ]]; then
+  [[ -s "$TMP/data-backup/database.dump.age" && -s "$TMP/data-backup/uploads.tar.gz.age" &&
+     ! -e "$TMP/data-backup/database.dump" && ! -e "$TMP/data-backup/uploads.tar.gz" ]] || {
+    echo "Пакет содержит неполный или смешанный формат резервной копии." >&2; exit 1;
+  }
+else
+  [[ -s "$TMP/data-backup/database.dump" && -s "$TMP/data-backup/uploads.tar.gz" ]] || {
+    echo "В пакете отсутствуют файлы резервной копии." >&2; exit 1;
+  }
+fi
 (cd "$TMP" && sha256sum -c TRANSFER-SHA256SUMS)
 (cd "$TMP/data-backup" && sha256sum -c SHA256SUMS)
 
