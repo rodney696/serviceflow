@@ -3361,3 +3361,137 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   background:var(--sf-surface);
   color:var(--sf-text);
 }
+
+
+/* ServiceFlow operations dashboard visual direction */
+:root{
+  --sf-navy:#071a31;
+  --sf-navy-soft:#102b4b;
+  --sf-cyan:#26c6d5;
+  --sf-blue:#3978df;
+  --sf-ink:#17243a;
+  --sf-muted:#75839a;
+  --sf-line:#e6ebf2;
+}
+body{background:#f5f7fa;color:var(--sf-ink)}
+.sidebar{
+  background:linear-gradient(180deg,#07172d 0%,#0b203b 100%);
+  border-right:1px solid #142d4b;
+  color:#e7f0fb;
+  padding:22px 13px 18px;
+}
+.brand{padding:0 8px 26px}
+.brand-mark{
+  background:linear-gradient(145deg,#16b8c5,#287bd8);
+  color:#061a30;
+  border-radius:14px;
+  box-shadow:0 8px 24px #18b9c533;
+}
+.brand b{color:#f5f9ff}
+.brand span{color:#8fa5bd}
+.sidebar nav{gap:10px}
+.nav-group{display:grid;gap:4px}
+.nav-group-title{
+  color:#7188a4;
+  font-size:9px;
+  font-weight:750;
+  letter-spacing:1.15px;
+  text-transform:uppercase;
+  padding:11px 12px 4px;
+}
+.nav-item{
+  color:#c2d0e0;
+  height:42px;
+  border-radius:9px;
+  font-size:12px;
+  position:relative;
+  transition:background .16s ease,color .16s ease;
+}
+.nav-item:hover{background:#142f50;color:#fff}
+.nav-item.active{
+  color:#fff;
+  background:linear-gradient(100deg,#12365d,#17345b);
+  box-shadow:inset 3px 0 0 #26c6d5;
+}
+.nav-item.active svg{color:#47d4df}
+.nav-item em{background:#1d5278;color:#a8f3f5}
+.sidebar-collapse-toggle{color:#9cb2c9}
+.main-area{background:#f5f7fa}
+.topbar{
+  background:#ffffffed;
+  border-bottom:1px solid #e8edf3;
+  box-shadow:0 3px 14px #10233b08;
+}
+.searchbox{background:#f8fafc;border-color:#e4eaf1}
+.page-content{padding:27px 30px 34px}
+.welcome-row{margin-bottom:20px}
+.welcome-row .eyebrow{color:#7b8ba1;letter-spacing:1.35px}
+.welcome-row h1{color:#14243a;font-size:28px;letter-spacing:-.9px}
+.welcome-row p{font-size:12px;color:#7a8799}
+.stats-grid{gap:13px;margin-bottom:16px}
+.stat-card{
+  border:1px solid #e7ecf2;
+  border-radius:13px;
+  background:#fff;
+  padding:17px 16px;
+  box-shadow:0 3px 12px #14233b06;
+  transition:transform .16s ease,box-shadow .16s ease;
+}
+.stat-card:hover{transform:translateY(-1px);box-shadow:0 8px 20px #14233b0c}
+.stat-icon{border-radius:11px}
+.stat-info span{font-size:10px;color:#77869b}
+.stat-info b{font-size:25px;color:#17263d;letter-spacing:-.6px}
+.stat-info small{font-size:9px;color:#8b97a8}
+.panel,.dashboard-analytics{
+  border-color:#e6ebf1;
+  border-radius:13px;
+  box-shadow:0 3px 14px #13243b07;
+}
+.panel-head{border-bottom-color:#edf1f5;min-height:54px}
+.panel-title h2{font-size:13px;color:#1b2a40}
+.text-button{color:#286bb5;font-weight:650}
+.dashboard-analytics-disclosure{
+  background:#fff;
+  border:1px solid #e6ebf1;
+  border-radius:13px;
+  margin:0 0 16px;
+  box-shadow:0 3px 14px #13243b07;
+  overflow:hidden;
+}
+.dashboard-analytics-disclosure>summary{
+  padding:14px 17px;
+  color:#17263d;
+  border-bottom:1px solid #edf1f5;
+}
+.dashboard-analytics-disclosure[open]>summary{border-bottom:1px solid #edf1f5}
+.dashboard-analytics-disclosure>summary b{font-size:13px}
+.dashboard-analytics-disclosure>summary small{color:#8592a4}
+.dashboard-analytics{border:0;box-shadow:none;border-radius:0;padding:16px}
+.dashboard-analytics-heading h2{color:#17263d}
+.dashboard-trend-panel,.dashboard-status-panel,.dashboard-objects-panel{border-radius:12px}
+.dashboard-trend{padding:12px 16px 14px}
+.bottom-grid{gap:13px}
+.bottom-grid .panel{border-radius:13px}
+.table-wrap th{background:#f8fafc;color:#78879a}
+.table-wrap td{color:#4d5e75}
+.primary-action{
+  background:linear-gradient(105deg,#087e9d,#1477b5);
+  box-shadow:0 5px 12px #087e9d20;
+}
+.primary-action:hover{background:#086f91}
+.secondary-action{border-color:#e4eaf1;color:#4e6078}
+.object-thumb{background:#e8f4f7;color:#168c9c}
+.notice-banner{border-radius:11px}
+@media(max-width:1180px){
+  .page-content{padding:23px 20px 30px}
+}
+@media(max-width:850px){
+  .sidebar{background:linear-gradient(180deg,#07172d 0%,#0b203b 100%)}
+  .page-content{padding:20px 17px 28px}
+}
+@media(max-width:560px){
+  .page-content{padding:17px 12px 24px}
+  .welcome-row h1{font-size:22px}
+  .stats-grid{gap:9px}
+  .stat-card{border-radius:11px;padding:12px 10px}
+}
