@@ -100,9 +100,9 @@ test("первый запуск, вход, создание заявки, ком
   await expect(customerFolder).toBeVisible();
   const customerFolderSummary = customerFolder.locator("summary").first();
   await customerFolderSummary.click();
-  await expect(customerFolder).not.toHaveAttribute("open", "");
+  await expect(customerFolder).toHaveJSProperty("open", false);
   await customerFolderSummary.click();
-  await expect(customerFolder).toHaveAttribute("open", "");
+  await expect(customerFolder).toHaveJSProperty("open", true);
 
   const customerFolderSettings = customerFolder.locator("details.customer-folder-settings");
   await customerFolderSettings.locator("summary").click();
@@ -117,7 +117,7 @@ test("первый запуск, вход, создание заявки, ком
   await expect(customerFolder).toBeVisible();
   const folderSettings = customerFolder.locator("details.customer-folder-settings");
   await folderSettings.locator("summary").click();
-  await expect(folderSettings).toHaveAttribute("open", "");
+  await expect(folderSettings).toHaveJSProperty("open", true);
   const deleteFolderButton = folderSettings.locator(".customer-folder-settings-actions button.danger-action");
   await expect(deleteFolderButton).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
