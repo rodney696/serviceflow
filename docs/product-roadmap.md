@@ -108,7 +108,7 @@ estimates only after checking the relevant code and tests.
 AI remains an optional capability and is not required for normal ServiceFlow operation. The first implementation should use a provider-neutral adapter so an organization can select a cloud service or a locally hosted model without changing request, customer, object or employee workflows.
 
 Candidate providers:
-- **Groq** — candidate cloud inference provider; verify current API/model capabilities and structured-output behavior when implementing its adapter.
+- **Groq** — candidate cloud inference provider. Its current Chat Completions endpoint is OpenAI-compatible at `https://api.groq.com/openai/v1`; compatibility is not identical, so the adapter must send only supported fields and handle provider-specific model IDs and HTTP 429 rate limits. Do not pin a model ID as a permanent product default; discover/validate available models during provider setup.
 - **OpenAI** and **Google Gemini** — optional cloud adapters.
 - **Ollama** — local-model adapter for installations that must keep inference on their own infrastructure.
 
