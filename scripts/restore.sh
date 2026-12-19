@@ -86,7 +86,7 @@ chmod 600 "$RESTORE_TMP/database.dump" "$RESTORE_TMP/uploads.tar.gz"
 
 echo "Проверяю структуру дампа и архива до остановки приложения..."
 docker compose exec -T db sh -ec 'pg_restore --list' < "$RESTORE_TMP/database.dump" >/dev/null
-BACKUP_DIR="$RESTORE_TMP" docker compose run --rm --no-deps --entrypoint sh backup -ec 'tar -tzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-list && awk '\''/^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }'\'' /tmp/serviceflow-upload-list && tar -tvzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-details && awk '\''substr($0,1,1)!="-" && substr($0,1,1)!="d" { bad=1 } END { exit bad }'\'' /tmp/serviceflow-upload-details'
+BACKUP_DIR="$RESTORE_TMP" docker compose run --rm --no-deps --entrypoint sh backup -ec 'tar -tzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-list && awk '\''/^\// { bad=1 } /(^|\/)\.\.(\/|$)/ { bad=1 } END { exit bad }'\'' /tmp/serviceflow-upload-list && tar -tvzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-details && awk '\''substr($0,1,1)!="-" && substr($0,1,1)!="d" { bad=1 } END { exit bad }'\'' /tmp/serviceflow-upload-details'
 
 if [[ "$AUTO_CONFIRM" != "--yes" ]]; then
   echo "ВНИМАНИЕ: восстановление заменит текущую базу данных и содержимое хранилища документов."
