@@ -136,6 +136,7 @@ fi
 MOCK
 chmod +x "$TMP/age-bin/age"
 : > "$TMP/identity"
+chmod 600 "$TMP/identity"
 MOCK_ROOT="$TMP" BACKUP_ROOT="$TMP/encrypted-output" BACKUP_AGE_RECIPIENT=age1testrecipient PATH="$TMP/age-bin:$TMP/bin:$PATH" bash "$ROOT/scripts/backup.sh" >/dev/null
 ENCRYPTED_BACKUP="$(find "$TMP/encrypted-output" -maxdepth 1 -type d -name 'serviceflow-*' -print -quit)"
 [[ -s "$ENCRYPTED_BACKUP/database.dump.age" && -s "$ENCRYPTED_BACKUP/uploads.tar.gz.age" && ! -e "$ENCRYPTED_BACKUP/database.dump" && ! -e "$ENCRYPTED_BACKUP/uploads.tar.gz" ]]
