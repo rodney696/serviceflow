@@ -1049,7 +1049,7 @@ app.get("/api/objects", requireAuth, requirePermission("objects.view"), async (r
   res.json({items:result.rows});
 });
 
-app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), async (req,res) => {
+app.get("/api/objects/:id", requireAuth, requireTicketWorkspace, requirePermission("objects.view"), async (req,res) => {
   const result=await query(
     `SELECT o.id,o.name,o.address,o.contact_name,o.contact_phone,o.notes,o.public_description,o.customer_id,c.name AS customer_name,d.name AS department_name,o.created_at,o.updated_at,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cc.id,'full_name',cc.full_name,'position',cc.position,'phone',cc.phone,'email',cc.email) ORDER BY cc.full_name)
@@ -1064,7 +1064,7 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
   if(!result.rowCount)return res.status(404).json({error:"Объект не найден"});
   const tickets=await query(
     `SELECT id,number,title,status,priority,planned_at,deadline_at,created_at
-     FROM tickets WHERE organization_id=$1 AND object_id=$2
+     FROM tickets WHERE organization_id=$1 AND object_id=$2 AND workspace=$5
        AND (
          $4::boolean OR assignee_id=$3 OR created_by=$3
          OR (status='new' AND assignee_id IS NULL AND (
@@ -1076,7 +1076,7 @@ app.get("/api/objects/:id", requireAuth, requirePermission("objects.view"), asyn
          OR EXISTS (SELECT 1 FROM organization_folders f WHERE f.organization_id=tickets.organization_id AND f.id=tickets.department_folder_id AND f.manager_id=$3)
        )
      ORDER BY created_at DESC LIMIT 100`,
-    [req.user.organization_id,req.params.id,req.user.id,hasTeamTicketAccess(req.user)]
+    [req.user.organization_id,req.params.id,req.user.id,hasTeamTicketAccess(req.user),req.ticketWorkspace]
   );
     const staffAssignments=await query(
     `SELECT a.id,a.user_id,u.full_name,a.started_on,a.ended_on,a.assigned_at,a.ended_at,
@@ -1385,6 +1385,7 @@ app.get("/api/reports/summary",requireAuth,requireTicketWorkspace,requireModule(
         WHERE a.organization_id=$1 AND a.entity_type='ticket'
           AND a.action IN ('ticket.status_changed','ticket.employee_status_changed')
           AND COALESCE(a.details->>'toStatus',a.details->>'to')='completed'
+          AND t.workspace=$7
           AND a.created_at >= $2::date
           AND a.created_at < $3::date + interval '1 day'
           AND ($6::boolean OR t.assignee_id=$5)
@@ -2506,7 +2507,7 @@ app.post("/api/users/accept-invitation", authLimiter, async (req,res) => {
   finally{client.release();}
 });
 
-app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePermission("procurement.view"), async (req,res) => {
+app.get("/api/procurement", requireAuth, requireTicketWorkspace, requireModule("procurement"), requirePermission("procurement.view"), async (req,res) => {
   const result=await query(
     `SELECT p.id,p.item_name,p.quantity,p.unit,p.reason,p.comment,p.status,p.pickup_location,p.responsible_name,p.decision_comment,p.created_at,
       u.full_name AS requester_name,o.name AS object_name,t.number AS ticket_number
@@ -2514,16 +2515,16 @@ app.get("/api/procurement", requireAuth, requireModule("procurement"), requirePe
      JOIN users u ON u.id=p.requested_by
      LEFT JOIN objects o ON o.id=p.object_id AND o.organization_id=p.organization_id
      LEFT JOIN tickets t ON t.id=p.ticket_id AND t.organization_id=p.organization_id
-     WHERE p.organization_id=$1 AND ($4::boolean OR p.requested_by=$2)
+     WHERE p.organization_id=$1 AND (p.ticket_id IS NULL OR t.workspace=$5) AND ($4::boolean OR p.requested_by=$2)
        AND (COALESCE(p.object_id,t.object_id) IS NULL OR $3='admin'
          OR serviceflow_can_access_object($1,$2,COALESCE(p.object_id,t.object_id)))
      ORDER BY p.created_at DESC LIMIT 300`,
-    [req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user)]
+    [req.user.organization_id,req.user.id,req.user.role,hasTeamProcurementAccess(req.user),req.ticketWorkspace]
   );
   res.json({items:result.rows});
 });
 
-app.post("/api/procurement", requireAuth, requireModule("procurement"), requirePermission("procurement.create"), async (req,res) => {
+app.post("/api/procurement", requireAuth, requireTicketWorkspace, requireModule("procurement"), requirePermission("procurement.create"), async (req,res) => {
   const parsed=z.object({
     itemName:z.string().trim().min(2).max(180),
     quantity:z.coerce.number().positive().max(100000),
@@ -2545,7 +2546,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   }
   if(v.ticketId){
     const ticket=await query(
-      `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2
+      `SELECT t.id FROM tickets t WHERE t.id=$1 AND t.organization_id=$2 AND t.workspace=$6
        AND (
          $5::boolean OR t.assignee_id=$4 OR t.created_by=$4
          OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -2558,7 +2559,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
        )
        AND ($3='admin' OR t.object_id IS NULL
          OR serviceflow_can_access_object($2,$4,t.object_id))`,
-      [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user)]
+      [v.ticketId,req.user.organization_id,req.user.role,req.user.id,hasTeamTicketAccess(req.user),req.ticketWorkspace]
     );
     if(!ticket.rowCount)return res.status(400).json({error:"Заявка недоступна или не найдена"});
   }
@@ -2584,7 +2585,7 @@ app.post("/api/procurement", requireAuth, requireModule("procurement"), requireP
   }
 });
 
-app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("procurement"), requirePermission("procurement.receive"), async (req,res) => {
+app.post("/api/procurement/:id/confirm-received", requireAuth, requireTicketWorkspace, requireModule("procurement"), requirePermission("procurement.receive"), async (req,res) => {
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
@@ -2617,7 +2618,7 @@ app.post("/api/procurement/:id/confirm-received", requireAuth, requireModule("pr
   }
 });
 
-app.patch("/api/procurement/:id", requireAuth, requireModule("procurement"), requirePermission("procurement.review"), async (req,res) => {
+app.patch("/api/procurement/:id", requireAuth, requireTicketWorkspace, requireModule("procurement"), requirePermission("procurement.review"), async (req,res) => {
   const parsed=z.object({
     status:z.enum(["under_review","needs_clarification","approved","rejected","ordered","ready_for_pickup"]),
     pickupLocation:z.string().max(300).optional(),
