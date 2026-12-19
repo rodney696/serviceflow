@@ -115,6 +115,10 @@ test("первый запуск, вход, создание заявки, ком
 
   customerFolder = page.locator("details.customer-group-folder").filter({ hasText: renamedCustomerFolderName });
   await expect(customerFolder).toBeVisible();
+  // Renaming rerenders the folder list and may collapse the parent disclosure.
+  // Reopen the parent before interacting with its nested settings disclosure.
+  await customerFolder.locator("summary").first().click();
+  await expect(customerFolder).toHaveJSProperty("open", true);
   const folderSettings = customerFolder.locator("details.customer-folder-settings");
   await folderSettings.locator("summary").click();
   await expect(folderSettings).toHaveJSProperty("open", true);
