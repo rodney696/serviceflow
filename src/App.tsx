@@ -1084,7 +1084,7 @@ function AuthenticatedApp(){
         {notice&&<div className={"notice-banner "+(/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"is-error":/успеш|создан|сохран|принят|скопирован|добро пожаловать/i.test(notice)?"is-success":"is-info")} role={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"alert":"status"} aria-live={/не удалось|ошибка|ошибк|неверн|заполните/i.test(notice)?"assertive":"polite"} aria-atomic="true"><span>{notice}</span><button type="button" aria-label="Закрыть уведомление" onClick={()=>setNotice("")}><X size={16}/></button></div>}
         {active==="Главная"&&<>
           <section className="stats-grid"><StatCard icon={ClipboardList} label="Всего заявок" value={String(dashboardAnalytics.total??counts.all)} change="По доступным вам заявкам" tone="blue"/><StatCard icon={Clock3} label="В работе" value={String(dashboardAnalytics.active??counts.active)} change="Активные заявки" tone="violet"/><StatCard icon={CheckCircle2} label="Выполнено" value={String(dashboardAnalytics.completed??counts.done)} change="Завершённые заявки" tone="green"/><StatCard icon={CalendarDays} label="Просрочено" value={String(dashboardAnalytics.overdue??counts.late)} change="Требуют внимания" tone="amber"/></section>
-          <details className="dashboard-analytics-disclosure">
+          <details className="dashboard-analytics-disclosure" open>
 
             <summary><span><b>Подробная аналитика</b><small>График, статусы заявок и активность объектов</small></span><span className="disclosure-action">Показать</span></summary>
 
