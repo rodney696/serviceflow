@@ -85,6 +85,8 @@ ServiceFlow backup
 Created UTC: $STAMP
 Database: PostgreSQL custom-format dump (validated with pg_restore --list)
 Uploads: Docker volume serviceflow_uploads (validated with tar -tzf)
+Encryption: $ENCRYPTION
+Payload files: $DATABASE_FILE, $UPLOADS_FILE
 Application writes paused during backup: yes
 INFO
 (
