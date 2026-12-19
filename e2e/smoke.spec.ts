@@ -98,7 +98,7 @@ test("первый запуск, вход, создание заявки, ком
 
   let customerFolder = page.locator("details.customer-group-folder").filter({ hasText: customerFolderName });
   await expect(customerFolder).toBeVisible();
-  const customerFolderSummary = customerFolder.locator("summary");
+  const customerFolderSummary = customerFolder.locator("summary").first();
   await customerFolderSummary.click();
   await expect(customerFolder).not.toHaveAttribute("open", "");
   await customerFolderSummary.click();
