@@ -210,6 +210,11 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
   exit 1
 }
 
+# Encrypted restore must decrypt into a private temporary directory and restore both payloads.
+rm -f "$TMP/restore-events"
+MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" BACKUP_AGE_IDENTITY="$TMP/identity" PATH="$TMP/age-bin:$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$ENCRYPTED_BACKUP" --yes >/dev/null
+[[ -f "$TMP/restore-uploads/restore-source.txt" ]]
+
 # Reject symlinks before stopping the application, even when the archive checksum is valid.
 mkdir -p "$TMP/malicious-backup"
 cp "$TMP/restore-backup/database.dump" "$TMP/malicious-backup/database.dump"
