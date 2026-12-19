@@ -8,6 +8,7 @@ command -v docker >/dev/null 2>&1 || { echo "Docker не найден." >&2; exi
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не найден." >&2; exit 1; }
 
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
+while [[ "$BACKUP_ROOT" != "/" && "$BACKUP_ROOT" == */ ]]; do BACKUP_ROOT="${BACKUP_ROOT%/}"; done
 [[ ! -L "$BACKUP_ROOT" ]] || { echo "Недопустимый каталог резервных копий: символическая ссылка." >&2; exit 1; }
 mkdir -p "$BACKUP_ROOT"
 BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
