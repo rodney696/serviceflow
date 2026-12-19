@@ -24,6 +24,7 @@ import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
 import { resolveDocumentStoragePath } from "./storage-paths.js";
 import { createTicketWorkspaceMiddleware } from "./ticket-workspace-middleware.js";
+import { resolveOperatingModeChange } from "./ticket-workspaces.js";
 
 const runtimeConfig = validateEnvironment();
 const requireTicketWorkspace = createTicketWorkspaceMiddleware({ query });
@@ -486,6 +487,29 @@ app.patch("/api/settings/operating-mode",requireAuth,requirePermission("settings
   try{
     await client.query("BEGIN");
     await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    const ticketCounts=await client.query(
+      `SELECT count(*) FILTER (WHERE workspace='internal')::int AS internal_count,
+         count(*) FILTER (WHERE workspace='external')::int AS external_count,
+         count(*) FILTER (WHERE workspace IS NULL)::int AS unclassified_count
+       FROM tickets WHERE organization_id=$1`,
+      [req.user.organization_id]
+    );
+    const modeChange=resolveOperatingModeChange({
+      requestedMode:parsed.data.operatingMode,
+      internalCount:ticketCounts.rows[0].internal_count,
+      externalCount:ticketCounts.rows[0].external_count,
+      unclassifiedCount:ticketCounts.rows[0].unclassified_count
+    });
+    if(!modeChange.ok){
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        code:modeChange.error,
+        hiddenCount:modeChange.hiddenCount,
+        error:parsed.data.operatingMode==="internal"
+          ?"Нельзя отключить внешнюю работу: в ней есть заявки. Сначала классифицируйте или перенесите их."
+          :"Нельзя отключить внутреннюю работу: в ней есть заявки. Сначала классифицируйте или перенесите их."
+      });
+    }
     const result=await client.query(
       "UPDATE organization_settings SET operating_mode=$1,updated_at=now() WHERE organization_id=$2 RETURNING operating_mode,updated_at",
       [parsed.data.operatingMode,req.user.organization_id]
