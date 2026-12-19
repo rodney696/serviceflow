@@ -318,6 +318,21 @@ BACKUP_ROOT="$RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 3 --keep-d
 }
 [[ -d "$damaged" ]] || { echo "Backup pruning deleted a damaged copy." >&2; exit 1; }
 
+# Encrypted backup directories are valid retention candidates and are not misclassified as damaged.
+ENCRYPTED_RETENTION="$TMP/encrypted-retention"
+ENCRYPTED_POLICY_BIN="$TMP/encrypted-policy-bin"
+mkdir -p "$ENCRYPTED_RETENTION/serviceflow-20261216T010000Z-age" "$ENCRYPTED_POLICY_BIN"
+printf 'ciphertext database\n' > "$ENCRYPTED_RETENTION/serviceflow-20261216T010000Z-age/database.dump.age"
+printf 'ciphertext uploads\n' > "$ENCRYPTED_RETENTION/serviceflow-20261216T010000Z-age/uploads.tar.gz.age"
+printf 'encrypted metadata\n' > "$ENCRYPTED_RETENTION/serviceflow-20261216T010000Z-age/backup-info.txt"
+(cd "$ENCRYPTED_RETENTION/serviceflow-20261216T010000Z-age" && sha256sum database.dump.age uploads.tar.gz.age backup-info.txt > SHA256SUMS)
+cat > "$ENCRYPTED_POLICY_BIN/docker" <<'MOCK'
+#!/usr/bin/env bash
+exit 1
+MOCK
+chmod +x "$ENCRYPTED_POLICY_BIN/docker"
+PATH="$ENCRYPTED_POLICY_BIN:$PATH" BACKUP_ROOT="$ENCRYPTED_RETENTION" bash "$ROOT/scripts/prune-backups.sh" --keep 1 --keep-days 1 > "$TMP/encrypted-prune-output"
+grep -q 'Проверенных копий: 1' "$TMP/encrypted-prune-output"
 # Only the newest verified transfer package is retained; damaged packages are preserved.
 for stamp in 20261210T020000Z 20261211T020000Z; do
   package="$RETENTION/serviceflow-transfer-$stamp.tar.gz"
