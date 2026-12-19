@@ -339,7 +339,9 @@ jobs:
             reverse_proxy web:8080
           }
           CADDY
-          docker compose up -d --no-build
+          # Browser smoke tests target the web container directly on 127.0.0.1:8080.
+          # Do not start Caddy here: it owns public ports 80/443 and is not part of this test path.
+          docker compose up -d --no-build db api web
           for attempt in $(seq 1 60); do
             if curl --silent --fail http://127.0.0.1:8080/api/setup/status >/dev/null; then
               echo "ServiceFlow is ready for browser tests."
