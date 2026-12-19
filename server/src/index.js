@@ -300,7 +300,7 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     if(routing.folderId){
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
-         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3
+         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3::uuid
          FROM (
            SELECT fm.user_id FROM organization_folder_members fm
            WHERE fm.organization_id=$1 AND fm.folder_id=$4
@@ -776,7 +776,7 @@ app.post("/api/tickets", requireAuth, requireTicketWorkspace, requirePermission(
     if(routing.folderId){
       await client.query(
         `INSERT INTO notifications(organization_id,user_id,title,body,entity_type,entity_id)
-         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3
+         SELECT DISTINCT $1,recipients.user_id,'Новая заявка в подразделении',$2,'ticket',$3::uuid
          FROM (
            SELECT fm.user_id FROM organization_folder_members fm
            WHERE fm.organization_id=$1 AND fm.folder_id=$4
