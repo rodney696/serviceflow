@@ -3355,3 +3355,9 @@ tr:hover td{background:color-mix(in srgb,var(--sf-accent-soft) 42%,var(--sf-surf
   .mobile-app-heading{gap:3px}
   .mobile-app-topbar:has(.mobile-workspace-switcher){min-height:70px}
 }
+
+:root[data-theme="dark"] .workspace-switcher{
+  border-color:var(--sf-border);
+  background:var(--sf-surface);
+  color:var(--sf-text);
+}
