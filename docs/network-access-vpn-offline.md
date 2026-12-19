@@ -238,3 +238,12 @@ This section tracks implementation separately from the architecture proposal. Pe
 - These files are committed on `release/visual-test-candidate`. The tests have been authored but have not yet been executed in a local or CI environment.
 - No VPN binary, daemon, client configuration, private key, firewall rule, public port, database migration, or production server setting has been added or changed.
 - The first operational adapter remains WireGuard, pending a separate security and deployment implementation.
+
+
+## Long-term research: a ServiceFlow network protocol
+
+A ServiceFlow-specific protocol is a research goal, not an implementation commitment for the first VPN release. The practical first step is a provider-neutral control plane that manages device enrollment, identity binding, access policy, key rotation, revocation and connection health while delegating the encrypted tunnel to audited implementations.
+
+Only consider a custom transport after documented interoperability, performance, reliability and threat-model comparisons show a concrete gap that existing audited transports cannot address. Never design custom cryptography. Any future protocol must use established cryptographic primitives, have a written specification, independent security review and a migration/rollback plan before production use.
+
+The goal is secure, manageable access to a company's own ServiceFlow installation and approved internal resources. It is not a promise of universal connectivity or a mechanism for bypassing network restrictions. Keep WireGuard and other mature providers available as fallback choices.
