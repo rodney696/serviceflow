@@ -24,7 +24,7 @@ import { startPushDeliveryWorker, stopPushDeliveryWorker } from "./push-delivery
 import { startTicketScheduleReminderWorker, stopTicketScheduleReminderWorker } from "./ticket-schedule-reminders.js";
 import { resolveDocumentStoragePath } from "./storage-paths.js";
 import { createTicketWorkspaceMiddleware } from "./ticket-workspace-middleware.js";
-import { resolveOperatingModeChange } from "./ticket-workspaces.js";
+import { resolveOperatingModeChange, resolveWorkspaceScope } from "./ticket-workspaces.js";
 
 const runtimeConfig = validateEnvironment();
 const requireTicketWorkspace = createTicketWorkspaceMiddleware({ query });
@@ -258,6 +258,11 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const object=await findPublicRequestObject(req.params.token,(sql,params)=>client.query(sql,params));
     if(!object||!object.qr_enabled){await client.query("ROLLBACK");return res.status(404).json({error:"Публичная форма недоступна"});}
     if(!object.contract_active){await client.query("ROLLBACK");return res.status(409).json({error:"Договор обслуживания завершён. Приём заявок через эту форму временно недоступен. Для обращения свяжитесь с компанией или диспетчерской."});}
+    const publicMode=await client.query("SELECT operating_mode FROM organization_settings WHERE organization_id=$1 FOR SHARE",[object.organization_id]);
+    if(!publicMode.rowCount||!["service_provider","hybrid"].includes(publicMode.rows[0].operating_mode)){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Приём внешних заявок отключён для этой организации."});
+    }
     const routing=await resolveTicketRouting(client,object.organization_id,parsed.data.serviceRequestTypeId||null,null,true);
     if(routing.error){await client.query("ROLLBACK");return res.status(400).json({error:routing.error});}
     if(routing.requiresLocation&&!parsed.data.locationText.trim()){await client.query("ROLLBACK");return res.status(400).json({error:"Укажите помещение или место, где возникла проблема"});}
@@ -487,6 +492,7 @@ app.patch("/api/settings/operating-mode",requireAuth,requirePermission("settings
   try{
     await client.query("BEGIN");
     await client.query("INSERT INTO organization_settings(organization_id) VALUES($1) ON CONFLICT(organization_id) DO NOTHING",[req.user.organization_id]);
+    await client.query("SELECT operating_mode FROM organization_settings WHERE organization_id=$1 FOR UPDATE",[req.user.organization_id]);
     const ticketCounts=await client.query(
       `SELECT count(*) FILTER (WHERE workspace='internal')::int AS internal_count,
          count(*) FILTER (WHERE workspace='external')::int AS external_count,
@@ -725,6 +731,12 @@ app.post("/api/tickets", requireAuth, requireTicketWorkspace, requirePermission(
   const client=await pool.connect();
   try{
     await client.query("BEGIN");
+    const modeLock=await client.query("SELECT operating_mode FROM organization_settings WHERE organization_id=$1 FOR SHARE",[req.user.organization_id]);
+    const currentScope=resolveWorkspaceScope({operatingMode:modeLock.rows[0]?.operating_mode,requestedWorkspace:req.ticketWorkspace});
+    if(!currentScope.ok){
+      await client.query("ROLLBACK");
+      return res.status(409).json({error:"Режим работы организации изменился. Обновите страницу и выберите рабочее пространство заново."});
+    }
     if(objectCustomerId){
       const customerLock=await client.query("SELECT id FROM customers WHERE id=$1 AND organization_id=$2 AND deleted_at IS NULL FOR UPDATE",[objectCustomerId,req.user.organization_id]);
       if(!customerLock.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Контрагент уже удалён или проходит окончательную очистку"});}
