@@ -71,6 +71,11 @@ if (( ENCRYPTED )); then
     echo "Укажите путь к приватному ключу через BACKUP_AGE_IDENTITY. Ключ не должен находиться в резервной копии." >&2
     exit 1
   }
+  IDENTITY_MODE="$(stat -c '%a' -- "$IDENTITY")" || exit 1
+  [[ "$IDENTITY_MODE" =~ ^[0-7]{3,4}$ ]] && (( (8#$IDENTITY_MODE & 077) == 0 )) || {
+    echo "Приватный ключ должен быть доступен только владельцу (например, chmod 600)." >&2
+    exit 1
+  }
   echo "Расшифровываю резервную копию во временный закрытый каталог..."
   age -d -i "$IDENTITY" -o "$RESTORE_TMP/database.dump" "$BACKUP/$DATABASE_FILE"
   age -d -i "$IDENTITY" -o "$RESTORE_TMP/uploads.tar.gz" "$BACKUP/$UPLOADS_FILE"
