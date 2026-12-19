@@ -203,7 +203,11 @@ esac
 MOCK
 chmod +x "$TMP/restore-bin/docker"
 printf 'old document\n' > "$TMP/restore-uploads/old.txt"
-MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null
+if ! MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash -x "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null 2>"$TMP/restore-trace"; then
+  echo "Plaintext restore test failed; shell trace follows:" >&2
+  cat "$TMP/restore-trace" >&2
+  exit 1
+fi
 [[ -f "$TMP/restore-uploads/restore-source.txt" && ! -e "$TMP/restore-uploads/old.txt" ]]
 printf 'stop\ndatabase-restored\nuploads-restored\nstart\n' > "$TMP/expected-events"
 cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
