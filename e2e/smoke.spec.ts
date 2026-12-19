@@ -32,8 +32,10 @@ test("первый запуск, вход, создание заявки, ком
     await page.getByRole("button", { name: "Войти" }).click();
   }
 
-  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
+  // Switch to the desktop workspace before asserting the administrator dashboard.
+  // At phone widths the app intentionally renders the simplified "Мой день" workspace.
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByRole("heading", { name: /Добро пожаловать,/ })).toBeVisible();
 
   // The employee directory must show account controls and workload in one row per person.
   await page.getByRole("button", { name: "Сотрудники", exact: true }).click();
