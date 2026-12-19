@@ -154,6 +154,10 @@ jobs:
         run: |
           docker run --rm --add-host api:127.0.0.1 serviceflow-web:ci nginx -t
           grep -Fq 'proxy_set_header X-Forwarded-For $http_x_forwarded_for;' nginx.conf
+          grep -Fq 'add_header X-Content-Type-Options "nosniff" always;' nginx.conf
+          grep -Fq 'add_header X-Frame-Options "DENY" always;' nginx.conf
+          grep -Fq 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;' nginx.conf
+          grep -Fq 'add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;' nginx.conf
           if grep -Fq '$proxy_add_x_forwarded_for' nginx.conf; then
             echo "Nginx must not append its container address to the trusted client IP chain."
             exit 1
