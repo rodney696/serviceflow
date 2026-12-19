@@ -591,7 +591,11 @@ async function purgeCustomerData({organizationId,customerId,actorId,force=false,
     await client.query("COMMIT");
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
-    if(createdExportPath)await fs.rm(createdExportPath,{force:true}).catch(()=>{});
+    if(createdExportPath){
+      const relativeExportPath=path.relative(uploadRoot,createdExportPath);
+      const safeExportPath=resolveCustomerArchivePath(uploadRoot,relativeExportPath);
+      await fs.rm(safeExportPath,{force:true}).catch(()=>{});
+    }
     throw error;
   }
   finally{client.release();}
@@ -650,20 +654,19 @@ async function createCustomerExport({organizationId,customerId,actorId=null,dbCl
   let archivePath=null;
   try{
     for(const doc of docsResult.rows){
-      const storageMatch=typeof doc.storage_key==="string"
-        ? doc.storage_key.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:pdf|doc|docx|xls|xlsx|txt|csv|png|jpg|jpeg))$/i)
-        : null;
-      if(!storageMatch||storageMatch[1].toLowerCase()!==organizationId||storageMatch[2].toLowerCase()!==normalizeStorageUuid(doc.object_id)){
+      let source;
+      try{
+        source=resolveDocumentStoragePath(uploadRoot,organizationId,doc.object_id,doc.storage_key);
+      }catch{
         throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
       }
-      const source=path.join(uploadRoot,storageMatch[1],storageMatch[2],storageMatch[3]);
       if(!isInside(uploadRoot,source))throw new Error("Обнаружен небезопасный путь вложения; экспорт остановлен");
       const realRoot=await fs.realpath(uploadRoot);
       const realSource=await fs.realpath(source);
       if(!isInside(realRoot,realSource))throw new Error("Путь вложения выходит за пределы хранилища; экспорт остановлен");
       const stat=await fs.lstat(source);
       if(!stat.isFile()||stat.isSymbolicLink())throw new Error("Файл вложения отсутствует или имеет небезопасный тип; экспорт остановлен");
-      const relativeName=randomUUID()+path.extname(storageMatch[3]).toLowerCase();
+      const relativeName=randomUUID();
       await fs.copyFile(source,path.join(docsDir,relativeName));
       documentManifest.push({id:doc.id,object_id:doc.object_id,original_name:doc.original_name,content_type:doc.content_type,file_size:doc.file_size,created_at:doc.created_at,archive_path:"documents/"+relativeName});
     }
