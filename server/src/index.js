@@ -279,12 +279,12 @@ app.post("/api/public/requests/:token",publicRequestSubmitLimiter,async(req,res)
     const inserted=await client.query(
       `INSERT INTO tickets(organization_id,object_id,title,description,status,priority,created_by,
         requester_name,requester_phone,responsible_name,responsible_phone,source,occurred_on,
-        reported_priority,priority_review_status,service_request_type_id,department_folder_id,location_text,default_team_id)
-       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12,$13,$14,$15,$16)
+        reported_priority,priority_review_status,service_request_type_id,department_folder_id,location_text,default_team_id,workspace)
+       VALUES($1,$2,$3,$4,'new',$5,NULL,$6,$7,$8,$9,'public',$10::date,$11,$12,$13,$14,$15,$16,$17)
        RETURNING id,number,created_at`,
       [object.organization_id,object.id,title,parsed.data.description,internalPriority,
        parsed.data.requesterName,parsed.data.requesterPhone,contact.full_name||null,contact.phone||null,
-       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus,routing.requestTypeId,routing.folderId,parsed.data.locationText,routing.defaultTeamId]
+       parsed.data.occurredOn||new Date().toISOString().slice(0,10),reportedPriority,reviewStatus,routing.requestTypeId,routing.folderId,parsed.data.locationText,routing.defaultTeamId,"external"]
     );
     const ticket=inserted.rows[0];
     await client.query(
