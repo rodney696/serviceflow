@@ -13,6 +13,30 @@ mkdir -p "$TMP/bin" "$TMP/backup" "$TMP/uploads"
 )
 
 # Restore must verify checksums before invoking Docker.
+# Restore must reject symlinked backup directories/files and malformed checksum manifests before Docker.
+ln -s "$TMP/backup" "$TMP/backup-link"
+if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/backup-link" --yes >/dev/null 2>&1; then
+  echo "Restore accepted a symlinked backup directory." >&2
+  exit 1
+fi
+mkdir "$TMP/symlink-backup"
+cp "$TMP/backup/database.dump" "$TMP/symlink-backup/database.real"
+cp "$TMP/backup/uploads.tar.gz" "$TMP/symlink-backup/uploads.tar.gz"
+ln -s database.real "$TMP/symlink-backup/database.dump"
+cp "$TMP/backup/SHA256SUMS" "$TMP/symlink-backup/SHA256SUMS"
+if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/symlink-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted a symlinked database dump." >&2
+  exit 1
+fi
+mkdir "$TMP/malformed-backup"
+cp "$TMP/backup/database.dump" "$TMP/malformed-backup/database.dump"
+cp "$TMP/backup/uploads.tar.gz" "$TMP/malformed-backup/uploads.tar.gz"
+printf '../outside  %s\\n' "$(printf '%064d' 0)" > "$TMP/malformed-backup/SHA256SUMS"
+if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/malformed-backup" --yes >/dev/null 2>&1; then
+  echo "Restore accepted a malformed checksum manifest." >&2
+  exit 1
+fi
+
 cat > "$TMP/bin/docker-preflight" <<'MOCK'
 #!/usr/bin/env bash
 if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
