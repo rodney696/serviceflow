@@ -246,8 +246,10 @@ test("первый запуск, вход, создание заявки, ком
   await expect(assignmentObjectDialog.locator(".object-staff-current")).toContainText(assignmentFixture.employeeName);
   const assignmentEditor = assignmentObjectDialog.locator(".object-staff-editor");
   await assignmentEditor.locator("summary").click();
-  await assignmentEditor.locator("label.permission-option").filter({ hasText: assignmentFixture.employeeName }).locator('input[type="checkbox"]').uncheck();
-  await assignmentEditor.locator("label.permission-option").filter({ hasText: assignmentFixture.adminName }).locator('input[type="checkbox"]').check();
+  const assignedEmployeeOption = assignmentEditor.locator(".object-staff-options label.permission-option").filter({ hasText: assignmentFixture.employeeName }).filter({ has: assignmentEditor.locator('input[type="checkbox"]:checked') }).first();
+  await assignedEmployeeOption.locator('input[type="checkbox"]').uncheck();
+  const adminEmployeeOption = assignmentEditor.locator(".object-staff-options label.permission-option").filter({ hasText: assignmentFixture.adminName }).filter({ has: assignmentEditor.locator('input[type="checkbox"]:not(:checked)') }).first();
+  await adminEmployeeOption.locator('input[type="checkbox"]').check();
   await assignmentEditor.getByRole("button", { name: "Сохранить закрепление" }).click();
   await expect(assignmentObjectDialog.locator(".object-staff-current")).toContainText(assignmentFixture.adminName);
   const assignmentHistory = assignmentObjectDialog.locator(".object-staff-history");
@@ -276,7 +278,7 @@ test("первый запуск, вход, создание заявки, ком
   // The manager's dashboard must reflect the employee's latest ticket status.
   await page.reload();
   await page.getByRole("button", { name: "Главная" }).click();
-  const dashboardTicket = page.getByRole("button", { name: new RegExp("^Открыть заявку №.*" + ticketTitle + "$") });
+  const dashboardTicket = page.locator("button.ticket-open").filter({ hasText: ticketTitle });
   await expect(dashboardTicket).toBeVisible();
   await expect(dashboardTicket.locator("xpath=ancestor::tr")).toContainText("В работе");
 
