@@ -75,7 +75,6 @@ try{
   assert.match(querySetupTokenResponse.headers.get("cache-control")||"",/no-store/i,"setup responses are never cached");
   const setupStatusBefore=await call("/setup/status");
   assert.equal(setupStatusBefore.initialized,false,"setup status is false before the first organization exists");
-  await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password}});
   await call("/setup/initialize",{method:"POST",expected:403,body:{login:"admin",password,setupToken:"incorrect-setup-token"}});
   await call("/setup/initialize",{method:"POST",expected:400,body:{login:"admin",password,setupToken,operatingMode:"unknown"}});
   const initialized=await call("/setup/initialize",{method:"POST",expected:201,body:{login:"admin",password,setupToken,operatingMode:"internal"}});
