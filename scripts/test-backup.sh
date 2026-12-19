@@ -119,6 +119,29 @@ BACKUP_PATH="$(find "$TMP/output" -maxdepth 1 -type d -name 'serviceflow-*' -pri
   exit 1
 }
 
+# Encrypted backup mode must publish only age ciphertext payloads and checksum those exact files.
+mkdir -p "$TMP/age-bin"
+cat > "$TMP/age-bin/age" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ "$1" == "-r" ]]; then
+  [[ "$2" =~ ^age1[0-9a-z]+$ && "$3" == "-o" ]]
+  cp "$5" "$4"
+elif [[ "$1" == "-d" ]]; then
+  [[ "$2" == "-i" && -f "$3" && "$4" == "-o" ]]
+  cp "$6" "$5"
+else
+  exit 2
+fi
+MOCK
+chmod +x "$TMP/age-bin/age"
+: > "$TMP/identity"
+MOCK_ROOT="$TMP" BACKUP_ROOT="$TMP/encrypted-output" BACKUP_AGE_RECIPIENT=age1testrecipient PATH="$TMP/age-bin:$TMP/bin:$PATH" bash "$ROOT/scripts/backup.sh" >/dev/null
+ENCRYPTED_BACKUP="$(find "$TMP/encrypted-output" -maxdepth 1 -type d -name 'serviceflow-*' -print -quit)"
+[[ -s "$ENCRYPTED_BACKUP/database.dump.age" && -s "$ENCRYPTED_BACKUP/uploads.tar.gz.age" && ! -e "$ENCRYPTED_BACKUP/database.dump" && ! -e "$ENCRYPTED_BACKUP/uploads.tar.gz" ]]
+(cd "$ENCRYPTED_BACKUP" && sha256sum -c SHA256SUMS >/dev/null)
+grep -q '^Encryption: age ' "$ENCRYPTED_BACKUP/backup-info.txt"
+
 # A failed database dump must still restart API/web and propagate the failure.
 rm -f "$TMP/service-events"
 if MOCK_ROOT="$TMP" MOCK_FAIL_BACKUP_DUMP=1 BACKUP_ROOT="$TMP/failed-output" PATH="$TMP/bin:$PATH" bash "$ROOT/scripts/backup.sh" >/dev/null 2>&1; then
