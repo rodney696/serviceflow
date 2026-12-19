@@ -39,7 +39,7 @@ test("первый запуск, вход, создание заявки, ком
 
   // The employee directory must show account controls and workload in one row per person.
   await page.getByRole("button", { name: "Сотрудники", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Сотрудники/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Сотрудники", exact: true })).toBeVisible();
   const adminTeamRow = page.locator(".team-member-row").filter({ hasText: login });
   await expect(adminTeamRow).toHaveCount(1);
   await expect(adminTeamRow).toContainText("Заявки: в работе");
