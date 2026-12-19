@@ -104,7 +104,9 @@ test("первый запуск, вход, создание заявки, ком
   await customerFolderSummary.click();
   await expect(customerFolder).toHaveAttribute("open", "");
 
-  await customerFolder.getByRole("button", { name: "Переименовать" }).click();
+  const customerFolderSettings = customerFolder.locator("details.customer-folder-settings");
+  await customerFolderSettings.locator("summary").click();
+  await customerFolder.getByRole("button", { name: "Переименовать папку" }).click();
   const renameCustomerFolderDialog = page.getByRole("dialog");
   await expect(renameCustomerFolderDialog.getByRole("heading", { name: "Переименование папки" })).toBeVisible();
   await renameCustomerFolderDialog.getByLabel("Название папки").fill(renamedCustomerFolderName);
@@ -113,6 +115,7 @@ test("первый запуск, вход, создание заявки, ком
 
   customerFolder = page.locator("details.customer-group-folder").filter({ hasText: renamedCustomerFolderName });
   await expect(customerFolder).toBeVisible();
+  await customerFolder.locator("details.customer-folder-settings summary").click();
   page.once("dialog", dialog => dialog.accept());
   await customerFolder.getByRole("button", { name: "Удалить" }).click();
   await expect(page.getByText("Папка удалена, организации сохранены")).toBeVisible();
