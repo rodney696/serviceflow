@@ -3,8 +3,10 @@ import { z } from "zod";
 import { pool, query } from "./db.js";
 import { requireAuth, requirePermission } from "./auth.js";
 import { formatLocalDateInput, isValidDateInput } from "./date-utils.js";
+import { createTicketWorkspaceMiddleware } from "./ticket-workspace-middleware.js";
 
 const router = Router();
+const requireTicketWorkspace = createTicketWorkspaceMiddleware({ query });
 
 async function canReadCollaborativeTicket(db, req, ticketId) {
   const result = await db.query(
@@ -181,7 +183,7 @@ router.get("/team/workload", requireAuth, async (req, res) => {
   res.json({ from, to, items: result.rows });
 });
 
-router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+router.get("/tickets/:id/history", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), async (req, res) => {
   const result = await query(
     `SELECT a.id,a.action,a.created_at,a.details,actor.full_name AS actor_name,
        from_user.full_name AS from_name,
@@ -212,7 +214,7 @@ router.get("/tickets/:id/history", requireAuth, requirePermission("tickets.view"
   res.json({ items: result.rows });
 });
 
-router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+router.get("/team/transfer-targets", requireAuth, requireTicketWorkspace, requirePermission("tickets.transfer"), async (req, res) => {
   const parsed = z.object({ ticketId: z.string().uuid() }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Не указана корректная заявка" });
   const ticket = await query(
@@ -238,16 +240,16 @@ router.get("/team/transfer-targets", requireAuth, requirePermission("tickets.tra
   res.json({ items: result.rows });
 });
 
-router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+router.get("/ticket-transfer-offers", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), async (req, res) => {
   const direction = req.query.direction === "outgoing" ? "outgoing" : "incoming";
   const userColumn = direction === "outgoing" ? "o.from_user_id" : "o.to_user_id";
   await query(
     `UPDATE ticket_transfer_offers o SET status='cancelled',responded_at=now()
      FROM tickets t
      WHERE t.id=o.ticket_id AND t.organization_id=o.organization_id
-       AND o.organization_id=$1 AND ${userColumn}=$2 AND o.status='pending'
+       AND o.organization_id=$1 AND ${userColumn}=$2 AND o.status='pending' AND t.workspace=$3
        AND NOT serviceflow_can_access_object($1,$2,t.object_id)`,
-    [req.user.organization_id, req.user.id]
+    [req.user.organization_id, req.user.id, req.ticketWorkspace]
   );
   const result = await query(
     `SELECT o.id,o.ticket_id,o.from_user_id,o.to_user_id,o.message,o.status,o.created_at,o.responded_at,
@@ -257,15 +259,15 @@ router.get("/ticket-transfer-offers", requireAuth, requirePermission("tickets.vi
      JOIN tickets t ON t.id=o.ticket_id AND t.organization_id=o.organization_id
      JOIN users f ON f.id=o.from_user_id
      JOIN users to_user ON to_user.id=o.to_user_id
-     WHERE o.organization_id=$1 AND ${userColumn}=$2
+     WHERE o.organization_id=$1 AND ${userColumn}=$2 AND t.workspace=$3
        AND serviceflow_can_access_object($1,$2,t.object_id)
      ORDER BY o.created_at DESC LIMIT 100`,
-    [req.user.organization_id, req.user.id]
+    [req.user.organization_id, req.user.id, req.ticketWorkspace]
   );
   res.json({ items: result.rows });
 });
 
-router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+router.post("/tickets/:id/transfer-offers", requireAuth, requireTicketWorkspace, requirePermission("tickets.transfer"), async (req, res) => {
   const parsed = z.object({
     targetUserId: z.string().uuid(),
     message: z.string().trim().max(500).optional().default("")
@@ -324,7 +326,7 @@ router.post("/tickets/:id/transfer-offers", requireAuth, requirePermission("tick
   } finally { client.release(); }
 });
 
-router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requirePermission("tickets.transfer"), async (req, res) => {
+router.post("/tickets/:id/transfer-offers/:offerId/respond", requireAuth, requireTicketWorkspace, requirePermission("tickets.transfer"), async (req, res) => {
   const parsed = z.object({ decision: z.enum(["accept", "reject"]) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Выберите принять или отклонить предложение" });
 
@@ -593,7 +595,7 @@ router.post("/team/absences/:id/cancel", requireAuth, async (req, res) => {
 });
 
 
-router.get("/tickets/:id/participants", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+router.get("/tickets/:id/participants", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), async (req, res) => {
   const ticket = await canReadCollaborativeTicket(pool, req, req.params.id);
   if (!ticket) return res.status(404).json({ error: "Заявка не найдена или недоступна" });
   const result = await query(
@@ -610,7 +612,7 @@ router.get("/tickets/:id/participants", requireAuth, requirePermission("tickets.
   res.json({ items: result.rows });
 });
 
-router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tickets.assign"), async (req, res) => {
+router.post("/tickets/:id/team-assignment", requireAuth, requireTicketWorkspace, requirePermission("tickets.assign"), async (req, res) => {
   const parsed = z.object({
     teamId: z.string().uuid().optional(),
     teamName: z.string().trim().min(2).max(100).optional(),
@@ -772,7 +774,7 @@ router.post("/tickets/:id/team-assignment", requireAuth, requirePermission("tick
   } finally { client.release(); }
 });
 
-router.post("/tickets/:id/participants/:participantId/respond", requireAuth, requirePermission("tickets.view"), async (req, res) => {
+router.post("/tickets/:id/participants/:participantId/respond", requireAuth, requireTicketWorkspace, requirePermission("tickets.view"), async (req, res) => {
   const parsed = z.object({ decision: z.enum(["accept","decline"]) }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Выберите принять или отклонить участие" });
   const client = await pool.connect();
