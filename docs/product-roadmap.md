@@ -33,7 +33,7 @@ organizational departments.
 | 2 | Customers and objects | Customer groups, customer contacts, objects, object contacts, contracts and object history | 98% |
 | 3 | Requests and QR intake | Request lifecycle, public QR form, requester details, spam protection, contract-aware intake | 90% |
 | 4 | Employees and teams | Employee profiles, professions, teams/pairs, availability, absences and assignment | 77% |
-| 5 | Internal-work workspace | Departments, hierarchy, internal tasks, delegated responsibility and workspace isolation | Architecture 25%; workspace data-model groundwork added; API isolation not implemented |
+| 5 | Internal-work workspace | Departments, hierarchy, internal tasks, delegated responsibility and workspace isolation | Data-model and API workspace scoping implemented in candidate; CI verification pending; full internal-task workflows remain incomplete |
 | 6 | External-service workspace | Multiple service directions, service catalog, routing, customer/object/contract relations | Not re-estimated |
 | 7 | Desktop dispatcher experience | Main navigation, request desk, tables, calendar, dashboards and operational workflows | 40% |
 | 8 | Mobile experience | Dedicated compact workflows, Android/iOS layouts, PWA, touch targets and field use | 40% |
@@ -47,7 +47,7 @@ organizational departments.
 | 16 | Installation, updates and portability | Installer, self-hosted deployment, HTTPS, backup/restore, data transfer and upgrades | Not re-estimated |
 | 17 | Quality, security and release readiness | Automated tests, CI, dependency/security review, accessibility, real-device visual tests and release checklist | Not re-estimated |
 
-## Current implementation note — workspace data model\n\nMigration 063 adds an explicit nullable `tickets.workspace` discriminator. Existing single-mode organizations are backfilled from their configured operating mode. Existing hybrid tickets remain unclassified (`NULL`) because object/customer links are not a safe classifier. New hybrid ticket creation must require an explicit choice. This is database groundwork only: list, report, calendar and authorization scoping still need coordinated API integration and tests.\n\n## Competitive review
+## Current implementation note — workspace data model\n\nMigration 063 adds an explicit nullable `tickets.workspace` discriminator. Existing single-mode organizations are backfilled from their configured operating mode. Existing hybrid tickets remain unclassified (`NULL`) because object/customer links are not a safe classifier. New hybrid ticket creation requires an explicit choice. The candidate branch now applies workspace scoping to ticket reads and writes, related procurement, notifications, object details, reports and analytics, with organization-mode locking to avoid unsafe mode-switch races. This is not yet release-verified: the full CI smoke suite must pass, and remaining internal-work workflows still need implementation.\n\n## Competitive review
 
 A feature review of GLPI, MaintainX, Jira Service Management and Frappe Helpdesk is recorded in `docs/competitive-landscape.md`. The strongest candidates for future ServiceFlow work are reusable execution checklists, preventive/recurring maintenance, equipment history, approvals/escalations, duplicate merging, and optional time/material tracking. These are candidates, not implemented features.
 
@@ -101,3 +101,19 @@ For each workstream, report separately:
 
 Do not average unrelated workstreams into one headline percentage. Update
 estimates only after checking the relevant code and tests.
+
+
+## Optional AI provider architecture
+
+AI remains an optional capability and is not required for normal ServiceFlow operation. The first implementation should use a provider-neutral adapter so an organization can select a cloud service or a locally hosted model without changing request, customer, object or employee workflows.
+
+Candidate providers:
+- **Groq** — candidate cloud inference provider; verify current API/model capabilities and structured-output behavior when implementing its adapter.
+- **OpenAI** and **Google Gemini** — optional cloud adapters.
+- **Ollama** — local-model adapter for installations that must keep inference on their own infrastructure.
+
+The provider list is a compatibility plan, not a claim that any adapter is already implemented. Keep provider credentials on the server, never in browser code. Do not send operational or personal data to a cloud provider unless the organization explicitly configures and enables that provider and its data-sharing policy.
+
+Initial AI tasks should be assistive: import previews, extraction from uploaded documents, draft request descriptions, duplicate suggestions, summaries and natural-language search. AI must return schema-validated proposals; ServiceFlow enforces permissions and business rules, shows a preview, requires user confirmation for changes, and writes an audit event. No direct database access, silent ticket assignment, autonomous status changes or unreviewed writes.
+
+Provider adapters should expose a small common contract for health/model discovery and structured generation, with timeouts, rate limits, per-organization usage limits, error handling and an explicit disabled state. The first release should not depend on AI availability.
