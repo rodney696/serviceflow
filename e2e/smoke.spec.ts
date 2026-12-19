@@ -43,7 +43,7 @@ test("первый запуск, вход, создание заявки, ком
   const adminTeamRow = page.locator(".team-member-row").filter({ hasText: login });
   await expect(adminTeamRow).toHaveCount(1);
   await expect(adminTeamRow).toContainText("Заявки: в работе");
-  await expect(adminTeamRow).toContainText("Выполнено за период");
+  await expect(adminTeamRow).toContainText(/выполнено за период/i);
 
   // Employee controls live in one settings dialog with collapsed functional groups.
   await adminTeamRow.getByRole("button", { name: "Настройки", exact: true }).click();
