@@ -41,7 +41,7 @@ fi
 mkdir "$TMP/malformed-backup"
 cp "$TMP/backup/database.dump" "$TMP/malformed-backup/database.dump"
 cp "$TMP/backup/uploads.tar.gz" "$TMP/malformed-backup/uploads.tar.gz"
-printf '../outside  %s\\n' "$(printf '%064d' 0)" > "$TMP/malformed-backup/SHA256SUMS"
+printf '../outside  %s\n' "$(printf '%064d' 0)" > "$TMP/malformed-backup/SHA256SUMS"
 if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/malformed-backup" --yes >/dev/null 2>&1; then
   echo "Restore accepted a malformed checksum manifest." >&2
   exit 1
