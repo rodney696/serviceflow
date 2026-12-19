@@ -86,24 +86,32 @@ for dir in "${candidates[@]}"; do
   name="$(basename "$dir")"
   [[ "$name" =~ ^serviceflow-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9._-]+$ ]] || continue
 
+  db_file="database.dump"
+  uploads_file="uploads.tar.gz"
+  if [[ -e "$dir/database.dump.age" || -e "$dir/uploads.tar.gz.age" ]]; then
+    db_file="database.dump.age"
+    uploads_file="uploads.tar.gz.age"
+  fi
   if [[ -L "$dir/SHA256SUMS" || ! -f "$dir/SHA256SUMS" ||
-        -L "$dir/database.dump" || ! -f "$dir/database.dump" ||
-        -L "$dir/uploads.tar.gz" || ! -f "$dir/uploads.tar.gz" ||
-        -L "$dir/backup-info.txt" || ! -f "$dir/backup-info.txt" ]]; then
+        -L "$dir/$db_file" || ! -f "$dir/$db_file" ||
+        -L "$dir/$uploads_file" || ! -f "$dir/$uploads_file" ||
+        -L "$dir/backup-info.txt" || ! -f "$dir/backup-info.txt" ||
+        -e "$dir/${db_file%.age}" && "$db_file" == *.age ||
+        -e "$dir/${uploads_file%.age}" && "$uploads_file" == *.age ]]; then
     invalid+=("$dir")
     continue
   fi
 
-  # Accept exactly the three expected filenames; never trust paths from the manifest.
-  if ! awk '
+  # Accept exactly one known plaintext or encrypted payload pair plus metadata.
+  if ! awk -v db="$db_file" -v uploads="$uploads_file" '
     BEGIN { ok=1; count=0 }
     {
       if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
-          ($2 != "database.dump" && $2 != "uploads.tar.gz" && $2 != "backup-info.txt") ||
+          ($2 != db && $2 != uploads && $2 != "backup-info.txt") ||
           seen[$2]++) ok=0
       count++
     }
-    END { if (count != 3) ok=0; exit !ok }
+    END { if (count != 3 || !seen[db] || !seen[uploads] || !seen["backup-info.txt"]) ok=0; exit !ok }
   ' "$dir/SHA256SUMS"; then
     invalid+=("$dir")
     continue
