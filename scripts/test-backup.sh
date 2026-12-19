@@ -13,6 +13,16 @@ mkdir -p "$TMP/bin" "$TMP/backup" "$TMP/uploads"
 )
 
 # Restore must verify checksums before invoking Docker.
+cat > "$TMP/bin/docker-preflight" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
+echo "Docker must not be invoked by the safety preflight test: $*" >&2
+exit 90
+MOCK
+chmod +x "$TMP/bin/docker-preflight"
+mkdir "$TMP/preflight-bin"
+cp "$TMP/bin/docker-preflight" "$TMP/preflight-bin/docker"
+
 # Restore must reject symlinked backup directories/files and malformed checksum manifests before Docker.
 ln -s "$TMP/backup" "$TMP/backup-link"
 if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/backup-link" --yes >/dev/null 2>&1; then
@@ -37,15 +47,6 @@ if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/malform
   exit 1
 fi
 
-cat > "$TMP/bin/docker-preflight" <<'MOCK'
-#!/usr/bin/env bash
-if [[ "$1" == "compose" && "$2" == "version" ]]; then exit 0; fi
-echo "Docker must not be invoked by the safety preflight test: $*" >&2
-exit 90
-MOCK
-chmod +x "$TMP/bin/docker-preflight"
-mkdir "$TMP/preflight-bin"
-cp "$TMP/bin/docker-preflight" "$TMP/preflight-bin/docker"
 if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/backup" --yes >/dev/null 2>&1; then
   echo "Restore safety preflight unexpectedly proceeded without Docker." >&2
   exit 1
