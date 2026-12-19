@@ -846,12 +846,14 @@ try{
   assert.equal(participantsAfterReplacement.items.find(item=>item.user_id===workerTwo.user.id).is_lead,true,"the accepting colleague is promoted to lead after the original lead declines");
 
   await call("/settings/qr",{method:"PATCH",token:login.token,body:{enabled:true}});
+  const recreatedPublicLink=await call("/objects/"+object.id+"/public-link",{method:"POST",token:login.token,expected:201});
+  const qrPublicToken=recreatedPublicLink.token;
   const qrContract=await call("/contracts",{method:"POST",token:login.token,expected:201,body:{
     customerId:publicCustomer.id,contractNumber:"CI-PUBLIC-QR-002",startDate:new Date().toISOString().slice(0,10),endDate:"2099-12-31",objectIds:[object.id]
   }});
-  const qrCatalog=await call("/public/requests/"+activePublicToken);
+  const qrCatalog=await call("/public/requests/"+qrPublicToken);
   assert.ok(qrCatalog.serviceTypes.some(item=>item.id===serviceType.id),"public QR form exposes active service types without internal department details");
-  const qrDepartmentTicket=await call("/public/requests/"+activePublicToken,{method:"POST",expected:201,body:{
+  const qrDepartmentTicket=await call("/public/requests/"+qrPublicToken,{method:"POST",expected:201,body:{
     requesterName:"CI QR Service Applicant",requesterPhone:"+37120000001",description:"Не работает принтер в кабинете.",
     reportedPriority:"normal",occurredOn:new Date().toISOString().slice(0,10),serviceRequestTypeId:serviceType.id,locationText:"Room 14"
   }});
@@ -867,7 +869,7 @@ try{
     const qrOtherEmployeeNotifications=await call("/notifications",{token:workerTwo.token});
     assert.equal(qrOtherEmployeeNotifications.items.some(item=>item.entity_id===savedQrTicket.rows[0].id),false,"QR-routed department notification stays private to authorized recipients");
   }finally{await qrDepartmentDb.end();}
-  await call("/public/requests/"+activePublicToken,{method:"POST",expected:400,body:{
+  await call("/public/requests/"+qrPublicToken,{method:"POST",expected:400,body:{
     requesterName:"CI QR Missing Room",requesterPhone:"+37120000002",description:"Не работает принтер.",
     reportedPriority:"normal",serviceRequestTypeId:serviceType.id
   }});
