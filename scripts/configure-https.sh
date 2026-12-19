@@ -68,7 +68,7 @@ trap 'rm -f -- "$tmp"' EXIT
     printf "}\n\n"
   fi
   if [[ "$is_ipv4" -eq 1 ]]; then
-    printf "https://%s {\n  encode zstd gzip\n" "$host"
+    printf "https://%s {\n  encode zstd gzip\n  header Strict-Transport-Security \"max-age=15552000\"\n" "$host"
   else
     printf "%s {\n  encode zstd gzip\n  header Strict-Transport-Security \"max-age=15552000\"\n" "$host"
   fi
