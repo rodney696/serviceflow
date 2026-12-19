@@ -14,28 +14,44 @@ fi
 }
 BACKUP="$(cd "$1" && pwd -P)"
 AUTO_CONFIRM="${2:-}"
-for file in database.dump uploads.tar.gz SHA256SUMS backup-info.txt; do
+for file in database.dump uploads.tar.gz database.dump.age uploads.tar.gz.age SHA256SUMS backup-info.txt; do
   [[ ! -L "$BACKUP/$file" ]] || {
     echo "Резервная копия содержит символическую ссылку: $file" >&2
     exit 1
   }
 done
-[[ -f "$BACKUP/database.dump" && -f "$BACKUP/uploads.tar.gz" && -f "$BACKUP/SHA256SUMS" ]] || {
-  echo "Папка не похожа на полную резервную копию ServiceFlow." >&2
-  exit 1
-}
-awk '
+
+if [[ -f "$BACKUP/database.dump.age" || -f "$BACKUP/uploads.tar.gz.age" ]]; then
+  [[ -f "$BACKUP/database.dump.age" && -f "$BACKUP/uploads.tar.gz.age" &&
+     ! -e "$BACKUP/database.dump" && ! -e "$BACKUP/uploads.tar.gz" ]] || {
+    echo "Зашифрованная копия неполная или содержит смешанные форматы payload." >&2; exit 1;
+  }
+  DATABASE_FILE="database.dump.age"
+  UPLOADS_FILE="uploads.tar.gz.age"
+  ENCRYPTED=1
+else
+  [[ -f "$BACKUP/database.dump" && -f "$BACKUP/uploads.tar.gz" ]] || {
+    echo "Папка не похожа на полную резервную копию ServiceFlow." >&2; exit 1;
+  }
+  DATABASE_FILE="database.dump"
+  UPLOADS_FILE="uploads.tar.gz"
+  ENCRYPTED=0
+fi
+[[ -f "$BACKUP/SHA256SUMS" ]] || { echo "Не найден SHA256SUMS." >&2; exit 1; }
+
+awk -v db="$DATABASE_FILE" -v uploads="$UPLOADS_FILE" '
   NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
-  ($2 != "database.dump" && $2 != "uploads.tar.gz" && $2 != "backup-info.txt") ||
+  ($2 != db && $2 != uploads && $2 != "backup-info.txt") ||
   seen[$2]++ { bad=1 }
   END {
-    if (bad || !seen["database.dump"] || !seen["uploads.tar.gz"]) exit 1
+    if (bad || !seen[db] || !seen[uploads]) exit 1
     if (seen["backup-info.txt"] > 1) exit 1
   }
 ' "$BACKUP/SHA256SUMS" || {
   echo "Манифест SHA256SUMS имеет недопустимый формат." >&2
   exit 1
 }
+
 command -v docker >/dev/null 2>&1 || { echo "Docker не найден." >&2; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не найден." >&2; exit 1; }
 (
@@ -43,9 +59,34 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не н�
   sha256sum -c SHA256SUMS
 )
 
+RESTORE_TMP="$(mktemp -d)"
+chmod 700 "$RESTORE_TMP"
+cleanup_restore_tmp(){ rm -rf -- "$RESTORE_TMP"; }
+trap cleanup_restore_tmp EXIT
+
+if (( ENCRYPTED )); then
+  command -v age >/dev/null 2>&1 || { echo "Для этой копии необходим age." >&2; exit 1; }
+  IDENTITY="${BACKUP_AGE_IDENTITY:-}"
+  [[ -n "$IDENTITY" && -f "$IDENTITY" && ! -L "$IDENTITY" ]] || {
+    echo "Укажите путь к приватному ключу через BACKUP_AGE_IDENTITY. Ключ не должен находиться в резервной копии." >&2
+    exit 1
+  }
+  echo "Расшифровываю резервную копию во временный закрытый каталог..."
+  age -d -i "$IDENTITY" -o "$RESTORE_TMP/database.dump" "$BACKUP/$DATABASE_FILE"
+  age -d -i "$IDENTITY" -o "$RESTORE_TMP/uploads.tar.gz" "$BACKUP/$UPLOADS_FILE"
+  [[ -s "$RESTORE_TMP/database.dump" && -s "$RESTORE_TMP/uploads.tar.gz" ]] || {
+    echo "Расшифрованные файлы пусты или повреждены." >&2; exit 1;
+  }
+else
+  echo "ВНИМАНИЕ: восстанавливается незашифрованная резервная копия." >&2
+  cp "$BACKUP/database.dump" "$RESTORE_TMP/database.dump"
+  cp "$BACKUP/uploads.tar.gz" "$RESTORE_TMP/uploads.tar.gz"
+fi
+chmod 600 "$RESTORE_TMP/database.dump" "$RESTORE_TMP/uploads.tar.gz"
+
 echo "Проверяю структуру дампа и архива до остановки приложения..."
-docker compose exec -T db sh -ec 'pg_restore --list' < "$BACKUP/database.dump" >/dev/null
-BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-list && awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }' /tmp/serviceflow-upload-list && tar -tvzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-details && awk 'substr(\$0,1,1)!=\"-\" && substr(\$0,1,1)!=\"d\" { bad=1 } END { exit bad }' /tmp/serviceflow-upload-details"
+docker compose exec -T db sh -ec 'pg_restore --list' < "$RESTORE_TMP/database.dump" >/dev/null
+BACKUP_DIR="$RESTORE_TMP" docker compose run --rm --no-deps backup "tar -tzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-list && awk 'BEGIN { bad=0 } /^\\// { bad=1 } /(^|\\/)\\.\\.(\\/|$)/ { bad=1 } END { exit bad }' /tmp/serviceflow-upload-list && tar -tvzf /backup/uploads.tar.gz > /tmp/serviceflow-upload-details && awk 'substr(\\$0,1,1)!=\\\"-\\\" && substr(\\$0,1,1)!=\\\"d\\\" { bad=1 } END { exit bad }' /tmp/serviceflow-upload-details"
 
 if [[ "$AUTO_CONFIRM" != "--yes" ]]; then
   echo "ВНИМАНИЕ: восстановление заменит текущую базу данных и содержимое хранилища документов."
@@ -65,7 +106,7 @@ restart_services() {
     fi
   fi
 }
-trap restart_services EXIT
+trap 'restart_services; cleanup_restore_tmp' EXIT
 
 echo "Останавливаю API и веб-интерфейс..."
 services_stopped=1
@@ -73,10 +114,10 @@ docker compose stop api web
 restore_started=1
 
 echo "Восстанавливаю PostgreSQL..."
-docker compose exec -T db sh -ec 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$BACKUP/database.dump"
+docker compose exec -T db sh -ec 'pg_restore --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$RESTORE_TMP/database.dump"
 
 echo "Восстанавливаю документы..."
-BACKUP_DIR="$BACKUP" docker compose run --rm --no-deps backup "find /uploads -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar -xzf /backup/uploads.tar.gz -C /uploads"
+BACKUP_DIR="$RESTORE_TMP" docker compose run --rm --no-deps backup "find /uploads -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar -xzf /backup/uploads.tar.gz -C /uploads"
 
 restore_complete=1
 echo "Данные восстановлены. API и веб-интерфейс будут запущены автоматически."
