@@ -2830,13 +2830,13 @@ app.get("/api/notifications", requireAuth, requireTicketWorkspace, async (req,re
   res.json({items:result.rows});
 });
 
-app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
+app.patch("/api/notifications/:id/read", requireAuth, requireTicketWorkspace, async (req,res) => {
   const found=await query(
     `SELECT n.id,n.user_id FROM notifications n WHERE n.id=$1 AND n.organization_id=$2 AND (n.user_id=$3 OR n.user_id IS NULL)
      AND (n.entity_type NOT IN ('object','ticket','maintenance_plan','procurement') OR n.entity_id IS NULL
        OR (n.entity_type='object' AND ($4='admin'
          OR serviceflow_can_access_object($2,$3,n.entity_id)))
-       OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2
+       OR (n.entity_type='ticket' AND EXISTS(SELECT 1 FROM tickets t WHERE t.id=n.entity_id AND t.organization_id=$2 AND t.workspace=$8
          AND (
            $6::boolean OR t.assignee_id=$3 OR t.created_by=$3
            OR (t.status='new' AND t.assignee_id IS NULL AND (
@@ -2850,8 +2850,8 @@ app.patch("/api/notifications/:id/read", requireAuth, async (req,res) => {
          AND ($4='admin' OR t.object_id IS NULL
            OR serviceflow_can_access_object($2,$3,t.object_id))))
        OR (n.entity_type='maintenance_plan' AND EXISTS(SELECT 1 FROM maintenance_plans mp WHERE mp.id=n.entity_id AND mp.organization_id=$2 AND ($5::boolean OR mp.assigned_to IS NULL OR mp.assigned_to=$3) AND ($4='admin' OR serviceflow_can_access_object($2,$3,mp.object_id))))
-       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($7::boolean OR pr.requested_by=$3) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
-    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user)]
+       OR (n.entity_type='procurement' AND EXISTS(SELECT 1 FROM procurement_requests pr WHERE pr.id=n.entity_id AND pr.organization_id=$2 AND ($7::boolean OR pr.requested_by=$3) AND (pr.ticket_id IS NULL OR EXISTS(SELECT 1 FROM tickets pt WHERE pt.id=pr.ticket_id AND pt.organization_id=pr.organization_id AND pt.workspace=$8)) AND (COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)) IS NULL OR $4='admin' OR serviceflow_can_access_object($2,$3,COALESCE(pr.object_id,(SELECT t.object_id FROM tickets t WHERE t.id=pr.ticket_id AND t.organization_id=pr.organization_id)))))))`,
+    [req.params.id,req.user.organization_id,req.user.id,req.user.role,req.user.role==='admin'||req.user.permissions?.['maintenance.manage']===true,hasTeamTicketAccess(req.user),hasTeamProcurementAccess(req.user),req.ticketWorkspace]
   );
   if(!found.rowCount)return res.status(404).json({error:"Уведомление не найдено"});
   if(found.rows[0].user_id===null){
