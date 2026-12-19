@@ -28,10 +28,10 @@ async function canReadCollaborativeTicket(db, req, ticketId) {
        ) AS can_read,
        ($4='admin' OR t.object_id IS NULL OR serviceflow_can_access_object($1,$2,t.object_id)) AS object_allowed
      FROM tickets t
-     WHERE t.id=$5 AND t.organization_id=$1`,
+     WHERE t.id=$5 AND t.organization_id=$1 AND t.workspace=$6`,
     [req.user.organization_id, req.user.id,
       req.user.role === "admin" || (req.user.permissions?.["tickets.view"] === true && req.user.permissions?.["tickets.view_all"] === true),
-      req.user.role, ticketId]
+      req.user.role, ticketId, req.ticketWorkspace]
   );
   if (!result.rowCount || !result.rows[0].can_read || !result.rows[0].object_allowed) return null;
   return result.rows[0];
