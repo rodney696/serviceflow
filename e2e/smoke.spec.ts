@@ -89,7 +89,7 @@ test("первый запуск, вход, создание заявки, ком
   const customerFolderName = `E2E: папка контрагентов ${Date.now()}`;
   const renamedCustomerFolderName = `${customerFolderName} переименована`;
   await page.getByRole("button", { name: "Контрагенты", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Контрагенты/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Контрагенты", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Новая папка" }).click();
   const customerFolderDialog = page.getByRole("dialog");
   await customerFolderDialog.getByLabel("Название папки").fill(customerFolderName);
