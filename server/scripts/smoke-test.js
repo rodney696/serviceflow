@@ -389,8 +389,8 @@ try{
   const adminDuringAbsence=workloadDuringAbsence.items.find(person=>person.id===initialized.user.id);
   assert.equal(adminDuringAbsence.availability_status,"unavailable","approved absence makes employee unavailable for the selected period");
   assert.equal(adminDuringAbsence.availability_reason,"Отпуск","team sees the absence category without private medical details");
-  await call("/team/absences/"+absenceRequest.id+"/cancel",{method:"POST",token:availabilityManagerAccepted.token,expected:404});
-  await call("/team/absences/"+absenceRequest.id+"/cancel",{method:"POST",token:login.token,expected:200});
+  const managerCancelledAbsence=await call("/team/absences/"+absenceRequest.id+"/cancel",{method:"POST",token:availabilityManagerAccepted.token,expected:200});
+  assert.equal(managerCancelledAbsence.cancelled,true,"manager with team availability permission can cancel a team absence");
   const workloadAfterAbsence=await call("/team/workload",{token:login.token});
   assert.equal(workloadAfterAbsence.items.find(person=>person.id===initialized.user.id).availability_status,"available","cancelling an absence restores the previous availability");
   const sickLeave=await call("/team/absences",{method:"POST",token:login.token,expected:201,body:{type:"sick_leave",startsOn:absenceStart,endsOn:absenceEnd,note:"private medical note"}});
