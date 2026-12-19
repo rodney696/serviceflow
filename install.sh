@@ -48,6 +48,7 @@ command -v git >/dev/null 2>&1 || missing+=(git)
 command -v openssl >/dev/null 2>&1 || missing+=(openssl)
 command -v curl >/dev/null 2>&1 || missing+=(curl)
 command -v update-ca-certificates >/dev/null 2>&1 || missing+=(ca-certificates)
+command -v age >/dev/null 2>&1 || missing+=(age)
 if ((${#missing[@]} > 0)); then
   log "Устанавливаю необходимые системные пакеты: ${missing[*]}"
   install_packages "${missing[@]}"
