@@ -36,7 +36,7 @@ export function createTicketWorkspaceMiddleware({ query }) {
     }
 
     const ticketId = req.params?.id;
-    const scopedPath = /(?:^|\\/)tickets\\/[^/]+(?:\\/|$)/.test(req.path || "");
+    const scopedPath = /(?:^|\/)tickets\/[^/]+(?:\/|$)/.test(req.path || "");
     if (ticketId && scopedPath) {
       const ticket = await query(
         "SELECT id FROM tickets WHERE id=$1 AND organization_id=$2 AND workspace=$3",
@@ -59,7 +59,7 @@ export function createTicketWorkspaceMiddleware({ query }) {
     }
 
     const procurementId = req.params?.id;
-    const procurementPath = /(?:^|\\/)procurement\\/[^/]+(?:\\/|$)/.test(req.path || "");
+    const procurementPath = /(?:^|\/)procurement\/[^/]+(?:\/|$)/.test(req.path || "");
     if (procurementId && procurementPath) {
       const request = await query(
         `SELECT p.id FROM procurement_requests p
