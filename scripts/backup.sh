@@ -7,9 +7,14 @@ command -v docker >/dev/null 2>&1 || { echo "Docker не найден." >&2; exi
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose plugin не найден." >&2; exit 1; }
 
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT/backups}"
+if [[ -L "$BACKUP_ROOT" ]]; then
+  echo "Отказ: каталог резервных копий не должен быть символической ссылкой." >&2
+  exit 1
+fi
 mkdir -p "$BACKUP_ROOT"
+BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd -P)"
+[[ "$BACKUP_ROOT" != "/" ]] || { echo "Отказ: корневой каталог недопустим." >&2; exit 1; }
 chmod 700 "$BACKUP_ROOT"
-BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd)"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORK="$BACKUP_ROOT/.serviceflow-backup-$STAMP-$$"
 DEST="$BACKUP_ROOT/serviceflow-$STAMP-$BASHPID"
