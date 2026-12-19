@@ -23,9 +23,21 @@ trap cleanup EXIT
 echo "Создаю согласованную резервную копию..."
 bash "$ROOT/scripts/backup.sh"
 BACKUP="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'serviceflow-[0-9]*' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
-[[ -n "$BACKUP" && -f "$BACKUP/database.dump" && -f "$BACKUP/uploads.tar.gz" && -f "$BACKUP/backup-info.txt" && -f "$BACKUP/SHA256SUMS" ]] || {
+[[ -n "$BACKUP" && -f "$BACKUP/backup-info.txt" && -f "$BACKUP/SHA256SUMS" ]] || {
   echo "Не найдена полная резервная копия." >&2; exit 1;
 }
+if [[ -f "$BACKUP/database.dump.age" || -f "$BACKUP/uploads.tar.gz.age" ]]; then
+  [[ -f "$BACKUP/database.dump.age" && -f "$BACKUP/uploads.tar.gz.age" &&
+     ! -e "$BACKUP/database.dump" && ! -e "$BACKUP/uploads.tar.gz" ]] || {
+    echo "Найден неполный или смешанный формат резервной копии." >&2; exit 1;
+  }
+  PAYLOAD_FILES=(database.dump.age uploads.tar.gz.age)
+else
+  [[ -f "$BACKUP/database.dump" && -f "$BACKUP/uploads.tar.gz" ]] || {
+    echo "Не найдены файлы резервной копии." >&2; exit 1;
+  }
+  PAYLOAD_FILES=(database.dump uploads.tar.gz)
+fi
 (cd "$BACKUP" && sha256sum -c SHA256SUMS)
 
 echo "Сохраняю точную версию исходного кода..."
@@ -49,7 +61,7 @@ The destination server must be configured with its own .env and host-specific HT
 INFO
 
 mkdir -p "$WORK/data-backup"
-cp "$BACKUP/database.dump" "$BACKUP/uploads.tar.gz" "$BACKUP/backup-info.txt" "$BACKUP/SHA256SUMS" "$WORK/data-backup/"
+cp "$BACKUP/${PAYLOAD_FILES[0]}" "$BACKUP/${PAYLOAD_FILES[1]}" "$BACKUP/backup-info.txt" "$BACKUP/SHA256SUMS" "$WORK/data-backup/"
 (
   cd "$WORK"
   sha256sum source.tar transfer-manifest.txt > TRANSFER-SHA256SUMS
