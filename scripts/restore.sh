@@ -8,10 +8,32 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
   echo "Использование: bash scripts/restore.sh PATH_TO_BACKUP [--yes]" >&2
   exit 2
 fi
-BACKUP="$(cd "$1" && pwd)"
+[[ -d "$1" && ! -L "$1" ]] || {
+  echo "Каталог резервной копии не найден или является символической ссылкой." >&2
+  exit 1
+}
+BACKUP="$(cd "$1" && pwd -P)"
 AUTO_CONFIRM="${2:-}"
+for file in database.dump uploads.tar.gz SHA256SUMS backup-info.txt; do
+  [[ ! -L "$BACKUP/$file" ]] || {
+    echo "Резервная копия содержит символическую ссылку: $file" >&2
+    exit 1
+  }
+done
 [[ -f "$BACKUP/database.dump" && -f "$BACKUP/uploads.tar.gz" && -f "$BACKUP/SHA256SUMS" ]] || {
   echo "Папка не похожа на полную резервную копию ServiceFlow." >&2
+  exit 1
+}
+awk '
+  NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+  ($2 != "database.dump" && $2 != "uploads.tar.gz" && $2 != "backup-info.txt") ||
+  seen[$2]++ { bad=1 }
+  END {
+    if (bad || !seen["database.dump"] || !seen["uploads.tar.gz"]) exit 1
+    if (seen["backup-info.txt"] > 1) exit 1
+  }
+' "$BACKUP/SHA256SUMS" || {
+  echo "Манифест SHA256SUMS имеет недопустимый формат." >&2
   exit 1
 }
 command -v docker >/dev/null 2>&1 || { echo "Docker не найден." >&2; exit 1; }
