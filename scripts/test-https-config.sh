@@ -9,6 +9,8 @@ grep -q 'profile shortlived' "$TMP/ip.Caddyfile"
 grep -q '^  default_sni 1.2.3.4$' "$TMP/ip.Caddyfile"
 grep -q '^https://1.2.3.4 {$' "$TMP/ip.Caddyfile"
 grep -q 'reverse_proxy web:8080' "$TMP/ip.Caddyfile"
+grep -q 'header Strict-Transport-Security "max-age=15552000"' "$TMP/ip.Caddyfile"
+grep -q 'header Strict-Transport-Security "max-age=15552000"' "$TMP/domain.Caddyfile"
 
 bash "$ROOT/scripts/configure-https.sh" "1.2.3.4" "ops@example.com" "$TMP/ip-email.Caddyfile"
 grep -q 'email ops@example.com' "$TMP/ip-email.Caddyfile"
