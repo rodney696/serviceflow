@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-set -x
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
@@ -204,7 +203,7 @@ esac
 MOCK
 chmod +x "$TMP/restore-bin/docker"
 printf 'old document\n' > "$TMP/restore-uploads/old.txt"
-if ! MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash -x "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null 2>"$TMP/restore-trace"; then
+if ! MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" PATH="$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/restore-backup" --yes >/dev/null 2>"$TMP/restore-trace"; then
   echo "Plaintext restore test failed; shell trace follows:" >&2
   cat "$TMP/restore-trace" >&2
   exit 1
@@ -219,7 +218,7 @@ cmp -s "$TMP/restore-events" "$TMP/expected-events" || {
 # Encrypted restore must decrypt into a private temporary directory and restore both payloads.
 rm -f "$TMP/restore-events"
 MOCK_ROOT="$TMP" BACKUP_DIR="$TMP/restore-backup" BACKUP_AGE_IDENTITY="$TMP/identity" PATH="$TMP/age-bin:$TMP/restore-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$ENCRYPTED_BACKUP" --yes >/dev/null
-[[ -f "$TMP/restore-uploads/restore-source.txt" ]]
+[[ -f "$TMP/restore-uploads/document.txt" && ! -e "$TMP/restore-uploads/restore-source.txt" ]]
 
 # Reject symlinks before stopping the application, even when the archive checksum is valid.
 mkdir -p "$TMP/malicious-backup"
