@@ -61,3 +61,31 @@ export function resolvePublicRequestWorkspace() {
 export function isLegacyUnclassifiedWorkspace(value) {
   return value === null || value === undefined;
 }
+
+
+/**
+ * Do not let an organization disable a workspace while it still contains
+ * tickets: doing so would make operational records disappear from normal views.
+ * Legacy NULL tickets must be explicitly classified before leaving hybrid mode.
+ */
+export function resolveOperatingModeChange({
+  requestedMode,
+  internalCount = 0,
+  externalCount = 0,
+  unclassifiedCount = 0
+} = {}) {
+  if (!OPERATING_MODES.includes(requestedMode)) {
+    return { ok: false, error: "unsupported_operating_mode" };
+  }
+  if (requestedMode === "hybrid") {
+    return { ok: true, operatingMode: "hybrid" };
+  }
+
+  const hiddenCount = requestedMode === "internal"
+    ? Number(externalCount) + Number(unclassifiedCount)
+    : Number(internalCount) + Number(unclassifiedCount);
+  if (hiddenCount > 0) {
+    return { ok: false, error: "workspace_data_would_be_hidden", hiddenCount };
+  }
+  return { ok: true, operatingMode: requestedMode };
+}
