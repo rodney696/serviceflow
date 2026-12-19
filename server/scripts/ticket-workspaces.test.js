@@ -4,7 +4,8 @@ import {
   resolveTicketWorkspace,
   resolveWorkspaceScope,
   resolvePublicRequestWorkspace,
-  isLegacyUnclassifiedWorkspace
+  isLegacyUnclassifiedWorkspace,
+  resolveOperatingModeChange
 } from "../src/ticket-workspaces.js";
 
 test("single-workspace organizations resolve their only enabled workspace", () => {
@@ -63,5 +64,31 @@ test("workspace scope cannot be widened by a client-supplied disabled workspace"
   assert.deepEqual(
     resolveWorkspaceScope({ operatingMode: "internal" }),
     { ok: true, workspace: "internal", requiresExplicitSelection: false }
+  );
+});
+
+test("switching to a single workspace is blocked while it would hide tickets", () => {
+  assert.deepEqual(
+    resolveOperatingModeChange({ requestedMode: "internal", externalCount: 2 }),
+    { ok: false, error: "workspace_data_would_be_hidden", hiddenCount: 2 }
+  );
+  assert.deepEqual(
+    resolveOperatingModeChange({ requestedMode: "service_provider", internalCount: 1, unclassifiedCount: 3 }),
+    { ok: false, error: "workspace_data_would_be_hidden", hiddenCount: 4 }
+  );
+});
+
+test("hybrid mode keeps both workspaces available and single mode is allowed when safe", () => {
+  assert.deepEqual(
+    resolveOperatingModeChange({ requestedMode: "hybrid", internalCount: 10, externalCount: 20, unclassifiedCount: 5 }),
+    { ok: true, operatingMode: "hybrid" }
+  );
+  assert.deepEqual(
+    resolveOperatingModeChange({ requestedMode: "internal", internalCount: 10 }),
+    { ok: true, operatingMode: "internal" }
+  );
+  assert.deepEqual(
+    resolveOperatingModeChange({ requestedMode: "service_provider", externalCount: 10 }),
+    { ok: true, operatingMode: "service_provider" }
   );
 });
