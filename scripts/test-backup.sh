@@ -23,6 +23,20 @@ chmod +x "$TMP/bin/docker-preflight"
 mkdir "$TMP/preflight-bin"
 cp "$TMP/bin/docker-preflight" "$TMP/preflight-bin/docker"
 
+# Backup must reject a symlinked destination before chmod can affect its target.
+mkdir "$TMP/backup-target"
+chmod 755 "$TMP/backup-target"
+ln -s "$TMP/backup-target" "$TMP/backup-root-link"
+if PATH="$TMP/preflight-bin:$PATH" BACKUP_ROOT="$TMP/backup-root-link" bash "$ROOT/scripts/backup.sh" >/dev/null 2>&1; then
+  echo "Backup accepted a symlinked destination directory." >&2
+  exit 1
+fi
+target_mode="$(stat -c '%a' "$TMP/backup-target")"
+[[ "$target_mode" == "755" ]] || {
+  echo "Backup changed permissions through a symlink before rejecting it." >&2
+  exit 1
+}
+
 # Restore must reject symlinked backup directories/files and malformed checksum manifests before Docker.
 ln -s "$TMP/backup" "$TMP/backup-link"
 if PATH="$TMP/preflight-bin:$PATH" bash "$ROOT/scripts/restore.sh" "$TMP/backup-link" --yes >/dev/null 2>&1; then
