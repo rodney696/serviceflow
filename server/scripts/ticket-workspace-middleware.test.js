@@ -67,3 +67,49 @@ test("missing organization settings fail closed", async () => {
   assert.equal(ctx.res.statusCode, 409);
   assert.deepEqual(ctx.res.body, { error: "organization_settings_missing" });
 });
+
+test("ticket detail requests cannot cross the selected workspace", async () => {
+  const calls = [];
+  const middleware = createTicketWorkspaceMiddleware({
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes("organization_settings")) return { rowCount: 1, rows: [{ operating_mode: "hybrid" }] };
+      return { rowCount: 0, rows: [] };
+    }
+  });
+  const req = {
+    user: { organization_id: "org-1" },
+    headers: { "x-serviceflow-workspace": "internal" },
+    params: { id: "ticket-external" },
+    path: "/tickets/ticket-external/comments",
+    query: {},
+    get(name) { return this.headers[name.toLowerCase()]; }
+  };
+  const res = response();
+  await middleware(req, res, () => assert.fail("next must not be called for a ticket in another workspace"));
+  assert.equal(res.statusCode, 404);
+  assert.deepEqual(res.body, { error: "Заявка не найдена" });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].params, ["ticket-external", "org-1", "internal"]);
+});
+
+test("ticket detail requests continue only when the ticket belongs to the selected workspace", async () => {
+  const middleware = createTicketWorkspaceMiddleware({
+    query: async (sql) => sql.includes("organization_settings")
+      ? { rowCount: 1, rows: [{ operating_mode: "hybrid" }] }
+      : { rowCount: 1, rows: [{ id: "ticket-internal" }] }
+  });
+  const req = {
+    user: { organization_id: "org-1" },
+    headers: { "x-serviceflow-workspace": "internal" },
+    params: { id: "ticket-internal" },
+    path: "/tickets/ticket-internal/history",
+    query: {},
+    get(name) { return this.headers[name.toLowerCase()]; }
+  };
+  const res = response();
+  let nextCalled = false;
+  await middleware(req, res, () => { nextCalled = true; });
+  assert.equal(req.ticketWorkspace, "internal");
+  assert.equal(nextCalled, true);
+});
